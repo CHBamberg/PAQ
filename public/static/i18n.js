@@ -65,18 +65,12 @@ export const TEXT = {
     audio_error: "Die Aufnahme konnte nicht abgespielt werden. Bitte laden Sie die Seite neu. Wenn das Problem bleibt, versuchen Sie es mit einem anderen Browser.",
 
     volume_title: "Lautstärke einstellen",
-    volume_text: "Spielen Sie die Aufnahme ab und stellen Sie eine angenehme Lautstärke ein – so, wie Sie einer solchen Umgebung gern zuhören würden. Bitte verändern Sie die Lautstärke danach nicht mehr.",
+    volume_text: "Spielen Sie den Ausschnitt ab (er wiederholt sich) und stellen Sie eine angenehme Lautstärke ein – so, wie Sie einer solchen Umgebung gern zuhören würden. Bitte verändern Sie die Lautstärke danach nicht mehr.",
     play: "Abspielen",
     pause: "Pause",
     replay: "Noch einmal abspielen",
     volume_done: "Die Lautstärke ist eingestellt",
 
-    hp_title: "Kopfhörer-Test",
-    hp_text: "Sie hören drei Rauschgeräusche hintereinander. In einem davon ist ein leiser Ton versteckt. Welches Geräusch enthält den Ton? Jedes Beispiel kann nur einmal abgespielt werden.",
-    hp_trial: "Beispiel {n} von {total}",
-    hp_which: "Welches Geräusch enthielt den Ton?",
-    hp_fail_title: "Vielen Dank",
-    hp_fail_text: "Leider konnten wir nicht sicherstellen, dass Kopfhörer verwendet werden. Für diese Studie sind Kopfhörer notwendig, daher endet die Teilnahme hier. Vielen Dank für Ihr Interesse.",
 
     instr_title: "Ihre Aufgabe",
     instr_text: "Sie hören nacheinander mehrere kurze Aufnahmen von Klangumgebungen. Hören Sie jede Aufnahme vollständig an. Beurteilen Sie danach anhand von acht Eigenschaften, inwieweit Sie zustimmen, dass die Klangumgebung diese Eigenschaft hat. Es gibt keine richtigen oder falschen Antworten. Es kann vorkommen, dass Sie eine Aufnahme mehr als einmal hören; bewerten Sie sie dann jeweils neu.",
@@ -160,18 +154,12 @@ export const TEXT = {
     audio_error: "The recording could not be played. Please reload the page. If the problem remains, try another browser.",
 
     volume_title: "Set the volume",
-    volume_text: "Play the recording and set a comfortable volume – as you would like to listen to such an environment. Please do not change the volume afterwards.",
+    volume_text: "Play the excerpt (it repeats) and set a comfortable volume – as you would like to listen to such an environment. Please do not change the volume afterwards.",
     play: "Play",
     pause: "Pause",
     replay: "Play again",
     volume_done: "The volume is set",
 
-    hp_title: "Headphone check",
-    hp_text: "You hear three noise sounds one after another. One of them contains a quiet hidden tone. Which sound contains the tone? Each example can be played only once.",
-    hp_trial: "Example {n} of {total}",
-    hp_which: "Which sound contained the tone?",
-    hp_fail_title: "Thank you",
-    hp_fail_text: "Unfortunately we could not make sure that headphones are used. Headphones are necessary for this study, so participation ends here. Thank you for your interest.",
 
     instr_title: "Your task",
     instr_text: "You will hear several short recordings of sound environments, one after another. Listen to each recording to the end. Then say, for eight descriptions, how far you agree that the sound environment has this quality. There are no right or wrong answers. You may hear a recording more than once; please rate it again each time.",

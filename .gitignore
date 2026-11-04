@@ -2,7 +2,6 @@
 private/db/
 private/dumps/
 private/db_credentials.ini
-private/headphone_manifest.csv
 private/admin_token.hash
 private/access_codes.csv
 private/ip_salt.key

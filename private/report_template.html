@@ -110,7 +110,7 @@ document.querySelectorAll("button.copy").forEach((b) => b.addEventListener("clic
 
 // KPIs
 const K = D.kpi;
-$("#kpis").innerHTML = [[K.started, "sessions started"], [K.finished, "finished"], [K.headphone_failed, "stopped at headphone check"],
+$("#kpis").innerHTML = [[K.started, "sessions started"], [K.finished, "finished"],
   [K.included, "included in results"], [K.ratings, "ratings in results"], [K.flagged_included, "included but marked"],
   [D.study.attention ? K.repeat_failed : "–", "failed the repeat check"]]
   .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
@@ -126,9 +126,9 @@ $("#demo").innerHTML = Object.entries(DEMO).map(([k, t]) => {
 // sessions
 const rowHtml = (s) => `<tr class="${s.flags.length ? "flagged" : ""}${s.included ? "" : " out"}"><td>${esc(s.id)}</td><td>${esc(s.group)}</td><td>${esc(s.language)}</td>
   <td>${esc(s.started_at.slice(0, 16).replace("T", " "))}</td><td>${esc(s.status)}</td><td class="num">${s.n_rated}/${s.n_total}</td><td class="num">${f(s.minutes, 1)}</td>
-  <td class="num">${s.headphone_score ?? "–"}</td><td class="num">${f(s.repeat_diff)}</td><td>${s.flags.map((x) => `<span class="flag">${esc(x)}</span>`).join("")}</td>
+  <td class="num">${f(s.repeat_diff)}</td><td>${s.flags.map((x) => `<span class="flag">${esc(x)}</span>`).join("")}</td>
   <td>${s.excluded ? "excluded: " + esc(s.exclusion_reason || "") : s.included ? "" : "not in results"}</td></tr>`;
-const head = `<tr><th>Session</th><th>Group</th><th>Lang.</th><th>Started (UTC)</th><th>Status</th><th class="num">rated</th><th class="num">min</th><th class="num">HP score</th><th class="num">repeat diff</th><th>Marks</th><th>Note</th></tr>`;
+const head = `<tr><th>Session</th><th>Group</th><th>Lang.</th><th>Started (UTC)</th><th>Status</th><th class="num">rated</th><th class="num">min</th><th class="num">repeat diff</th><th>Marks</th><th>Note</th></tr>`;
 $("#t-people").innerHTML = head + D.sessions.map(rowHtml).join("");
 const marked = D.sessions.filter((s) => s.flags.length);
 $("#t-checks").innerHTML = marked.length ? head + marked.map(rowHtml).join("") : "<tr><td>No session is marked.</td></tr>";

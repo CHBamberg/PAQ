@@ -175,26 +175,16 @@ case 'POST session':
             (bool)$cfg['stimuli']['randomise_order'], (bool)$at['enabled'], (int)$at['n_repeats'], (int)$at['min_gap'],
             (string)$cfg['paq']['item_order']);
 
-        $hpSeq = null; $hpOut = [];
-        if ($cfg['headphone_check']['enabled']) {
-            // the answer key is kept in the private folder; only the sound files are public
-            $manifest = $cfg['_private_dir'] . '/headphone_manifest.csv';
-            if (!is_file($manifest)) throw new RuntimeException('headphone answer key missing (private/headphone_manifest.csv)');
-            $stimuli = paq_read_csv($manifest);
-            $hpSeq = [];
-            for ($i = 0; $i < $cfg['headphone_check']['n_trials']; $i++) {
-                $s = $stimuli[random_int(0, count($stimuli) - 1)];
-                $hpSeq[] = ['file' => $s['filename'], 'target' => (int)$s['target']];
-                $hpOut[] = ['trial' => $i + 1, 'url' => 'audio/headphone/' . rawurlencode($s['filename'])];
-            }
-        }
+        // clip for the volume-setting page: a random study clip (the page plays its first seconds)
+        $names = $pdo->query('SELECT filename FROM clips')->fetchAll(PDO::FETCH_COLUMN);
+        $volumeUrl = 'audio/' . rawurlencode($names[random_int(0, count($names) - 1)]);
         $snapshot = $cfg; unset($snapshot['_private_dir']);
-        $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at, headphone_sequence,
+        $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,
             headphones_model, hearing_problems, config_version, config_snapshot, user_agent, access_code,
             listening_device, listening_environment, age_group, gender, first_language, first_language_other,
             sound_expertise, residence)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
-            $pid, $invited, $lang, paq_now(), $hpSeq ? json_encode($hpSeq) : null,
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
+            $pid, $invited, $lang, paq_now(),
             str_or_null($b['headphones_model'] ?? null, 200), str_or_null($b['hearing_problems'] ?? null, 200),
             (string)$cfg['study']['config_version'], json_encode($snapshot, JSON_UNESCAPED_UNICODE),
             str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500), $code,
@@ -216,33 +206,15 @@ case 'POST session':
         error_log('[paq] session: ' . $e->getMessage());
         fail(500, 'could not create session');
     }
-    out(['participant_id' => $pid, 'headphone_trials' => $hpOut]);
-
-case 'POST headphone':
-    $pid = (string)($_GET['pid'] ?? '');
-    $p = participant($pdo, $pid);
-    if (!$cfg['headphone_check']['enabled']) out(['passed' => true]);
-    if ($p['headphone_passed'] !== null) out(['passed' => (bool)$p['headphone_passed']]);
-    $answers = body()['answers'] ?? null;
-    $seq = json_decode((string)$p['headphone_sequence'], true) ?: [];
-    if (!is_array($answers) || count($answers) !== count($seq)) fail(400, 'wrong number of answers');
-    $score = 0;
-    foreach ($seq as $i => $s) $score += ((int)$answers[$i] === $s['target']) ? 1 : 0;
-    $passed = $score >= $cfg['headphone_check']['pass_min_correct'];
-    $pdo->prepare('UPDATE participants SET headphone_answers = ?, headphone_score = ?, headphone_passed = ? WHERE participant_id = ?')
-        ->execute([json_encode(array_map('intval', $answers)), $score, (int)$passed, $pid]);
-    if (!$passed) finish($pdo, $pid, 'headphone_check');
-    out(['passed' => $passed]);
+    out(['participant_id' => $pid, 'volume_url' => $volumeUrl]);
 
 case 'GET state':
     $p = participant($pdo, (string)($_GET['pid'] ?? ''));
     out(['language' => $p['language'],
-         'headphone_passed' => $p['headphone_passed'] === null ? null : (bool)$p['headphone_passed'],
          'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']]);
 
 case 'GET next':
     $p = participant($pdo, (string)($_GET['pid'] ?? ''));
-    if ($cfg['headphone_check']['enabled'] && !$p['headphone_passed'] && !$p['finished_at']) fail(409, 'headphone check not passed');
     out(next_item($pdo, $p));
 
 case 'POST play':

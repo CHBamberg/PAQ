@@ -13,7 +13,7 @@ Installation on the server: see [INSTALL.md](INSTALL.md).
 
 ## What participants do
 
-consent → demographics → listening situation → set the volume (volume clip) → headphone check (Huggins pitch)
+consent → demographics → listening situation → set the volume (the first 15 s of a random study clip, looped)
 → instructions → rate each recording (play to the end, then eight rows on a 5-point scale) → end page with credits.
 
 - German and English, switchable at any time.
@@ -66,13 +66,13 @@ private/   configuration, PHP libraries, schema, credentials, exports. Never web
   config.ini            all study settings (versioned; a copy is stored with every session)
   data/clips.csv        clips of the study (clip_id, filename, label)
   data/paq_terms.csv    wording of the eight items per language, with a "verified" flag
-scripts/   Python helpers: placeholder audio, headphone stimuli, upload to the server, export
+scripts/   Python helpers: clip list, placeholder audio, upload to the server, export
 tests/     pytest end-to-end tests (PHP built-in server + temporary SQLite database)
 hooks/     git post-merge hook for deployment; deploy.sh
 ```
 
 Local test: copy `private/config.local.ini` (git-ignored) with `[server] db_driver = "sqlite"`, run
-`python scripts/make_placeholder_audio.py`, `python scripts/make_headphone_stimuli.py`, `php private/setup.php`,
+`python scripts/make_placeholder_audio.py`, `php private/setup.php`,
 `php -S 127.0.0.1:8000 -t public`. Automated tests: `pip install -r scripts/requirements.txt && pytest tests/`.
 
 ## Open points before real data collection
@@ -89,12 +89,12 @@ Local test: copy `private/config.local.ini` (git-ignored) with `[server] db_driv
    sound environment you just heard was …?"). Compare with ISO/TS 12913-2, Annex on Method A, and with the SATP wording.
 4. **Adjusted angles.** `[iso_angles]` currently uses the ISO angles for both languages. SATP recommends language-specific
    angles; enter them after checking the paper.
-5. **Headphone check.** The Huggins-pitch parameters are approximations (Milne et al., 2021); verify them or use the
-   published stimuli. The pass criterion (5 of 6) is a proposal.
+5. **No headphone check.** The study asks what the participant listens with (headphones/loudspeakers, surroundings),
+   but does not test it.
 6. **Values marked TEST** in `config.ini` (clip duration 30 s, repeat tolerance, play fraction) were not derived from your recordings.
 7. **Recordings and credits.** Replace the placeholder text in `public/credits.html` and fill `private/data/clips.csv`.
-   Put the clips (`.flac` or `.wav`) in `public/audio/` and run `python scripts/make_clips_csv.py --volume <file>`: it writes
-   `clips.csv` and updates `n_clips` and `volume_clip` in `config.ini`. FLAC: `ffmpeg -i in.wav -map_metadata -1 out.flac`.
+   Put the clips (`.flac` or `.wav`) in `public/audio/` and run `python scripts/make_clips_csv.py`: it writes
+   `clips.csv` and updates `n_clips` in `config.ini`. All files in `public/audio/` are study clips. FLAC: `ffmpeg -i in.wav -map_metadata -1 out.flac`.
 8. **Data protection and ethics.** The consent text is a placeholder. Get the ethics review and data-protection wording
    (including how long IP hashes and sessions are kept) approved before collecting data.
 9. The rating of repeated recordings and several ratings per participant are not independent: use mixed models for inference.

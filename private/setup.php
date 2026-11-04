@@ -60,7 +60,6 @@ line('ok', "web folder checked: $publicDir");
 $audio = $publicDir . '/audio';
 $missing = [];
 foreach (paq_clips($cfg) as $c) if (!is_file("$audio/{$c['filename']}")) $missing[] = $c['filename'];
-if (!is_file("$audio/{$cfg['stimuli']['volume_clip']}")) $missing[] = $cfg['stimuli']['volume_clip'];
 if ($missing) line('WARN', 'audio files missing in audio/: ' . implode(', ', $missing));
 else line('ok', 'all clips found in audio/');
 // Firefox does not play FLAC files with a tag (e.g. ID3) in front of the FLAC data
@@ -71,17 +70,6 @@ foreach (glob("$audio/*.flac") ?: [] as $f) {
 }
 if ($bad) line('WARN', 'audio files that browsers may not play: ' . implode(', ', $bad)
     . ' (upload again with scripts/upload_server_files.sh)');
-if ($cfg['headphone_check']['enabled']) {
-    if (is_file("$privateDir/headphone_manifest.csv")) {
-        line('ok', 'headphone-check answer key found');
-        $hpMissing = [];
-        foreach (paq_read_csv("$privateDir/headphone_manifest.csv") as $r) if (!is_file("$audio/headphone/{$r['filename']}")) $hpMissing[] = $r['filename'];
-        if ($hpMissing) line('WARN', 'headphone sounds missing in audio/headphone/: ' . implode(', ', array_slice($hpMissing, 0, 5)) . (count($hpMissing) > 5 ? ' …' : ''));
-    } else {
-        line('WARN', 'private/headphone_manifest.csv missing (run scripts/make_headphone_stimuli.py and upload it '
-            . 'to the private folder, the sound files to audio/headphone/)');
-    }
-}
 
 // 4. database
 $driver = $cfg['server']['db_driver'];

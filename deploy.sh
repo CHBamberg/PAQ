@@ -21,7 +21,7 @@
 #
 # Server-only files live in the clone's private/ folder and are ignored by git,
 # so git pull never touches them: db_credentials.ini, admin_token.hash,
-# access_codes.csv, headphone_manifest.csv, ip_salt.key, config.local.ini, dumps/.
+# access_codes.csv, ip_salt.key, config.local.ini, dumps/.
 # Do not run "git clean -x" in the clone: it would delete them.
 # In WEB_FOLDER, uploaded files (audio) are not touched.
 # Files deleted from the repository are not deleted from WEB_FOLDER.

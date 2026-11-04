@@ -14,11 +14,7 @@ CREATE TABLE IF NOT EXISTS participants (
     language           VARCHAR(10) NOT NULL,
     started_at         VARCHAR(40) NOT NULL,
     finished_at        VARCHAR(40) NULL,
-    stop_reason        VARCHAR(30) NULL,           -- completed | headphone_check
-    headphone_sequence TEXT NULL,
-    headphone_answers  TEXT NULL,
-    headphone_score    INT NULL,
-    headphone_passed   TINYINT NULL,
+    stop_reason        VARCHAR(30) NULL,           -- completed
     headphones_model   VARCHAR(200) NULL,          -- model of the headphones or loudspeakers
     listening_device   VARCHAR(20) NULL,           -- headphones | speakers
     listening_environment VARCHAR(20) NULL,        -- quiet | some_noise | noisy

@@ -2,7 +2,7 @@
 
     python scripts/make_placeholder_audio.py [--seconds 30]
 
-Writes the files named in private/data/clips.csv and the volume clip to public/audio/.
+Writes the files named in private/data/clips.csv to public/audio/.
 Files ending in .flac are encoded with ffmpeg (needs to be installed); .wav files are written directly.
 """
 from __future__ import annotations
@@ -55,7 +55,7 @@ def main() -> None:
     args = ap.parse_args()
     out = paqconf.PUBLIC / "audio"
     out.mkdir(parents=True, exist_ok=True)
-    names = [c["filename"] for c in paqconf.clips()] + [paqconf.volume_clip()]
+    names = [c["filename"] for c in paqconf.clips()]
     for i, name in enumerate(names, start=1):
         x = make(i, args.seconds)
         target = out / name

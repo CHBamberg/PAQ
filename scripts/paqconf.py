@@ -33,10 +33,6 @@ def clips() -> list[dict]:
         return list(csv.DictReader(h))
 
 
-def volume_clip() -> str:
-    return _strip(load_ini()["stimuli"]["volume_clip"])
-
-
 def angles(lang: str) -> list[float]:
     cp = load_ini()
     if cp.has_section("iso_angles") and cp.has_option("iso_angles", lang):

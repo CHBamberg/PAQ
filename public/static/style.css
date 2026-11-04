@@ -69,11 +69,6 @@ input[type=text] {
 .check input { margin-top: .35rem; }
 .radios { display: flex; gap: 1.25rem; flex-wrap: wrap; }
 
-/* headphone check */
-.hp-choices { display: flex; gap: 1rem; margin-top: .5rem; }
-#which { margin-top: 1.25rem; }
-.hp-choices button { min-width: 4rem; font-size: 1.2rem; }
-
 /* player */
 .player { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem; align-items: center; margin: .5rem 0 1.25rem; }
 .player .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }

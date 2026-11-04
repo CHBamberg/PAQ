@@ -50,6 +50,7 @@ function paq_load_config(string $privateDir, bool $checkFiles = true): array {
         'require_verified_terms' => false];
     $raw['attention'] = ($raw['attention'] ?? []) + ['enabled' => false, 'n_repeats' => 1, 'min_gap' => 3,
         'max_mean_abs_diff' => 1.5];
+    $raw['stimuli'] = ($raw['stimuli'] ?? []) + ['volume_seconds' => 15];
     $raw['iso_angles'] = $raw['iso_angles'] ?? [];
     $raw['_private_dir'] = $privateDir;
     paq_validate_config($raw, $checkFiles);
@@ -116,9 +117,8 @@ function paq_angles(array $cfg, ?string $lang): array {
 function paq_validate_config(array $c, bool $checkFiles): void {
     $required = [
         'study' => ['config_version', 'languages', 'default_language'],
-        'stimuli' => ['clips_file', 'n_clips', 'clip_duration_s', 'clips_per_participant', 'volume_clip',
+        'stimuli' => ['clips_file', 'n_clips', 'clip_duration_s', 'clips_per_participant',
                       'randomise_order', 'require_full_play'],
-        'headphone_check' => ['enabled', 'n_trials', 'pass_min_correct'],
         'device' => ['block_mobile'],
         'server' => ['db_driver'],
     ];
@@ -136,6 +136,7 @@ function paq_validate_config(array $c, bool $checkFiles): void {
         $e[] = 'default_language must be one of languages';
     if (!is_int($c['stimuli']['n_clips']) || $c['stimuli']['n_clips'] < 1) $e[] = '[stimuli] n_clips must be a positive whole number';
     if (!is_numeric($c['stimuli']['clip_duration_s']) || $c['stimuli']['clip_duration_s'] <= 0) $e[] = '[stimuli] clip_duration_s must be positive';
+    if (!is_numeric($c['stimuli']['volume_seconds']) || $c['stimuli']['volume_seconds'] <= 0) $e[] = '[stimuli] volume_seconds must be positive';
     $cpp = $c['stimuli']['clips_per_participant'];
     if (!is_int($cpp) || $cpp < 0 || $cpp > $c['stimuli']['n_clips']) $e[] = '[stimuli] clips_per_participant must be 0 (all) or between 1 and n_clips';
     if (!in_array($c['paq']['item_order'], ['participant', 'clip', 'none'], true))
@@ -149,9 +150,6 @@ function paq_validate_config(array $c, bool $checkFiles): void {
         if (!is_int($at['min_gap']) || $at['min_gap'] < 1) $e[] = '[attention] min_gap must be at least 1';
         if (!is_numeric($at['max_mean_abs_diff']) || $at['max_mean_abs_diff'] <= 0) $e[] = '[attention] max_mean_abs_diff must be positive';
     }
-    $hp = $c['headphone_check'];
-    if ($hp['enabled'] && ($hp['pass_min_correct'] < 1 || $hp['pass_min_correct'] > $hp['n_trials']))
-        $e[] = 'pass_min_correct must be between 1 and n_trials';
     $ac = $c['access'];
     if (!is_numeric($ac['min_play_fraction']) || $ac['min_play_fraction'] < 0 || $ac['min_play_fraction'] > 1)
         $e[] = '[access] min_play_fraction must be between 0 and 1';
@@ -203,8 +201,6 @@ function paq_public_config(array $c): array {
         'require_full_play' => (bool)$c['stimuli']['require_full_play'],
         'allow_replay' => (bool)($c['stimuli']['allow_replay'] ?? true),
         'items' => $items,
-        'headphone_check' => ['enabled' => (bool)$c['headphone_check']['enabled'],
-                              'n_trials' => $c['headphone_check']['n_trials']],
         'block_mobile' => (bool)$c['device']['block_mobile'],
         'require_code' => (bool)$c['access']['require_code'],
         'interface' => ['pause_when_hidden' => (bool)$c['interface']['pause_when_hidden'],
@@ -212,8 +208,7 @@ function paq_public_config(array $c): array {
                         'demographics' => (bool)$c['interface']['demographics'],
                         'listening_situation' => (bool)$c['interface']['listening_situation']],
         'group' => $c['_group'] ?? null,
-        // the volume clip is played on the volume-setting page
-        'calibration_url' => 'audio/' . rawurlencode((string)$c['stimuli']['volume_clip']),
+        'volume_seconds' => (float)$c['stimuli']['volume_seconds'],
     ];
 }
 

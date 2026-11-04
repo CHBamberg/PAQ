@@ -43,7 +43,7 @@ def env(tmp_path_factory):
     base = tmp_path_factory.mktemp("paq")
     shutil.copytree(ROOT / "public", base / "public", ignore=shutil.ignore_patterns("audio", "private_path.php"))
     shutil.copytree(ROOT / "private", base / "private",
-                    ignore=shutil.ignore_patterns("db", "dumps", "db_credentials.ini", "headphone_manifest.csv",
+                    ignore=shutil.ignore_patterns("db", "dumps", "db_credentials.ini",
                                                   "admin_token.hash", "access_codes.csv", "ip_salt.key", "config.local.ini"))
     priv = base / "private"
     (priv / "config.local.ini").write_text(
@@ -55,7 +55,6 @@ def env(tmp_path_factory):
         '[interface]\ndemographics = true\nlistening_situation = true\n'
         '[group.limited]\naccess.max_sessions_per_ip_hour = 2\n'
         '[group.test]\naccess.min_play_fraction = 0\n')
-    (priv / "headphone_manifest.csv").write_text("filename,target\nhp_a.wav,1\nhp_b.wav,2\nhp_c.wav,3\n")
     (priv / "access_codes.csv").write_text(
         "code,max_uses,valid_until,note\n"
         f"TESTCODE,3,,pilot\nLIMTCODE,0,,limited\nTSTGCODE,0,,test\nOLDCODE1,0,2000-01-01,old\n")
@@ -107,11 +106,6 @@ def sql(env, query, args=()):
         con.close()
 
 
-def pass_headphones(env, pid):
-    seq = json.loads(sql(env, "SELECT headphone_sequence FROM participants WHERE participant_id=?", (pid,))[0][0])
-    return call(env, "headphone", "POST", {"answers": [s["target"] for s in seq]}, pid=pid)
-
-
 def rate(env, pid, item, ratings=None, wait=True):
     pres = item["presentation_id"]
     call(env, "play", "POST", {"participant_id": pid, "presentation_id": pres, "event": "play", "at_ms": 0})
@@ -161,12 +155,8 @@ def test_full_session(env):
     s, d = start(env)
     assert s == 200
     pid = d["participant_id"]
-    assert len(d["headphone_trials"]) == 6
-    assert "target" not in json.dumps(d)                      # answer key stays on the server
-
-    # recordings cannot be fetched before the headphone check is passed
-    assert call(env, "next", pid=pid)[0] == 409
-    assert pass_headphones(env, pid)[1]["passed"] is True
+    # volume-setting page: a random study clip, played for volume_seconds
+    assert d["volume_url"].startswith("audio/clip_") and call(env, "config")[1]["volume_seconds"] == 15
 
     plan = sql(env, "SELECT * FROM presentations WHERE participant_id=? ORDER BY order_index", (pid,))
     assert len(plan) == 11                                   # 10 clips + 1 repeat (attention check)
@@ -220,17 +210,14 @@ def test_full_session(env):
     assert call(env, "state", pid=pid)[1]["finished"] is True
 
 
-def test_headphone_fail_ends_session(env):
-    pid = start(env)[1]["participant_id"]
-    seq = json.loads(sql(env, "SELECT headphone_sequence FROM participants WHERE participant_id=?", (pid,))[0][0])
-    wrong = [(s["target"] % 3) + 1 for s in seq]
-    assert call(env, "headphone", "POST", {"answers": wrong}, pid=pid)[1]["passed"] is False
-    assert sql(env, "SELECT stop_reason FROM participants WHERE participant_id=?", (pid,))[0][0] == "headphone_check"
-    assert call(env, "next", pid=pid)[1]["done"] is True
+def test_volume_clip_is_a_study_clip(env):
+    names = {r[0] for r in sql(env, "SELECT filename FROM clips")}
+    d = start(env)[1]
+    assert d["volume_url"].removeprefix("audio/") in names
 
 
 def test_max_uses_of_code(env):
-    # TESTCODE allows 3 sessions; test_full_session, headphone_fail and this one use them
+    # TESTCODE allows 3 sessions; test_full_session, test_volume_clip and this one use them
     s1 = start(env)[0]
     s2 = start(env)
     assert s1 == 200 and s2[0] == 403 and s2[1]["detail"] == "access_code_used_up"
@@ -242,7 +229,6 @@ def test_group_overrides_and_ip_limit(env):
     assert s == 429
     # [group.test] sets min_play_fraction = 0: "ended" right after "play" is accepted
     pid = start(env, code=TESTGRP)[1]["participant_id"]
-    pass_headphones(env, pid)
     item = call(env, "next", pid=pid)[1]["item"]
     assert rate(env, pid, item, wait=False)[0] == 200
     assert call(env, "config", c=TESTGRP)[1]["group"] == "test"

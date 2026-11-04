@@ -149,8 +149,6 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
             'id' => $id, 'group' => $p['group'], 'language' => $p['language'], 'started_at' => $p['started_at'],
             'minutes' => $p['finished_at'] ? paq_r((paq_ts($p['finished_at']) - paq_ts($p['started_at'])) / 60, 1) : null,
             'status' => $p['stop_reason'] ?: 'running', 'n_rated' => $rated, 'n_total' => count($rows),
-            'headphone_score' => $p['headphone_score'] !== null ? (int)$p['headphone_score'] : null,
-            'headphone_passed' => $p['headphone_passed'] === null ? null : (bool)$p['headphone_passed'],
             'device' => $p['listening_device'], 'environment' => $p['listening_environment'],
             'repeat_diff' => paq_r(paq_repeat_diff($rows)), 'flags' => $flags,
             'excluded' => (int)$p['excluded'] === 1, 'exclusion_reason' => $p['exclusion_reason'],
@@ -238,7 +236,6 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
         'kpi' => [
             'started' => count($sessions),
             'finished' => count(array_filter($sessions, fn($s) => $s['status'] === 'completed')),
-            'headphone_failed' => count(array_filter($sessions, fn($s) => $s['status'] === 'headphone_check')),
             'included' => count($included),
             'flagged_included' => count($flagged),
             'repeat_failed' => count($att),
@@ -289,8 +286,8 @@ function paq_export_participants($out, PDO $pdo, array $cfg): void {
     $all = paq_load_all($pdo, $cfg);
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
-    $cols = ['participant_id', 'group', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason', 'headphone_score',
-        'headphone_passed', 'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
+    $cols = ['participant_id', 'group', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason',
+        'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
         'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_rated', 'repeat_diff', 'flags']));
     foreach ($all['participants'] as $id => $p) {

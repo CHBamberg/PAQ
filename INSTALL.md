@@ -25,12 +25,11 @@ Target: `https://marcellolussana.net/paq/`. Requirements: Apache with `.htaccess
    php private/setup.php --set-token
    php private/setup.php --add-code "pilot" 20 2026-12-31
    ```
-6. On your computer: put the audio (`.flac` or `.wav`) into `public/audio/`, including the volume-setting clip.
-   Then let the scripts write the clip list and the headphone check, and upload the audio:
+6. On your computer: put the audio (`.flac` or `.wav`) into `public/audio/`. Every file there is a study clip; the volume
+   page plays the first 15 s of a random one. Then let the scripts write the clip list and upload the audio:
    ```
-   python scripts/make_clips_csv.py --volume <volume-clip-file>   # writes private/data/clips.csv, sets n_clips and volume_clip
-   python scripts/make_headphone_stimuli.py                       # headphone sounds + private/headphone_manifest.csv
-   bash scripts/upload_server_files.sh <ssh-login>                # audio, headphone sounds and answer key to the server
+   python scripts/make_clips_csv.py                # writes private/data/clips.csv and sets n_clips in config.ini
+   bash scripts/upload_server_files.sh <ssh-login> # audio to the server
    ```
    Commit and push `clips.csv` and `config.ini`, then `git pull` on the server. If test sessions already exist there,
    run `php private/setup.php --reset-data` first (the clip set cannot change once sessions exist).
@@ -40,11 +39,11 @@ Target: `https://marcellolussana.net/paq/`. Requirements: Apache with `.htaccess
 ## 2. Updating
 
 `git pull` in `~/PAQ` runs the post-merge hook, which calls `deploy.sh`. Do **not** run `git clean -x` there: it deletes
-the git-ignored server files (`db_credentials.ini`, `admin_token.hash`, `access_codes.csv`, `headphone_manifest.csv`, `ip_salt.key`).
+the git-ignored server files (`db_credentials.ini`, `admin_token.hash`, `access_codes.csv`, `ip_salt.key`).
 
 ## 3. Before real data collection
 
-Work through "Open points" in `README.md` (German wording, scale direction, headphone check, thresholds, consent text).
+Work through "Open points" in `README.md` (German wording, scale direction, thresholds, consent text).
 After the test phase delete the test sessions: `php private/backup.php`, then `php private/setup.php --reset-data`.
 Use `config_version` in `config.ini` to mark every change of settings.
 

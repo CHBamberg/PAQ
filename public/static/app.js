@@ -11,7 +11,7 @@ const S = {
   pid: null,
   invited: ["online", "in_person"].includes(params.get("invited")) ? params.get("invited") : null,
   code: null,          // group code from the invitation link (?c=...)
-  hpTrials: [],
+  volumeUrl: null,      // random study clip for the volume-setting page
   demographics: null,
 };
 
@@ -155,7 +155,7 @@ async function init() {
   if (saved) {
     try {
       const st = await api("state", { query: { pid: saved } });
-      if (!st.finished && (st.headphone_passed || !S.cfg.headphone_check.enabled)) return showResume(saved);
+      if (!st.finished) return showResume(saved);
     } catch { /* unknown participant: start again */ }
     store.del("paq_pid");
   }
@@ -298,7 +298,7 @@ async function createSession(extra) {
       language: S.lang, invited_mode: S.invited, access_code: S.code, ...(S.demographics || {}), ...extra,
     } });
     S.pid = res.participant_id;
-    S.hpTrials = res.headphone_trials || [];
+    S.volumeUrl = res.volume_url;
     store.set("paq_pid", S.pid);
     showVolume();
   } catch (e) {
@@ -308,16 +308,20 @@ async function createSession(extra) {
   }
 }
 
-// ------------------------------------------------------------------ volume and headphone check
+// ------------------------------------------------------------------ volume
 
+/** Volume setting: the first volume_seconds of a random study clip, played in a loop. Not rated, not stored. */
 function showVolume() {
   render(`<div class="panel"><h1>${tx("volume_title")}</h1><p>${tx("volume_text")}</p>
     <div class="actions"><button id="play">${tx("play")}</button>
     <span class="spacer"></span><button class="primary" id="go" disabled>${tx("volume_done")}</button></div>
     <p class="note" id="msg" hidden></p><p class="note" id="leftnote" hidden></p></div>`);
-  const audio = new Audio(S.cfg.calibration_url);
+  const audio = new Audio(S.volumeUrl);
   active.clear(); active.add(audio);
-  audio.loop = true;
+  const limit = S.cfg.volume_seconds;
+  // loop the first `limit` seconds
+  audio.ontimeupdate = () => { if (audio.currentTime >= limit) audio.currentTime = 0; };
+  audio.onended = () => { audio.currentTime = 0; audio.play().catch(audioFailed); };
   const play = document.getElementById("play");
   const go = document.getElementById("go");
   audio.onplaying = () => { setText(play, "pause"); go.disabled = false; };
@@ -328,10 +332,7 @@ function showVolume() {
     if (audio.paused) audio.play().catch(audioFailed);
     else audio.pause();
   };
-  go.onclick = () => {
-    audio.pause();
-    if (S.cfg.headphone_check.enabled && S.hpTrials.length) showHeadphone(0, []); else showInstructions();
-  };
+  go.onclick = () => { audio.pause(); active.clear(); showInstructions(); };
 }
 
 /** A sound could not be loaded or played: say so instead of failing silently. */
@@ -339,40 +340,6 @@ function audioFailed(e) {
   if (e) console.error(e);
   const m = document.getElementById("msg");
   if (m) { setText(m, "audio_error"); m.hidden = false; }
-}
-
-function showHeadphone(i, answers) {
-  const trial = S.hpTrials[i];
-  render(`<div class="panel"><h1>${tx("hp_title")}</h1><p>${tx("hp_text")}</p>
-    <p class="muted">${tx("hp_trial", { n: i + 1, total: S.hpTrials.length })}</p>
-    <div class="actions"><button class="primary" id="play">${tx("play")}</button></div>
-    <p class="note" id="msg" hidden></p>
-    <p id="which" hidden>${tx("hp_which")}</p>
-    <div class="hp-choices" id="choices" hidden>
-      ${[1, 2, 3].map((n) => `<button data-n="${n}">${n}</button>`).join("")}
-    </div></div>`);
-  const audio = new Audio(trial.url);
-  audio.onerror = () => audioFailed();
-  const play = document.getElementById("play");
-  play.onclick = () => { play.disabled = true; audio.play().catch(audioFailed); };
-  audio.onended = () => {
-    document.getElementById("which").hidden = false;
-    document.getElementById("choices").hidden = false;
-  };
-  app.querySelectorAll("#choices button").forEach((b) => {
-    b.onclick = async () => {
-      const next = [...answers, Number(b.dataset.n)];
-      if (i + 1 < S.hpTrials.length) return showHeadphone(i + 1, next);
-      try {
-        const res = await api("headphone", { method: "POST", query: { pid: S.pid }, body: { answers: next } });
-        if (res.passed) showInstructions();
-        else {
-          store.del("paq_pid");
-          render(`<div class="panel"><h1>${tx("hp_fail_title")}</h1><p>${tx("hp_fail_text")}</p></div>`);
-        }
-      } catch (e) { showError(e); }
-    };
-  });
 }
 
 function showInstructions() {
