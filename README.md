@@ -1,1 +1,103 @@
-# PAQ
+# PAQ online rating study
+
+An online tool for rating sound recordings on the eight **perceived affective quality (PAQ)** attributes of
+ISO/TS 12913-2, Method A (pleasant, vibrant, eventful, chaotic, annoying, monotonous, uneventful, calm).
+Participants listen to each recording in the browser and rate it on a 5-point agreement scale.
+Live address: <https://marcellolussana.net/paq/>
+
+It is a from-scratch tool with the same set-up as the repertory grid study site (`rtg_create_labels`):
+plain PHP + one JSON API, MySQL (SQLite for local tests), static HTML and vanilla JavaScript, no build step.
+Installation on the server: see [INSTALL.md](INSTALL.md).
+
+> **Status: test version.** Before real data collection, read "Open points" below.
+
+## What participants do
+
+consent → demographics → listening situation → set the volume (volume clip) → headphone check (Huggins pitch)
+→ instructions → rate each recording (play to the end, then eight rows on a 5-point scale) → end page with credits.
+
+- German and English, switchable at any time.
+- A recording must be played to the end before it can be rated. The server checks that the "ended" event came
+  at least `min_play_fraction` of the clip length after the first "play".
+- Attention check: one or more recordings are repeated later in the session (`[attention]`).
+- Playback pauses when the tab is hidden or the window loses focus (switchable).
+- A session can be resumed after a reload (browser `localStorage`).
+
+## Groups and invitation links
+
+Like the rgt site, participants are organised in **groups**. Every link carries a group code:
+`https://marcellolussana.net/paq/?c=K7M2QX9P` (optionally `&lang=en`).
+
+- Codes are in `private/access_codes.csv` (not in git): `code, max_uses, valid_until, note`. The **note is the group name**.
+- Create one on the server: `php private/setup.php --add-code "Seminar WS26" 40 2026-12-31`
+  or in the admin report (form under the group table).
+- Per-group settings: a `[group.NAME]` section in `private/config.ini` (allowed keys are listed there).
+  The group `test` is left out of the results unless "include the test group" is ticked.
+- Each session stores its code; results and exports have a `group` column; the report shows results per group.
+
+## Admin report and data
+
+- `https://marcellolussana.net/paq/report.php`, password set with `php private/setup.php --set-token`
+  (only a hash is stored; session cookie, CSRF token on the form, 2 h login).
+- Shows participation per group, demographics, plausibility checks, results per group (circumplex plot,
+  ISOPleasant/ISOEventful per clip, item means, answer distributions) and CSV downloads.
+- Backup: `php private/backup.php` writes CSV dumps; `python scripts/export.py <dump>` creates `ratings_long.csv`
+  and `participants.csv` for analysis. `php private/report.php ratings|participants|summary` works on the server.
+- Plausibility checks only **mark** sessions; nothing is excluded automatically. Manual exclusion:
+  `php private/setup.php --exclude P-xxxx "reason"`.
+
+## Rating coding and ISO coordinates
+
+Stored values: **1 = strongly disagree … 5 = strongly agree**. ISOPleasant and ISOEventful follow ISO/TS 12913-3:
+
+```
+P = ((pleasant − annoying) + cos45·(calm − chaotic) + cos45·(vibrant − monotonous)) / (4 + √32)
+E = ((eventful − uneventful) + cos45·(chaotic − calm) + cos45·(vibrant − monotonous)) / (4 + √32)
+```
+
+Both lie between −1 and +1. For other angles (`[iso_angles]`, per language) the scaling factor is recomputed from the angles.
+Analysis in Python: [Soundscapy](https://github.com/MitchellAcoustics/Soundscapy) takes the eight columns of `ratings_long.csv`.
+
+## Repository layout
+
+```
+public/    web files (copied to httpdocs/paq by deploy.sh): index.html, api.php, report.php, static/, audio/ (not in git)
+private/   configuration, PHP libraries, schema, credentials, exports. Never web-accessible, credentials not in git
+  config.ini            all study settings (versioned; a copy is stored with every session)
+  data/clips.csv        clips of the study (clip_id, filename, label)
+  data/paq_terms.csv    wording of the eight items per language, with a "verified" flag
+scripts/   Python helpers: placeholder audio, headphone stimuli, upload to the server, export
+tests/     pytest end-to-end tests (PHP built-in server + temporary SQLite database)
+hooks/     git post-merge hook for deployment; deploy.sh
+```
+
+Local test: copy `private/config.local.ini` (git-ignored) with `[server] db_driver = "sqlite"`, run
+`python scripts/make_placeholder_audio.py`, `python scripts/make_headphone_stimuli.py`, `php private/setup.php`,
+`php -S 127.0.0.1:8000 -t public`. Automated tests: `pip install -r scripts/requirements.txt && pytest tests/`.
+
+## Open points before real data collection
+
+1. **German item wording is provisional.** `private/data/paq_terms.csv` contains my own translation, marked
+   `verified = 0` (angenehm, lebhaft, ereignisreich, chaotisch, lästig, monoton, ereignislos, ruhig). Replace it with the
+   German terms of the SATP translation (Aletta et al., 2024, *Applied Acoustics* 224, 110109, Table 4) or another
+   published source, set `verified = 1`, and then switch on `[paq] require_verified_terms`. Until then, `setup.php` warns
+   and the report shows a banner. The English terms are those of ISO/TS 12913-2.
+2. **Scale direction.** The SATP paper describes the ISO scale as printed from "strongly agree (1)" to "strongly disagree (5)".
+   This tool stores agreement as 5 = strongly agree. If your analysis tool expects the other direction, the ISO coordinates
+   change sign. Check against the ISO text and Soundscapy before analysing, and recode in `scripts/export.py` if needed.
+3. **Question stem and scale labels** are adapted to listening to recordings online ("To what extent do you agree that the
+   sound environment you just heard was …?"). Compare with ISO/TS 12913-2, Annex on Method A, and with the SATP wording.
+4. **Adjusted angles.** `[iso_angles]` currently uses the ISO angles for both languages. SATP recommends language-specific
+   angles; enter them after checking the paper.
+5. **Headphone check.** The Huggins-pitch parameters are approximations (Milne et al., 2021); verify them or use the
+   published stimuli. The pass criterion (5 of 6) is a proposal.
+6. **Values marked TEST** in `config.ini` (clip duration 30 s, repeat tolerance, play fraction) were not derived from your recordings.
+7. **Recordings and credits.** Replace the placeholder text in `public/credits.html` and fill `private/data/clips.csv`.
+   Clips are served as FLAC; encode with `ffmpeg -i in.wav -map_metadata -1 out.flac`.
+8. **Data protection and ethics.** The consent text is a placeholder. Get the ethics review and data-protection wording
+   (including how long IP hashes and sessions are kept) approved before collecting data.
+9. The rating of repeated recordings and several ratings per participant are not independent: use mixed models for inference.
+
+## Licence
+
+See [LICENSE](LICENSE).

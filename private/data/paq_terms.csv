@@ -1,0 +1,17 @@
+key,lang,term,verified,source
+pleasant,en,pleasant,1,ISO/TS 12913-2 Method A
+vibrant,en,vibrant,1,ISO/TS 12913-2 Method A
+eventful,en,eventful,1,ISO/TS 12913-2 Method A
+chaotic,en,chaotic,1,ISO/TS 12913-2 Method A
+annoying,en,annoying,1,ISO/TS 12913-2 Method A
+monotonous,en,monotonous,1,ISO/TS 12913-2 Method A
+uneventful,en,uneventful,1,ISO/TS 12913-2 Method A
+calm,en,calm,1,ISO/TS 12913-2 Method A
+pleasant,de,angenehm,0,PROVISIONAL - replace with the SATP German terms
+vibrant,de,lebhaft,0,PROVISIONAL - replace with the SATP German terms
+eventful,de,ereignisreich,0,PROVISIONAL - replace with the SATP German terms
+chaotic,de,chaotisch,0,PROVISIONAL - replace with the SATP German terms
+annoying,de,lästig,0,PROVISIONAL - replace with the SATP German terms
+monotonous,de,monoton,0,PROVISIONAL - replace with the SATP German terms
+uneventful,de,ereignislos,0,PROVISIONAL - replace with the SATP German terms
+calm,de,ruhig,0,PROVISIONAL - replace with the SATP German terms

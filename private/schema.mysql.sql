@@ -1,0 +1,90 @@
+-- MySQL / MariaDB schema of the PAQ rating study.
+-- Same tables and columns as schema.sqlite.sql. Timestamps are ISO 8601 strings (UTC).
+-- Rating values: 1 = strongly disagree ... 5 = strongly agree (higher = more of the attribute).
+
+CREATE TABLE IF NOT EXISTS clips (
+    clip_id       INT NOT NULL PRIMARY KEY,
+    filename      VARCHAR(255) NOT NULL UNIQUE,
+    label         VARCHAR(200) NULL           -- never sent to the browser
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS participants (
+    participant_id     VARCHAR(32) NOT NULL PRIMARY KEY,
+    invited_mode       VARCHAR(20) NULL,           -- 'online' | 'in_person' (from ?invited= in the link)
+    language           VARCHAR(10) NOT NULL,
+    started_at         VARCHAR(40) NOT NULL,
+    finished_at        VARCHAR(40) NULL,
+    stop_reason        VARCHAR(30) NULL,           -- completed | headphone_check
+    headphone_sequence TEXT NULL,
+    headphone_answers  TEXT NULL,
+    headphone_score    INT NULL,
+    headphone_passed   TINYINT NULL,
+    headphones_model   VARCHAR(200) NULL,          -- model of the headphones or loudspeakers
+    listening_device   VARCHAR(20) NULL,           -- headphones | speakers
+    listening_environment VARCHAR(20) NULL,        -- quiet | some_noise | noisy
+    age_group          VARCHAR(10) NULL,           -- 18-24 | 25-34 | 35-44 | 45-54 | 55-64 | 65+ | na
+    gender             VARCHAR(10) NULL,           -- female | male | diverse | na
+    first_language     VARCHAR(10) NULL,           -- de | en | other | na
+    first_language_other VARCHAR(100) NULL,
+    sound_expertise    VARCHAR(15) NULL,           -- none | hobby | professional | na
+    residence          VARCHAR(10) NULL,           -- city | town | rural | na
+    hearing_problems   VARCHAR(200) NULL,
+    config_version     VARCHAR(50) NOT NULL,
+    config_snapshot    MEDIUMTEXT NOT NULL,
+    user_agent         VARCHAR(500) NULL,
+    access_code        VARCHAR(50) NULL,           -- group code from the invitation link
+    excluded           TINYINT NOT NULL DEFAULT 0,
+    exclusion_reason   VARCHAR(500) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One row per recording a participant is asked to rate (including repeats for the attention check)
+CREATE TABLE IF NOT EXISTS presentations (
+    presentation_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    participant_id  VARCHAR(32) NOT NULL,
+    order_index     INT NOT NULL,                  -- 1, 2, 3 ...
+    clip_id         INT NOT NULL,
+    is_repeat       TINYINT NOT NULL DEFAULT 0,
+    repeat_of       INT NULL,                      -- presentation_id of the first presentation of this clip
+    item_order      VARCHAR(200) NOT NULL,         -- JSON list: order in which the eight items are shown
+    presented_at    VARCHAR(40) NULL,
+    UNIQUE KEY uq_presentation_order (participant_id, order_index),
+    FOREIGN KEY (participant_id) REFERENCES participants(participant_id),
+    FOREIGN KEY (clip_id) REFERENCES clips(clip_id),
+    FOREIGN KEY (repeat_of) REFERENCES presentations(presentation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ratings (
+    rating_id       INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    presentation_id INT NOT NULL UNIQUE,
+    pleasant        TINYINT NOT NULL,
+    vibrant         TINYINT NOT NULL,
+    eventful        TINYINT NOT NULL,
+    chaotic         TINYINT NOT NULL,
+    annoying        TINYINT NOT NULL,
+    monotonous      TINYINT NOT NULL,
+    uneventful      TINYINT NOT NULL,
+    calm            TINYINT NOT NULL,
+    rt_ms           INT NULL,                      -- from the end of the recording (rating table unlocked) to saving the answer
+    language        VARCHAR(10) NULL,              -- interface language when the answer was given
+    submitted_at    VARCHAR(40) NOT NULL,
+    FOREIGN KEY (presentation_id) REFERENCES presentations(presentation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS play_events (
+    event_id        INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    presentation_id INT NOT NULL,
+    clip_id         INT NOT NULL,
+    event           VARCHAR(10) NOT NULL,          -- play | pause | ended
+    at_ms           INT NULL,
+    logged_at       VARCHAR(40) NOT NULL,
+    KEY idx_play_events_presentation (presentation_id),
+    FOREIGN KEY (presentation_id) REFERENCES presentations(presentation_id),
+    FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Rate limit for new sessions: salted IP hashes, kept for one hour only
+CREATE TABLE IF NOT EXISTS session_starts (
+    ip_hash      CHAR(64) NOT NULL,
+    started_unix INT NOT NULL,
+    KEY idx_session_starts (ip_hash, started_unix)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

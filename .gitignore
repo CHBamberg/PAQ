@@ -1,0 +1,26 @@
+# Data and secrets - never commit (this repository is public)
+private/db/
+private/dumps/
+private/db_credentials.ini
+private/headphone_manifest.csv
+private/admin_token.hash
+private/access_codes.csv
+private/ip_salt.key
+private/web_dir.txt
+private/config.local.ini
+public/private_path.php
+export/
+/data/
+
+# Audio (created by scripts/, uploaded separately)
+public/audio/*
+!public/audio/README.md
+
+# System and tool files
+.DS_Store
+__pycache__/
+.venv/
+venv/
+*.pyc
+.pytest_cache/
+node_modules/

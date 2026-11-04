@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PAQ analysis</title>
+<style>
+:root{--bg:#f6f5f1;--panel:#fff;--ink:#1f2421;--muted:#6b716c;--line:#e2e0d8;--accent:#2e6b4f;--accent-soft:#e3efe8;
+--warn:#9a5b13;--warn-soft:#fbefdc;--bad:#a33b2f;--chip:#efeee9}
+@media (prefers-color-scheme:dark){:root{--bg:#161917;--panel:#1f2321;--ink:#e6e8e5;--muted:#9aa29c;--line:#333a36;
+--accent:#7cc4a0;--accent-soft:#22362c;--warn:#e3a95c;--warn-soft:#3a2c18;--bad:#ef8a7c;--chip:#2a2f2c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:20px 24px 8px}h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 10px}h3{font-size:15px;margin:18px 0 8px}
+.muted{color:var(--muted)}main{padding:0 24px 40px;max-width:1400px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:10px 0;overflow-x:auto}
+.controls{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 24px;border-bottom:1px solid var(--line);display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+.controls label{display:flex;gap:6px;align-items:center;cursor:pointer}
+a{color:var(--accent)}nav a{margin-right:14px;text-decoration:none}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);white-space:nowrap}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.flagged td{background:var(--warn-soft)}tr.out td{opacity:.55}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.kpi b{display:block;font-size:24px}.kpi span{color:var(--muted);font-size:12px}
+.chip{display:inline-block;background:var(--chip);border-radius:999px;padding:1px 8px;margin:1px 2px;font-size:12px}
+.flag{display:block;color:var(--warn);font-size:12px}.ok{color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+.bar{display:flex;align-items:center;gap:6px;margin:2px 0}.bar i{display:block;height:10px;background:var(--accent);border-radius:3px}
+.small{font-size:12px}details summary{cursor:pointer;color:var(--accent)}
+button.copy{font:inherit;font-size:11px;margin-left:6px;padding:1px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--muted);cursor:pointer}
+.addgroup{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.addgroup label{display:grid;gap:3px;font-size:12px;color:var(--muted)}
+.addgroup input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.addgroup button{font:inherit;padding:6px 12px;border:0;border-radius:6px;background:var(--accent);color:var(--panel);cursor:pointer}
+.notice{padding:8px 12px;border-radius:8px;margin:0 0 10px;background:var(--accent-soft)}.notice.err,.banner{background:var(--warn-soft);color:var(--warn)}
+.banner{padding:10px 14px;border-radius:8px;margin:10px 0}
+svg text{fill:var(--ink);font-size:11px}svg .axis{stroke:var(--muted);stroke-width:1}svg .ring{fill:none;stroke:var(--line)}
+svg .pt{fill:var(--accent);fill-opacity:.8;stroke:var(--panel)}svg .lab{fill:var(--muted)}
+select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+</style></head><body>
+<header><div style="float:right;font-size:13px"><a href="report.php">reload</a> · <a href="report.php?logout">log out</a></div>
+<h1>PAQ study – analysis</h1>
+<div class="muted">Configuration <b id="ver"></b> · report made <span id="made"></span> · contains participant data: keep private.</div></header>
+<form class="controls" method="get" id="opts">
+<label><input type="checkbox" name="include_test" value="1"> include the test group</label>
+<label><input type="checkbox" name="include_marked" value="1"> include sessions marked as excluded</label>
+<label><input type="checkbox" name="include_unfinished" value="1"> include unfinished sessions</label>
+<label><input type="checkbox" name="include_repeats" value="1"> include repeated recordings in the results</label>
+<nav><a href="#s1">1 Participation</a><a href="#s2">2 Checks</a><a href="#s3">3 Results</a><a href="#s4">4 Data</a></nav>
+</form>
+<main>
+<div id="warnings"></div>
+
+<h2 id="s1">1 Participation</h2>
+<h3>Groups and invitation links</h3>
+<div class="panel"><table id="t-codes"></table>
+<p class="muted small" style="margin:8px 0 0">From <code>private/access_codes.csv</code> on the server. Add <code>&amp;lang=en</code> or <code>&amp;lang=de</code> to a link to set the start language.
+“started” counts every started session with the code, which is what the maximum refers to. Per-group settings: <code>[group.NAME]</code> in <code>config.ini</code>.</p>
+<!--ADMIN--></div>
+<h3>Overview</h3>
+<div class="kpis" id="kpis"></div>
+<h3>Demographics and listening situation (sessions included in the results)</h3>
+<div class="grid" id="demo"></div>
+<details class="panel"><summary>All sessions (one row each)</summary><div style="overflow-x:auto"><table id="t-people"></table></div></details>
+
+<h2 id="s2">2 Checks</h2>
+<p class="muted small">Each check only marks a session; nothing is excluded automatically. Answers are refused by the server until the recording has been played to the end
+(at least the configured share of its length, by the server clock). Marks: fast answers (median time under 3 s); short listening; straightlining
+(identical answer to all eight items in at least half of the recordings); identical ratings for all recordings; contradictory pairs (both poles of
+an opposite pair rated 4 or 5 in more than a quarter of the cases); inconsistent repeat (mean absolute difference between the two ratings of a repeated
+recording above the limit); session too short; script-like browser string.</p>
+<div class="panel"><table id="t-checks"></table></div>
+
+<h2 id="s3">3 Results</h2>
+<p class="muted small">ISOPleasant and ISOEventful follow ISO/TS 12913-3 (scale 1 = strongly disagree … 5 = strongly agree; coordinates from −1 to +1; angles per language from <code>[iso_angles]</code>).
+Mean ± SD over ratings; with several ratings per participant the observations are not independent (use a mixed model for inference).</p>
+<p><label>Group: <select id="group"></select></label></p>
+<div class="panel"><svg id="plot" viewBox="-130 -130 260 260" width="100%" style="max-width:560px;display:block;margin:auto" role="img" aria-label="Circumplex plot of the recordings"></svg></div>
+<div class="panel"><table id="t-clips"></table></div>
+<h3>Answer distribution per item (all included ratings)</h3>
+<div class="panel" id="dist"></div>
+
+<h2 id="s4">4 Data</h2>
+<p><a href="report.php?download=ratings">ratings.csv</a> (one row per rating, all sessions, with ISO coordinates and flags) ·
+<a href="report.php?download=participants">participants.csv</a> (one row per participant, no browser string).</p>
+</main>
+<script>
+const D = __DATA__;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const f = (x, d = 2) => (x == null ? "–" : Number(x).toFixed(d));
+$("#ver").textContent = D.study.config_version;
+$("#made").textContent = D.generated_at;
+for (const [k, v] of Object.entries(D.options)) { const el = document.querySelector(`input[name="${k}"]`); if (el) el.checked = v; }
+document.querySelectorAll("#opts input").forEach((el) => el.addEventListener("change", () => $("#opts").submit()));
+
+// warnings
+$("#warnings").innerHTML = D.warnings.map((w) => {
+  if (w.startsWith("unverified_terms:")) return `<div class="banner"><b>Provisional item wording:</b> the PAQ terms for ${esc(w.split(":")[1])} are not marked as verified in <code>private/data/paq_terms.csv</code>. Do not collect real data before replacing them with the published translation (Aletta et al. 2024, SATP).</div>`;
+  return `<div class="banner">${esc(w)}</div>`;
+}).join("");
+
+// groups and codes
+$("#t-codes").innerHTML = `<tr><th>Group</th><th>Code</th><th class="num">started</th><th class="num">finished</th><th class="num">max</th><th>valid until</th><th>status</th><th>Link</th></tr>`
+  + D.codes.map((c) => `<tr><td>${esc(c.group)}</td><td><code>${esc(c.code)}</code></td><td class="num">${c.started}</td><td class="num">${c.finished}</td>
+  <td class="num">${c.max_uses || "∞"}</td><td>${esc(c.valid_until) || "–"}</td><td class="${c.status === "ok" ? "ok" : "flag"}">${esc(c.status)}</td>
+  <td><a href="${esc(c.link)}">${esc(c.link)}</a><button class="copy" data-link="${esc(c.link)}">copy</button></td></tr>`).join("");
+document.querySelectorAll("button.copy").forEach((b) => b.addEventListener("click", () => {
+  navigator.clipboard?.writeText(b.dataset.link).then(() => { b.textContent = "copied"; setTimeout(() => (b.textContent = "copy"), 1500); });
+}));
+
+// KPIs
+const K = D.kpi;
+$("#kpis").innerHTML = [[K.started, "sessions started"], [K.finished, "finished"], [K.headphone_failed, "stopped at headphone check"],
+  [K.included, "included in results"], [K.ratings, "ratings in results"], [K.flagged_included, "included but marked"],
+  [D.study.attention ? K.repeat_failed : "–", "failed the repeat check"]]
+  .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+
+// demographics
+const DEMO = {age_group: "Age", gender: "Gender", first_language: "First language", sound_expertise: "Sound expertise", residence: "Lives in",
+  listening_device: "Listening device", listening_environment: "Surroundings", language: "Language"};
+$("#demo").innerHTML = Object.entries(DEMO).map(([k, t]) => {
+  const e = Object.entries(D.demographics[k] || {}); const max = Math.max(1, ...e.map((x) => x[1]));
+  return `<div class="panel"><b>${t}</b>${e.map(([v, n]) => `<div class="bar"><i style="width:${Math.round(100 * n / max)}px"></i>${esc(v)} <span class="muted">${n}</span></div>`).join("") || '<div class="muted">no data</div>'}</div>`;
+}).join("");
+
+// sessions
+const rowHtml = (s) => `<tr class="${s.flags.length ? "flagged" : ""}${s.included ? "" : " out"}"><td>${esc(s.id)}</td><td>${esc(s.group)}</td><td>${esc(s.language)}</td>
+  <td>${esc(s.started_at.slice(0, 16).replace("T", " "))}</td><td>${esc(s.status)}</td><td class="num">${s.n_rated}/${s.n_total}</td><td class="num">${f(s.minutes, 1)}</td>
+  <td class="num">${s.headphone_score ?? "–"}</td><td class="num">${f(s.repeat_diff)}</td><td>${s.flags.map((x) => `<span class="flag">${esc(x)}</span>`).join("")}</td>
+  <td>${s.excluded ? "excluded: " + esc(s.exclusion_reason || "") : s.included ? "" : "not in results"}</td></tr>`;
+const head = `<tr><th>Session</th><th>Group</th><th>Lang.</th><th>Started (UTC)</th><th>Status</th><th class="num">rated</th><th class="num">min</th><th class="num">HP score</th><th class="num">repeat diff</th><th>Marks</th><th>Note</th></tr>`;
+$("#t-people").innerHTML = head + D.sessions.map(rowHtml).join("");
+const marked = D.sessions.filter((s) => s.flags.length);
+$("#t-checks").innerHTML = marked.length ? head + marked.map(rowHtml).join("") : "<tr><td>No session is marked.</td></tr>";
+
+// results
+const groups = Object.keys(D.results).sort((a, b) => (a === "all" ? -1 : b === "all" ? 1 : a.localeCompare(b)));
+$("#group").innerHTML = groups.length ? groups.map((g) => `<option value="${esc(g)}">${g === "all" ? "all groups" : esc(g)}</option>`).join("") : "<option>no data</option>";
+function drawResults() {
+  const rows = D.results[$("#group").value] || [];
+  const sv = $("#plot"); const R = 100; let s = "";
+  for (const r of [0.5, 1]) s += `<circle class="ring" r="${R * r}"/>`;
+  s += `<line class="axis" x1="-${R}" x2="${R}"/><line class="axis" y1="-${R}" y2="${R}"/>`
+    + `<text class="lab" x="${R + 2}" y="-3" text-anchor="end">ISOPleasant</text><text class="lab" x="3" y="-${R - 3}">ISOEventful</text>`
+    + `<text class="lab" x="-${R}" y="12">−1</text><text class="lab" x="${R}" y="12" text-anchor="end">+1</text>`;
+  for (const r of rows) if (r.iso_pleasant != null) {
+    const x = r.iso_pleasant * R, y = -r.iso_eventful * R;
+    s += `<circle class="pt" cx="${x}" cy="${y}" r="4"><title>${esc(r.filename)} (n=${r.n})</title></circle><text x="${x + 6}" y="${y + 3}">${esc(r.clip_id)}</text>`;
+  }
+  sv.innerHTML = s;
+  const ik = D.item_keys;
+  $("#t-clips").innerHTML = `<tr><th>Clip</th><th>File</th><th>Label</th><th class="num">n</th><th class="num">ISOPleasant</th><th class="num">ISOEventful</th>${ik.map((k) => `<th class="num">${k}</th>`).join("")}</tr>`
+    + rows.map((r) => `<tr><td>${r.clip_id}</td><td>${esc(r.filename)}</td><td>${esc(r.label)}</td><td class="num">${r.n}</td>
+      <td class="num">${f(r.iso_pleasant, 2)} ± ${f(r.iso_pleasant_sd, 2)}</td><td class="num">${f(r.iso_eventful, 2)} ± ${f(r.iso_eventful_sd, 2)}</td>
+      ${ik.map((k) => `<td class="num">${f(r.items[k])}</td>`).join("")}</tr>`).join("") || "<tr><td>No ratings yet.</td></tr>";
+}
+$("#group").addEventListener("change", drawResults);
+drawResults();
+
+// distributions
+const tot = (a) => a.reduce((x, y) => x + y, 0) || 1;
+$("#dist").innerHTML = `<table><tr><th>Item</th>${["1 strongly disagree", "2", "3", "4", "5 strongly agree"].map((t) => `<th>${t}</th>`).join("")}</tr>`
+  + D.item_keys.map((k) => `<tr><td>${k}</td>${D.distribution[k].map((n) => `<td><div class="bar"><i style="width:${Math.round(120 * n / tot(D.distribution[k]))}px"></i>${n}</div></td>`).join("")}</tr>`).join("") + "</table>";
+</script></body></html>

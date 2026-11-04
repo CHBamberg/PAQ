@@ -1,0 +1,225 @@
+<?php
+// Set-up and check script. Run on the server via SSH:
+//     php /path/to/private/setup.php --public-dir /path/to/httpdocs/paq
+//         check requirements, validate config, create/update the database tables
+//     ... --set-token   additionally create a new admin password (for public/report.php)
+//     ... --add-code "GROUP" MAX_USES [VALID_UNTIL]   create a group code for an invitation link
+//     ... --set-code CODE MAX_USES [VALID_UNTIL|-]    change a code (MAX_USES 0 = unlimited)
+//     ... --list-codes  show the group codes and how often each was used
+//     ... --exclude PARTICIPANT_ID "reason"   mark a session as excluded (kept in the data, left out of the report)
+//     ... --include PARTICIPANT_ID            remove that mark
+//     ... --reset-data  delete all sessions and answers (test data), e.g. before a new clip set;
+//                       asks for confirmation; make a backup first (php private/backup.php)
+// deploy.sh runs this automatically. Without --public-dir, the web folder of the last deploy
+// (private/web_dir.txt) is checked, or else the public/ folder next to this folder (repository layout).
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit("Run this script from the command line.\n");
+}
+
+$privateDir = __DIR__;
+$publicDir = dirname(__DIR__) . '/public';
+if (is_file(__DIR__ . '/web_dir.txt') && is_dir($d = trim((string)file_get_contents(__DIR__ . '/web_dir.txt')))) $publicDir = $d;
+$i = array_search('--public-dir', $argv, true);
+if ($i !== false && isset($argv[$i + 1])) $publicDir = rtrim($argv[$i + 1], '/');
+$ok = true;
+
+function line(string $status, string $msg): void { echo str_pad("[$status]", 8) . $msg . PHP_EOL; }
+
+// 1. PHP version and extensions
+if (version_compare(PHP_VERSION, '8.1.0', '<')) { line('FAIL', 'PHP 8.1 or newer is required, found ' . PHP_VERSION); $ok = false; }
+else line('ok', 'PHP ' . PHP_VERSION);
+foreach (['mbstring', 'json'] as $ext) {
+    if (extension_loaded($ext)) line('ok', "extension $ext");
+    else { line('FAIL', "PHP extension $ext is missing (enable it in the hosting control panel)"); $ok = false; }
+}
+if (!$ok) exit(1);
+
+require $privateDir . '/lib/config.php';
+require $privateDir . '/lib/core.php';
+
+// 2. configuration
+try {
+    $cfg = paq_load_config($privateDir);
+    line('ok', 'config.ini valid (version ' . $cfg['study']['config_version'] . ')');
+} catch (ConfigError $e) {
+    line('FAIL', 'config.ini: ' . $e->getMessage());
+    exit(1);
+}
+$unverified = array_values(array_diff($cfg['study']['languages'], paq_verified_languages($cfg)));
+if ($unverified) {
+    line('WARN', 'PAQ terms not verified for: ' . implode(', ', $unverified)
+        . ' (private/data/paq_terms.csv). Replace them with the published translation before real data collection.');
+}
+
+// 3. audio files
+line('ok', "web folder checked: $publicDir");
+$audio = $publicDir . '/audio';
+$missing = [];
+foreach (paq_clips($cfg) as $c) if (!is_file("$audio/{$c['filename']}")) $missing[] = $c['filename'];
+if (!is_file("$audio/{$cfg['stimuli']['volume_clip']}")) $missing[] = $cfg['stimuli']['volume_clip'];
+if ($missing) line('WARN', 'audio files missing in audio/: ' . implode(', ', $missing));
+else line('ok', 'all clips found in audio/');
+// Firefox does not play FLAC files with a tag (e.g. ID3) in front of the FLAC data
+$bad = [];
+foreach (glob("$audio/*.flac") ?: [] as $f) {
+    if (file_get_contents($f, false, null, 0, 4) !== 'fLaC') $bad[] = basename($f);
+    elseif ((fileperms($f) & 0004) === 0) $bad[] = basename($f) . ' (not readable by the web server: chmod 644)';
+}
+if ($bad) line('WARN', 'audio files that browsers may not play: ' . implode(', ', $bad)
+    . ' (upload again with scripts/upload_server_files.sh)');
+if ($cfg['headphone_check']['enabled']) {
+    if (is_file("$privateDir/headphone_manifest.csv")) {
+        line('ok', 'headphone-check answer key found');
+        $hpMissing = [];
+        foreach (paq_read_csv("$privateDir/headphone_manifest.csv") as $r) if (!is_file("$audio/headphone/{$r['filename']}")) $hpMissing[] = $r['filename'];
+        if ($hpMissing) line('WARN', 'headphone sounds missing in audio/headphone/: ' . implode(', ', array_slice($hpMissing, 0, 5)) . (count($hpMissing) > 5 ? ' …' : ''));
+    } else {
+        line('WARN', 'private/headphone_manifest.csv missing (run scripts/make_headphone_stimuli.py and upload it '
+            . 'to the private folder, the sound files to audio/headphone/)');
+    }
+}
+
+// 4. database
+$driver = $cfg['server']['db_driver'];
+$ext = $driver === 'mysql' ? 'pdo_mysql' : 'pdo_sqlite';
+if (!extension_loaded($ext)) {
+    line('FAIL', "PHP extension $ext is missing (needed for db_driver = \"$driver\")");
+    exit(1);
+}
+line('ok', "extension $ext");
+if (in_array('--reset-data', $argv, true)) {
+    echo "This deletes ALL sessions, answers and clips from the database. Make a backup first\n"
+        . "(php private/backup.php). Type DELETE to continue: ";
+    $answer = trim((string)fgets(STDIN));
+    if ($answer !== 'DELETE') { line('note', 'nothing deleted'); exit(1); }
+    $pdo = paq_db($cfg);
+    try { $pdo->exec('UPDATE presentations SET repeat_of = NULL'); } catch (Throwable $e) {}
+    foreach (['ratings', 'play_events', 'presentations', 'participants', 'clips', 'session_starts'] as $table) {
+        try { $n = $pdo->exec("DELETE FROM $table"); line('ok', "deleted $n rows from $table"); }
+        catch (Throwable $e) { line('note', "$table: " . $e->getMessage()); }
+    }
+}
+try {
+    paq_init_db($cfg);
+    if ($driver === 'sqlite') {
+        $db = paq_path($cfg, $cfg['server']['db_path']);
+        @chmod($db, 0600);
+        line('ok', "database ready: $db");
+    } else {
+        $credFile = paq_path($cfg, $cfg['server']['db_credentials']);
+        $cr = parse_ini_file($credFile, false, INI_SCANNER_RAW);
+        @chmod($credFile, 0600);
+        line('ok', "database ready: MySQL database '{$cr['dbname']}' on {$cr['host']}");
+    }
+} catch (Throwable $e) {
+    line('FAIL', 'database: ' . $e->getMessage());
+    exit(1);
+}
+
+// 5. mark / unmark sessions
+$i = array_search('--exclude', $argv, true);
+if ($i !== false) {
+    $id = $argv[$i + 1] ?? '';
+    $why = $argv[$i + 2] ?? '';
+    $n = paq_db($cfg)->prepare('UPDATE participants SET excluded = 1, exclusion_reason = ? WHERE participant_id = ?');
+    $n->execute([$why, $id]);
+    line($n->rowCount() ? 'ok' : 'FAIL', $n->rowCount() ? "session $id marked as excluded" : "session $id not found");
+}
+$i = array_search('--include', $argv, true);
+if ($i !== false) {
+    $id = $argv[$i + 1] ?? '';
+    $n = paq_db($cfg)->prepare('UPDATE participants SET excluded = 0, exclusion_reason = NULL WHERE participant_id = ?');
+    $n->execute([$id]);
+    line($n->rowCount() ? 'ok' : 'FAIL', $n->rowCount() ? "session $id included again" : "session $id not found");
+}
+
+// 6. group codes for the invitation links (the note of a code is the group name)
+$codesFile = paq_path($cfg, $cfg['access']['codes_file']);
+$i = array_search('--set-code', $argv, true);
+if ($i !== false) {
+    $want = paq_normalise_code($argv[$i + 1] ?? '');
+    $maxArg = $argv[$i + 2] ?? '';
+    $until = $argv[$i + 3] ?? null;
+    if ($want === '' || !preg_match('/^\d+$/', $maxArg) || ($until !== null && $until !== '-' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $until))) {
+        line('FAIL', 'usage: --set-code CODE MAX_USES [VALID_UNTIL as YYYY-MM-DD, or - for none]   (MAX_USES 0 = unlimited)');
+        exit(1);
+    }
+    $rows = is_file($codesFile) ? paq_read_csv($codesFile) : [];
+    $found = false;
+    foreach ($rows as &$r) {
+        if (paq_normalise_code((string)$r['code']) === $want) {
+            $r['max_uses'] = (int)$maxArg;
+            if ($until !== null) $r['valid_until'] = $until === '-' ? '' : $until;
+            $found = true;
+        }
+    }
+    unset($r);
+    if (!$found) { line('FAIL', "code $want not found"); exit(1); }
+    $h = fopen($codesFile, 'w');
+    fputcsv($h, ['code', 'max_uses', 'valid_until', 'note'], ',', '"', '');
+    foreach ($rows as $r) fputcsv($h, [$r['code'], $r['max_uses'], $r['valid_until'] ?? '', $r['note'] ?? ''], ',', '"', '');
+    fclose($h);
+    line('ok', "code $want changed");
+}
+$i = array_search('--add-code', $argv, true);
+if ($i !== false) {
+    $note = $argv[$i + 1] ?? '';
+    $maxArg = $argv[$i + 2] ?? '';
+    $max = (int)$maxArg;
+    $until = $argv[$i + 3] ?? '';
+    if ($note === '' || !preg_match('/^\d+$/', $maxArg) || ($until !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $until))) {
+        line('FAIL', 'usage: --add-code "GROUP" MAX_USES [VALID_UNTIL as YYYY-MM-DD]   (MAX_USES 0 = unlimited)');
+        exit(1);
+    }
+    try {
+        $pretty = paq_add_access_code($cfg, $note, $max, $until);
+    } catch (InvalidArgumentException $e) {
+        line('FAIL', $e->getMessage());
+        exit(1);
+    }
+    line('ok', "new code $pretty for group \"$note\" (" . ($max > 0 ? "max. $max sessions" : 'unlimited sessions')
+        . ($until ? ", until $until" : '') . ')');
+    $site = $cfg['access']['site_url'] ?: 'https://<your site>/paq/';
+    echo "        invitation link: " . rtrim($site, '/') . '/?c=' . str_replace('-', '', $pretty) . "\n";
+}
+if ($cfg['access']['require_code']) {
+    $codes = paq_access_codes($cfg);
+    if (!$codes) line('WARN', 'no group codes yet: sessions cannot start (php private/setup.php --add-code "GROUP" MAX_USES)');
+    else line('ok', count($codes) . ' group code(s) in ' . $cfg['access']['codes_file']);
+    if (in_array('--list-codes', $argv, true)) {
+        $uses = paq_code_uses(paq_db($cfg));
+        foreach ($codes as $c => $r) {
+            $u = $uses[$c] ?? ['n' => 0, 'done' => 0];
+            printf("        %s-%s  used %d of %s (finished %d)%s  %s\n", substr($c, 0, 4), substr($c, 4), $u['n'],
+                (int)$r['max_uses'] > 0 ? (string)(int)$r['max_uses'] : 'unlimited', $u['done'],
+                ($r['valid_until'] ?? '') !== '' ? ", until {$r['valid_until']}" : '', $r['note'] ?? '');
+        }
+    }
+} else {
+    line('note', 'group codes are switched off ([access] require_code = false): anyone with the link can start');
+}
+
+// 7. admin password
+$tokenFile = $privateDir . '/admin_token.hash';
+if (in_array('--set-token', $argv, true)) {
+    $token = rtrim(strtr(base64_encode(random_bytes(12)), '+/', '-_'), '=');
+    file_put_contents($tokenFile, password_hash($token, PASSWORD_DEFAULT));
+    @chmod($tokenFile, 0600);
+    line('ok', 'new admin password: ' . $token);
+    echo "        Keep it safe. Only a hash is stored on the server.\n";
+} elseif (!is_file($tokenFile)) {
+    line('note', 'no admin password yet (php private/setup.php --set-token)');
+}
+
+// 8. the private folder must not be inside the web folder
+$realPriv = realpath($privateDir) ?: $privateDir;
+$realPub = realpath($publicDir) ?: $publicDir;
+if (str_starts_with($realPriv . '/', $realPub . '/')) {
+    line('WARN', 'the private folder is inside the web folder; it is then protected only by .htaccess');
+} else {
+    line('ok', 'private folder is outside the web folder');
+}

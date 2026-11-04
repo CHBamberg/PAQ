@@ -1,0 +1,302 @@
+<?php
+// Analysis for the report page and the CSV exports: plausibility flags, results per group and clip,
+// ISO coordinates. Read-only; used by public/report.php and private/report.php.
+
+declare(strict_types=1);
+
+const PAQ_TEST_GROUP = 'test';      // sessions of this group are left out unless requested
+
+function paq_mean(array $v): ?float { return $v ? array_sum($v) / count($v) : null; }
+
+function paq_sd(array $v): ?float {
+    $n = count($v);
+    if ($n < 2) return null;
+    $m = array_sum($v) / $n;
+    return sqrt(array_sum(array_map(fn($x) => ($x - $m) ** 2, $v)) / ($n - 1));
+}
+
+function paq_median(array $v): ?float {
+    if (!$v) return null;
+    sort($v);
+    $n = count($v);
+    return $n % 2 ? (float)$v[intdiv($n, 2)] : ($v[$n / 2 - 1] + $v[$n / 2]) / 2;
+}
+
+function paq_r(?float $x, int $d = 2): ?float { return $x === null ? null : round($x, $d); }
+
+/** Group name of each code: normalised code => note. */
+function paq_group_names(array $cfg): array {
+    $out = [];
+    foreach (paq_access_codes($cfg) as $c => $r) $out[$c] = trim((string)($r['note'] ?? '')) ?: '(no name)';
+    return $out;
+}
+
+/**
+ * Load everything once: participants with their presentations, ratings and listening times.
+ * Returns ['participants' => id => row, 'presentations' => list, 'clips' => id => row].
+ */
+function paq_load_all(PDO $pdo, array $cfg): array {
+    $names = paq_group_names($cfg);
+    $parts = [];
+    foreach ($pdo->query('SELECT * FROM participants ORDER BY started_at')->fetchAll() as $p) {
+        $code = (string)($p['access_code'] ?? '');
+        $p['group'] = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
+        $parts[$p['participant_id']] = $p;
+    }
+    $clips = [];
+    foreach ($pdo->query('SELECT * FROM clips ORDER BY clip_id')->fetchAll() as $c) $clips[(int)$c['clip_id']] = $c;
+
+    $listen = [];
+    $first = [];
+    foreach ($pdo->query('SELECT presentation_id, event, logged_at FROM play_events ORDER BY event_id')->fetchAll() as $e) {
+        $id = (int)$e['presentation_id'];
+        if ($e['event'] === 'play' && !isset($first[$id])) $first[$id] = paq_ts($e['logged_at']);
+        if ($e['event'] === 'ended' && isset($first[$id])) $listen[$id] = paq_ts($e['logged_at']) - $first[$id];
+    }
+
+    $items = implode(', ', array_map(fn($k) => "r.$k", PAQ_KEYS));
+    $rows = $pdo->query("SELECT p.presentation_id, p.participant_id, p.order_index, p.clip_id, p.is_repeat, p.repeat_of,
+            $items, r.rt_ms, r.language AS rating_language, r.submitted_at, (r.rating_id IS NOT NULL) AS rated
+        FROM presentations p LEFT JOIN ratings r ON r.presentation_id = p.presentation_id
+        ORDER BY p.participant_id, p.order_index")->fetchAll();
+    $pres = [];
+    foreach ($rows as $r) {
+        $r['presentation_id'] = (int)$r['presentation_id'];
+        $r['clip_id'] = (int)$r['clip_id'];
+        $r['rated'] = (bool)$r['rated'];
+        $r['is_repeat'] = (bool)$r['is_repeat'];
+        $r['listen_s'] = $listen[$r['presentation_id']] ?? null;
+        if ($r['rated']) {
+            $lang = $r['rating_language'] ?: ($parts[$r['participant_id']]['language'] ?? null);
+            $vals = [];
+            foreach (PAQ_KEYS as $k) { $r[$k] = (int)$r[$k]; $vals[$k] = $r[$k]; }
+            [$r['iso_pleasant'], $r['iso_eventful']] = paq_iso($vals, paq_angles($cfg, $lang));
+        }
+        $pres[] = $r;
+    }
+    return ['participants' => $parts, 'presentations' => $pres, 'clips' => $clips];
+}
+
+/** Plausibility flags of one participant (list of short codes). Flags only mark; they never exclude. */
+function paq_flags(array $cfg, array $p, array $rows): array {
+    $flags = [];
+    $rated = array_values(array_filter($rows, fn($r) => $r['rated']));
+    if (preg_match('/bot|crawl|spider|curl|wget|python|headless|phantom/i', (string)($p['user_agent'] ?? ''))) $flags[] = 'script_user_agent';
+    if (!$rated) return $flags;
+
+    $rts = array_filter(array_map(fn($r) => $r['rt_ms'] !== null ? (int)$r['rt_ms'] : null, $rated), fn($x) => $x !== null);
+    if ($rts && paq_median($rts) < 3000) $flags[] = 'fast_answers';
+
+    $dur = (float)$cfg['stimuli']['clip_duration_s'];
+    $short = array_filter($rated, fn($r) => $r['listen_s'] !== null && $r['listen_s'] < 0.8 * $dur);
+    if ($short) $flags[] = 'short_listening';
+
+    $flat = 0; $vectors = []; $pairs = 0; $contra = 0;
+    foreach ($rated as $r) {
+        $v = array_map(fn($k) => $r[$k], PAQ_KEYS);
+        if (count(array_unique($v)) === 1) $flat++;
+        $vectors[] = implode('', $v);
+        foreach (PAQ_OPPOSITES as [$a, $b]) { $pairs++; if ($r[$a] >= 4 && $r[$b] >= 4) $contra++; }
+    }
+    if (count($rated) >= 3 && $flat / count($rated) >= 0.5) $flags[] = 'straightlining';
+    if (count($rated) >= 3 && count(array_unique($vectors)) === 1) $flags[] = 'identical_ratings';
+    if ($pairs && $contra / $pairs > 0.25) $flags[] = 'contradictory_pairs';
+
+    $d = paq_repeat_diff($rows);
+    if ($d !== null && $cfg['attention']['enabled'] && $d > (float)$cfg['attention']['max_mean_abs_diff']) $flags[] = 'repeat_inconsistent';
+
+    if ($p['finished_at'] && count($rated) >= 3) {
+        $span = paq_ts(end($rated)['submitted_at']) - paq_ts($p['started_at']);
+        if ($span < 0.8 * $dur * count($rated)) $flags[] = 'session_too_short';
+    }
+    return $flags;
+}
+
+/** Mean absolute difference between the two ratings of repeated recordings (null if none). */
+function paq_repeat_diff(array $rows): ?float {
+    $byId = [];
+    foreach ($rows as $r) $byId[$r['presentation_id']] = $r;
+    $diffs = [];
+    foreach ($rows as $r) {
+        if (!$r['is_repeat'] || !$r['rated']) continue;
+        $o = $byId[$r['repeat_of']] ?? null;
+        if (!$o || !$o['rated']) continue;
+        $diffs[] = array_sum(array_map(fn($k) => abs($r[$k] - $o[$k]), PAQ_KEYS)) / count(PAQ_KEYS);
+    }
+    return $diffs ? array_sum($diffs) / count($diffs) : null;
+}
+
+/**
+ * Data for the report page. $opt: include_test, include_marked, include_unfinished, include_repeats (bool).
+ */
+function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
+    $all = paq_load_all($pdo, $cfg);
+    $byPart = [];
+    foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
+
+    $sessions = []; $included = [];
+    foreach ($all['participants'] as $id => $p) {
+        $rows = $byPart[$id] ?? [];
+        $flags = paq_flags($cfg, $p, $rows);
+        $isTest = $p['group'] === PAQ_TEST_GROUP;
+        $done = $p['finished_at'] !== null && $p['stop_reason'] === 'completed';
+        $use = true;
+        if ($isTest && empty($opt['include_test'])) $use = false;
+        if ((int)$p['excluded'] === 1 && empty($opt['include_marked'])) $use = false;
+        if (!$done && empty($opt['include_unfinished'])) $use = false;
+        $rated = count(array_filter($rows, fn($r) => $r['rated']));
+        $sessions[] = [
+            'id' => $id, 'group' => $p['group'], 'language' => $p['language'], 'started_at' => $p['started_at'],
+            'minutes' => $p['finished_at'] ? paq_r((paq_ts($p['finished_at']) - paq_ts($p['started_at'])) / 60, 1) : null,
+            'status' => $p['stop_reason'] ?: 'running', 'n_rated' => $rated, 'n_total' => count($rows),
+            'headphone_score' => $p['headphone_score'] !== null ? (int)$p['headphone_score'] : null,
+            'headphone_passed' => $p['headphone_passed'] === null ? null : (bool)$p['headphone_passed'],
+            'device' => $p['listening_device'], 'environment' => $p['listening_environment'],
+            'repeat_diff' => paq_r(paq_repeat_diff($rows)), 'flags' => $flags,
+            'excluded' => (int)$p['excluded'] === 1, 'exclusion_reason' => $p['exclusion_reason'],
+            'included' => $use,
+        ];
+        if ($use) $included[$id] = $p;
+    }
+
+    // ratings of the included sessions
+    $sel = array_values(array_filter($all['presentations'], fn($r) =>
+        $r['rated'] && isset($included[$r['participant_id']]) && (!$r['is_repeat'] || !empty($opt['include_repeats']))));
+
+    $stat = function (array $rows) {
+        $out = ['n' => count($rows)];
+        foreach (['iso_pleasant', 'iso_eventful'] as $f) {
+            $v = array_column($rows, $f);
+            $out[$f] = paq_r(paq_mean($v), 3);
+            $out[$f . '_sd'] = paq_r(paq_sd($v), 3);
+        }
+        $out['items'] = [];
+        foreach (PAQ_KEYS as $k) $out['items'][$k] = paq_r(paq_mean(array_column($rows, $k)), 2);
+        return $out;
+    };
+
+    $groups = []; $perClip = [];
+    foreach ($sel as $r) {
+        $g = $included[$r['participant_id']]['group'];
+        $perClip['all'][$r['clip_id']][] = $r;
+        $perClip[$g][$r['clip_id']][] = $r;
+    }
+    $results = [];
+    foreach ($perClip as $g => $byClip) {
+        ksort($byClip);
+        foreach ($byClip as $cid => $rows) {
+            $c = $all['clips'][$cid] ?? ['filename' => (string)$cid, 'label' => null];
+            $results[$g][] = ['clip_id' => $cid, 'filename' => $c['filename'], 'label' => $c['label']] + $stat($rows);
+        }
+    }
+
+    // distributions of the answers (1..5) per item
+    $dist = [];
+    foreach (PAQ_KEYS as $k) {
+        $d = [1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0];
+        foreach ($sel as $r) $d[$r[$k]]++;
+        $dist[$k] = array_values($d);
+    }
+
+    // demographics of the included sessions
+    $demo = [];
+    foreach (['age_group', 'gender', 'first_language', 'sound_expertise', 'residence', 'listening_device', 'listening_environment', 'language'] as $f) {
+        $cnt = [];
+        foreach ($included as $p) { $v = $p[$f] ?? null; $cnt[$v === null || $v === '' ? '(missing)' : $v] = ($cnt[$v === null || $v === '' ? '(missing)' : $v] ?? 0) + 1; }
+        ksort($cnt);
+        $demo[$f] = $cnt;
+    }
+
+    // group (code) table
+    $uses = paq_code_uses($pdo);
+    $site = rtrim((string)$cfg['access']['site_url'], '/');
+    $codes = [];
+    foreach (paq_access_codes($cfg) as $c => $r) {
+        $max = (int)($r['max_uses'] ?? 0);
+        $codes[] = [
+            'group' => trim((string)($r['note'] ?? '')) ?: '(no name)',
+            'code' => substr($c, 0, 4) . '-' . substr($c, 4),
+            'max_uses' => $max, 'valid_until' => trim((string)($r['valid_until'] ?? '')),
+            'status' => paq_code_status($pdo, $cfg, $c),
+            'started' => $uses[$c]['n'] ?? 0, 'finished' => $uses[$c]['done'] ?? 0,
+            'link' => $site . '/?c=' . $c,
+        ];
+    }
+
+    // checks
+    $unverified = array_values(array_diff($cfg['study']['languages'], paq_verified_languages($cfg)));
+    $warnings = [];
+    if ($unverified) $warnings[] = 'unverified_terms:' . implode(',', $unverified);
+    $att = array_filter($sessions, fn($s) => $s['included'] && in_array('repeat_inconsistent', $s['flags'], true));
+    $flagged = array_filter($sessions, fn($s) => $s['included'] && $s['flags']);
+
+    return [
+        'generated_at' => paq_now(),
+        'study' => ['config_version' => $cfg['study']['config_version'], 'n_clips' => (int)$cfg['stimuli']['n_clips'],
+                    'attention' => (bool)$cfg['attention']['enabled'], 'max_mean_abs_diff' => (float)$cfg['attention']['max_mean_abs_diff']],
+        'options' => array_map('boolval', $opt),
+        'kpi' => [
+            'started' => count($sessions),
+            'finished' => count(array_filter($sessions, fn($s) => $s['status'] === 'completed')),
+            'headphone_failed' => count(array_filter($sessions, fn($s) => $s['status'] === 'headphone_check')),
+            'included' => count($included),
+            'flagged_included' => count($flagged),
+            'repeat_failed' => count($att),
+            'ratings' => count($sel),
+        ],
+        'warnings' => $warnings,
+        'codes' => $codes,
+        'sessions' => $sessions,
+        'demographics' => $demo,
+        'results' => $results,
+        'distribution' => $dist,
+        'item_keys' => PAQ_KEYS,
+    ];
+}
+
+/** The report page: report_template.html with the data inserted (placeholder __DATA__). */
+function paq_report_html(array $cfg, PDO $pdo, array $opt): string {
+    $tpl = file_get_contents($cfg['_private_dir'] . '/report_template.html');
+    $json = json_encode(paq_report_data($pdo, $cfg, $opt), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_PARTIAL_OUTPUT_ON_ERROR);
+    return str_replace('__DATA__', $json, $tpl);
+}
+
+// ------------------------------------------------------------------ CSV exports
+
+function paq_csv_row($out, array $row): void { fputcsv($out, $row, ',', '"', ''); }
+
+/** One row per rated presentation, with ISO coordinates. Includes all sessions; flags are given per row. */
+function paq_export_ratings($out, PDO $pdo, array $cfg): void {
+    $all = paq_load_all($pdo, $cfg);
+    $byPart = [];
+    foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
+    paq_csv_row($out, array_merge(['participant_id', 'group', 'language', 'excluded', 'finished', 'order_index', 'clip_id',
+        'filename', 'is_repeat'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'session_flags']));
+    foreach ($all['presentations'] as $r) {
+        if (!$r['rated']) continue;
+        $p = $all['participants'][$r['participant_id']];
+        $flags = implode(' ', paq_flags($cfg, $p, $byPart[$r['participant_id']]));
+        paq_csv_row($out, array_merge([$p['participant_id'], $p['group'], $r['rating_language'] ?: $p['language'], $p['excluded'],
+            $p['stop_reason'] === 'completed' ? 1 : 0, $r['order_index'], $r['clip_id'],
+            $all['clips'][$r['clip_id']]['filename'] ?? '', (int)$r['is_repeat']],
+            array_map(fn($k) => $r[$k], PAQ_KEYS),
+            [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $flags]));
+    }
+}
+
+/** One row per participant (no user agent, no IP, no configuration snapshot). */
+function paq_export_participants($out, PDO $pdo, array $cfg): void {
+    $all = paq_load_all($pdo, $cfg);
+    $byPart = [];
+    foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
+    $cols = ['participant_id', 'group', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason', 'headphone_score',
+        'headphone_passed', 'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
+        'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'config_version', 'excluded', 'exclusion_reason'];
+    paq_csv_row($out, array_merge($cols, ['n_rated', 'repeat_diff', 'flags']));
+    foreach ($all['participants'] as $id => $p) {
+        $rows = $byPart[$id] ?? [];
+        $d = paq_repeat_diff($rows);
+        paq_csv_row($out, array_merge(array_map(fn($c) => $p[$c] ?? '', $cols),
+            [count(array_filter($rows, fn($r) => $r['rated'])), $d === null ? '' : round($d, 2), implode(' ', paq_flags($cfg, $p, $rows))]));
+    }
+}

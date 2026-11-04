@@ -1,0 +1,16 @@
+#!/bin/sh
+# Git hook: runs automatically after every "git pull" that brings in new commits
+# (not when the pull reports "Already up to date").
+# It copies public/ to the web folder by calling deploy.sh (without pulling again).
+#
+# Activated once on the server, in the clone:
+#     git config core.hooksPath hooks
+#     git config paq.webdir "$HOME/marcellolussana.net/httpdocs/paq"
+# On your own computer, do NOT activate it (no web folder there).
+
+WEB="$(git config --get paq.webdir)"
+if [ -z "$WEB" ]; then
+  echo "paq: git config paq.webdir is not set, website not deployed" >&2
+  exit 0
+fi
+exec bash "$(git rev-parse --show-toplevel)/deploy.sh" "$WEB" --no-pull
