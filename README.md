@@ -93,7 +93,8 @@ Local test: copy `private/config.local.ini` (git-ignored) with `[server] db_driv
    published stimuli. The pass criterion (5 of 6) is a proposal.
 6. **Values marked TEST** in `config.ini` (clip duration 30 s, repeat tolerance, play fraction) were not derived from your recordings.
 7. **Recordings and credits.** Replace the placeholder text in `public/credits.html` and fill `private/data/clips.csv`.
-   Clips are served as FLAC; encode with `ffmpeg -i in.wav -map_metadata -1 out.flac`.
+   Put the clips (`.flac` or `.wav`) in `public/audio/` and run `python scripts/make_clips_csv.py --volume <file>`: it writes
+   `clips.csv` and updates `n_clips` and `volume_clip` in `config.ini`. FLAC: `ffmpeg -i in.wav -map_metadata -1 out.flac`.
 8. **Data protection and ethics.** The consent text is a placeholder. Get the ethics review and data-protection wording
    (including how long IP hashes and sessions are kept) approved before collecting data.
 9. The rating of repeated recordings and several ratings per participant are not independent: use mixed models for inference.

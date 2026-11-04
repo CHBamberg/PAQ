@@ -25,12 +25,15 @@ Target: `https://marcellolussana.net/paq/`. Requirements: Apache with `.htaccess
    php private/setup.php --set-token
    php private/setup.php --add-code "pilot" 20 2026-12-31
    ```
-6. On your computer: put the audio into `public/audio/` (FLAC) and the volume clip named in `config.ini`; create the
-   headphone-check sounds and upload everything:
+6. On your computer: put the audio (`.flac` or `.wav`) into `public/audio/`, including the volume-setting clip.
+   Then let the scripts write the clip list and the headphone check, and upload the audio:
    ```
-   python scripts/make_headphone_stimuli.py
-   bash scripts/upload_server_files.sh <ssh-login>
+   python scripts/make_clips_csv.py --volume <volume-clip-file>   # writes private/data/clips.csv, sets n_clips and volume_clip
+   python scripts/make_headphone_stimuli.py                       # headphone sounds + private/headphone_manifest.csv
+   bash scripts/upload_server_files.sh <ssh-login>                # audio, headphone sounds and answer key to the server
    ```
+   Commit and push `clips.csv` and `config.ini`, then `git pull` on the server. If test sessions already exist there,
+   run `php private/setup.php --reset-data` first (the clip set cannot change once sessions exist).
 7. Check: `php private/setup.php` must show no `FAIL`. Open `https://marcellolussana.net/paq/api.php?r=health` (expects `{"ok":true,...}`).
    If it fails with an `open_basedir` message, the path in `public/private_path.php` is wrong (it is relative to the web folder).
 
