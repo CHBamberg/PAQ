@@ -249,6 +249,8 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
         'results' => $results,
         'distribution' => $dist,
         'item_keys' => PAQ_KEYS,
+        'angles' => array_map(fn($l) => paq_angles($cfg, $l), array_combine($cfg['study']['languages'], $cfg['study']['languages'])),
+        'default_language' => $cfg['study']['default_language'],
     ];
 }
 

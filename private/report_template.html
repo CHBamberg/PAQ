@@ -34,7 +34,7 @@ button.copy{font:inherit;font-size:11px;margin-left:6px;padding:1px 6px;border:1
 .notice{padding:8px 12px;border-radius:8px;margin:0 0 10px;background:var(--accent-soft)}.notice.err,.banner{background:var(--warn-soft);color:var(--warn)}
 .banner{padding:10px 14px;border-radius:8px;margin:10px 0}
 svg text{fill:var(--ink);font-size:11px}svg .axis{stroke:var(--muted);stroke-width:1}svg .ring{fill:none;stroke:var(--line)}
-svg .pt{fill:var(--accent);fill-opacity:.8;stroke:var(--panel)}svg .lab{fill:var(--muted)}
+svg .lab{fill:var(--muted)}
 select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
 </style></head><body>
 <header><div style="float:right;font-size:13px"><a href="admin.php">admin</a> · <a href="report.php">reload</a> · <a href="report.php?logout">log out</a></div>
@@ -74,7 +74,11 @@ recording above the limit); session too short; script-like browser string.</p>
 <p class="muted small">ISOPleasant and ISOEventful follow ISO/TS 12913-3 (scale 1 = strongly disagree … 5 = strongly agree; coordinates from −1 to +1; angles per language from <code>[iso_angles]</code>).
 Mean ± SD over ratings; with several ratings per participant the observations are not independent (use a mixed model for inference).</p>
 <p><label>Group: <select id="group"></select></label></p>
-<div class="panel"><svg id="plot" viewBox="-130 -130 260 260" width="100%" style="max-width:560px;display:block;margin:auto" role="img" aria-label="Circumplex plot of the recordings"></svg></div>
+<div class="panel"><svg id="plot" viewBox="-170 -125 340 250" width="100%" style="max-width:640px;display:block;margin:auto" role="img" aria-label="Circumplex plot of the recordings"></svg></div>
+<p class="muted small">Each recording has a coloured <b>polygon</b> through its mean rating on the eight attributes (one spoke per attribute; centre = 1, inner ring = 3, outer ring = 5; angles per <code>[iso_angles]</code>)
+and a <b>diamond</b> in the same colour at its ISO coordinates (ISOPleasant horizontal, ISOEventful vertical; centre = 0, outer ring = ±1). The two scales share the circle but are not the same: read the polygon against the spokes and the diamond against the dashed axes.</p>
+<p class="small"><span style="color:#0b7285;font-weight:600">- - - ISOPleasant</span> (horizontal axis, −1 left … +1 right) &nbsp; <span style="color:#c2255c;font-weight:600">- - - ISOEventful</span> (vertical axis, −1 bottom … +1 top)</p>
+<p id="plot-legend" class="small"></p>
 <div class="panel"><table id="t-clips"></table></div>
 <h3>Answer distribution per item (all included ratings)</h3>
 <div class="panel" id="dist"></div>
@@ -136,18 +140,40 @@ $("#t-checks").innerHTML = marked.length ? head + marked.map(rowHtml).join("") :
 // results
 const groups = Object.keys(D.results).sort((a, b) => (a === "all" ? -1 : b === "all" ? 1 : a.localeCompare(b)));
 $("#group").innerHTML = groups.length ? groups.map((g) => `<option value="${esc(g)}">${g === "all" ? "all groups" : esc(g)}</option>`).join("") : "<option>no data</option>";
+const ATTR_COL = ["#1b9e77", "#66a61e", "#e6ab02", "#d95f02", "#e7298a", "#7570b3", "#a6761d", "#1f78b4"];   // one colour per attribute
+const CLIP_COL = ["#4e79a7", "#f28e2b", "#59a14f", "#b07aa1", "#edc948", "#76b7b2", "#ff9da7", "#9c755f", "#bab0ac", "#af7aa1", "#86bcb6", "#d37295"];
+const ISO_P = "#0b7285", ISO_E = "#c2255c";                                                                 // ISOPleasant and ISOEventful axes
+const hidden = new Set();
 function drawResults() {
   const rows = D.results[$("#group").value] || [];
   const sv = $("#plot"); const R = 100; let s = "";
+  const ang = (D.angles && D.angles[D.default_language]) || [0, 45, 90, 135, 180, 225, 270, 315];
+  const P = (deg, r) => [r * Math.cos(deg * Math.PI / 180), -r * Math.sin(deg * Math.PI / 180)];   // 0° = right, counter-clockwise
   for (const r of [0.5, 1]) s += `<circle class="ring" r="${R * r}"/>`;
-  s += `<line class="axis" x1="-${R}" x2="${R}"/><line class="axis" y1="-${R}" y2="${R}"/>`
-    + `<text class="lab" x="${R + 2}" y="-3" text-anchor="end">ISOPleasant</text><text class="lab" x="3" y="-${R - 3}">ISOEventful</text>`
-    + `<text class="lab" x="-${R}" y="12">−1</text><text class="lab" x="${R}" y="12" text-anchor="end">+1</text>`;
-  for (const r of rows) if (r.iso_pleasant != null) {
-    const x = r.iso_pleasant * R, y = -r.iso_eventful * R;
-    s += `<circle class="pt" cx="${x}" cy="${y}" r="4"><title>${esc(r.filename)} (n=${r.n})</title></circle><text x="${x + 6}" y="${y + 3}">${esc(r.clip_id)}</text>`;
-  }
+  // the eight attributes: one spoke each, own colour, label at the rim
+  D.item_keys.forEach((k, i) => {
+    const [x, y] = P(ang[i], R), [lx, ly] = P(ang[i], R + 9);
+    s += `<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="${ATTR_COL[i]}" stroke-width="1.5" stroke-opacity=".7"/>`
+      + `<text x="${lx}" y="${ly + 3}" text-anchor="${Math.abs(lx) < 6 ? "middle" : lx > 0 ? "start" : "end"}" style="fill:${ATTR_COL[i]};font-weight:600">${esc(k)}</text>`;
+  });
+  // the two ISO axes (different colours): ISOPleasant horizontal, ISOEventful vertical
+  s += `<line x1="-${R}" x2="${R}" stroke="${ISO_P}" stroke-width="1.5" stroke-dasharray="5 4"/><line y1="-${R}" y2="${R}" stroke="${ISO_E}" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  // per recording: polygon of the eight item means (centre = 1, rim = 5) and its ISO point (diamond)
+  rows.forEach((r, j) => {
+    if (hidden.has(r.clip_id)) return;
+    const col = CLIP_COL[j % CLIP_COL.length];
+    const pts = D.item_keys.map((k, i) => r.items[k] == null ? null : P(ang[i], (r.items[k] - 1) / 4 * R));
+    if (pts.every((p) => p)) s += `<polygon points="${pts.map((p) => p.join(",")).join(" ")}" fill="${col}" fill-opacity=".12" stroke="${col}" stroke-width="1.5"><title>${esc(r.filename)}: mean of the eight items</title></polygon>`;
+    pts.forEach((p, i) => { if (p) s += `<circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="${ATTR_COL[i]}" stroke="${col}" stroke-width="1"/>`; });
+    if (r.iso_pleasant != null) {
+      const x = r.iso_pleasant * R, y = -r.iso_eventful * R;
+      s += `<path d="M${x},${y - 6} L${x + 6},${y} L${x},${y + 6} L${x - 6},${y} Z" fill="${col}" stroke="#000" stroke-width="1.2"><title>${esc(r.filename)} (n=${r.n}): ISOPleasant ${f(r.iso_pleasant)}, ISOEventful ${f(r.iso_eventful)}</title></path>`
+        + `<text x="${x + 8}" y="${y + 3}" style="font-weight:600">${esc(r.clip_id)}</text>`;
+    }
+  });
   sv.innerHTML = s;
+  $("#plot-legend").innerHTML = rows.map((r, j) => `<label style="margin-right:12px;white-space:nowrap"><input type="checkbox" data-clip="${r.clip_id}" ${hidden.has(r.clip_id) ? "" : "checked"}>
+    <span style="color:${CLIP_COL[j % CLIP_COL.length]}">&#9632;</span> ${esc(r.clip_id)} ${esc(r.label || r.filename)}</label>`).join("");
   const ik = D.item_keys;
   $("#t-clips").innerHTML = `<tr><th>Clip</th><th>File</th><th>Label</th><th class="num">n</th><th class="num">ISOPleasant</th><th class="num">ISOEventful</th>${ik.map((k) => `<th class="num">${k}</th>`).join("")}</tr>`
     + rows.map((r) => `<tr><td>${r.clip_id}</td><td>${esc(r.filename)}</td><td>${esc(r.label)}</td><td class="num">${r.n}</td>
@@ -155,6 +181,7 @@ function drawResults() {
       ${ik.map((k) => `<td class="num">${f(r.items[k])}</td>`).join("")}</tr>`).join("") || "<tr><td>No ratings yet.</td></tr>";
 }
 $("#group").addEventListener("change", drawResults);
+$("#plot-legend").addEventListener("change", (e) => { const id = Number(e.target.dataset.clip); if (e.target.checked) hidden.delete(id); else hidden.add(id); drawResults(); });
 drawResults();
 
 // distributions

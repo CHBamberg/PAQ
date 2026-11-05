@@ -114,3 +114,30 @@ def test_admin_modules_reorder_by_drag(site, pw):
         assert db(site, "SELECT svalue FROM settings WHERE skey='modules.enabled'")[0][0] == '["interview","paq"]'
     finally:
         ctx.close()
+
+
+def test_report_plot_shows_eight_attributes_and_iso(site, pw):
+    """Report > Results: spokes for the eight attributes, a polygon and an ISO diamond per recording, two ISO axes."""
+    assert db(site, "SELECT COUNT(*) FROM ratings")[0][0] >= 1          # ratings from the tests above; the report counts finished sessions
+    with sqlite3.connect(site["db"]) as c:
+        c.execute("UPDATE participants SET finished_at='2026-01-01T10:10:00Z', stop_reason='completed'")
+    ctx, page = new_page(pw, "desktop")
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(f"{site['url']}/report.php?include_test=1")
+        page.fill("input[name=password]", "secret-pw")
+        page.click("button")
+        page.goto(f"{site['url']}/report.php?include_test=1")
+        page.wait_for_selector("#plot polygon", state="attached", timeout=15000)
+        labels = page.eval_on_selector_all("#plot text", "els => els.map(e => e.textContent)")
+        for k in KEYS:
+            assert k in labels
+        assert "ISOPleasant" in page.inner_text("#s3 ~ p.small") and "ISOEventful" in page.inner_text("#s3 ~ p.small")
+        assert page.locator("#plot path").count() >= 1                    # ISO diamonds
+        n = page.locator("#plot polygon").count()
+        page.locator("#plot-legend input").first.uncheck()
+        assert page.locator("#plot polygon").count() == n - 1
+        assert not errors
+    finally:
+        ctx.close()
