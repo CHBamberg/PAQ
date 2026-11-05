@@ -107,7 +107,7 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
 function adm_page_group(array $cfg0, array $study, PDO $pdo, string $audioDir, string $csrf, string $publicDir, string $g, array $row, string $part, string $lang): string {
     $parts = ['modules' => 'Modules', 'settings' => 'Settings', 'clips' => 'Recordings', 'texts' => 'Texts'];
     if (!isset($parts[$part])) $part = 'modules';
-    $site = rtrim((string)$cfg0['access']['site_url'], '/');
+    $site = paq_site_url($cfg0);
     $h = '<p><a href="admin.php?tab=groups">← all groups</a></p><h2 style="margin-top:6px">' . adm_h($row['note'] ?? '') . '</h2>'
         . '<p class="mut">Code ' . adm_h(substr($g, 0, 4) . '-' . substr($g, 4)) . ' · link <a href="' . adm_h($site . '/?c=' . $g) . '">' . adm_h($site . '/?c=' . $g) . '</a></p><p>';
     foreach ($parts as $k => $label) $h .= '<a href="admin.php?tab=groups&code=' . adm_h($g) . '&part=' . $k . '" style="margin-right:14px;' . ($k === $part ? 'font-weight:700' : '') . '">' . adm_h($label) . '</a>';

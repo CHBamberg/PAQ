@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['
             switch ($_POST['action']) {
                 case 'add_group':
                     $code = paq_add_access_code($cfg, $name, (int)($_POST['max'] ?? 0), $until, $test);
-                    $link = rtrim((string)$cfg['access']['site_url'], '/') . '/?c=' . str_replace('-', '', $code);
+                    $link = paq_site_url($cfg) . '/?c=' . str_replace('-', '', $code);
                     $_SESSION['flash'] = ['ok', 'New group “' . trim($name) . '”' . ($test ? ' (test group)' : '') . ": code $code, link $link"];
                     error_log("[paq] report.php: new group code $code");
                     break;

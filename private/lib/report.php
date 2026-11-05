@@ -208,7 +208,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
 
     // group (code) table
     $uses = paq_code_uses($pdo);
-    $site = rtrim((string)$cfg['access']['site_url'], '/');
+    $site = paq_site_url($cfg);
     $codes = [];
     foreach (paq_access_codes($cfg) as $c => $r) {
         $max = (int)($r['max_uses'] ?? 0);

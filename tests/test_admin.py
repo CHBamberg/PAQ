@@ -212,6 +212,8 @@ def group_post(adm, fields):
 def test_group_add_edit_delete(env, adm):
     out = group_post(adm, [("action", "add_group"), ("name", "Pilot run"), ("max", "5"), ("until", ""), ("test", "1")])
     assert "test group" in out
+    # the link uses the address the admin is visiting, not the (here deliberately wrong) site_url of the config
+    assert f"link {env['url']}/?c=" in out and "example.test" not in out
     row = next(r for r in codes_csv(env) if r["note"] == "Pilot run")
     assert row["test"] == "1" and row["max_uses"] == "5"
     assert set(codes_csv(env)[0]) == {"code", "max_uses", "valid_until", "note", "test"}      # old file upgraded to five columns

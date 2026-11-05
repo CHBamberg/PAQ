@@ -3,6 +3,18 @@
 
 declare(strict_types=1);
 
+/** Base URL for invitation links. On a web request it is taken from the address the page was opened at (so a copied
+ *  config.ini cannot print the link of another installation); on the command line, access.site_url is used. */
+function paq_site_url(array $cfg): string {
+    if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg' && !empty($_SERVER['HTTP_HOST'])) {
+        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        $dir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/');
+        return ($https ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . $dir;
+    }
+    return rtrim((string)($cfg['access']['site_url'] ?? ''), '/');
+}
+
 function paq_now(): string {
     return (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.vP');
 }
