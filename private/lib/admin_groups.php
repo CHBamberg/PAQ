@@ -106,9 +106,20 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
     $study = platform_apply_db($cfg0, $pdo);
     $code = paq_normalise_code((string)($q['code'] ?? ''));
     if ($code !== '' && isset($codes[$code])) return adm_page_group($cfg0, $study, $pdo, $audioDir, $csrf, $publicDir, $code, $codes[$code], (string)($q['part'] ?? 'modules'), (string)($q['lang'] ?? ''));
+    $del = paq_normalise_code((string)($q['delete'] ?? ''));
+    if ($del !== '' && isset($codes[$del])) {                       // confirmation page (no pop-up dialog, works in every browser)
+        $n = (int)(paq_code_uses($pdo)[$del]['n'] ?? 0);
+        $name = adm_h($codes[$del]['note'] ?? '');
+        if ($n > 0) return '<p><a href="admin.php?tab=groups">← all groups</a></p><div class="card"><b>' . $name . '</b> cannot be deleted: ' . $n . ' session(s) were started with its code. Set an end date in the past instead (the link then stops working and the data stays complete).</div>';
+        return '<p><a href="admin.php?tab=groups">← all groups</a></p><div class="card"><form method="post" action="admin.php?tab=groups">'
+            . '<input type="hidden" name="csrf" value="' . adm_h($csrf) . '"><input type="hidden" name="code" value="' . adm_h($del) . '">'
+            . '<p>Delete the group <b>' . $name . '</b> (code ' . adm_h(substr($del, 0, 4) . '-' . substr($del, 4)) . ')? Its link stops working and its own settings, recordings and texts are removed.</p>'
+            . '<button name="action" value="delete_group">Yes, delete</button> <a href="admin.php?tab=groups" style="margin-left:10px">Cancel</a></form></div>';
+    }
     $mods = platform_modules($cfg0['_private_dir']);
     $site = paq_site_url($cfg0);
     $rows = '';
+    $forms = '';
     $uses = paq_code_uses($pdo);
     $hid = '<input type="hidden" name="csrf" value="' . adm_h($csrf) . '">';
     foreach ($codes as $c => $r) {
@@ -120,7 +131,9 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
         $names = array_map(fn($id) => $mods[$id]['short_name'] ?? $id, $on);
         $sessions = (int)($uses[$c]['n'] ?? 0);
         $f = 'g' . $c;
-        $rows .= '<tr><form method="post" action="admin.php?tab=groups" id="' . $f . '">' . $hid . '<input type="hidden" name="code" value="' . adm_h($c) . '"></form>'
+        $forms .= '<form method="post" action="admin.php?tab=groups" id="' . $f . '"></form>'
+            . '<input form="' . $f . '" type="hidden" name="csrf" value="' . adm_h($csrf) . '"><input form="' . $f . '" type="hidden" name="code" value="' . adm_h($c) . '">';
+        $rows .= '<tr>'
             . '<td><input form="' . $f . '" name="name" required maxlength="60" value="' . adm_h($r['note'] ?? '') . '" style="width:150px"></td>'
             . '<td><code>' . adm_h(substr($c, 0, 4) . '-' . substr($c, 4)) . '</code><br><a href="' . adm_h($site . '/?c=' . $c) . '" class="mut" style="font-size:12px">link</a></td>'
             . '<td><input form="' . $f . '" name="max" type="number" min="0" max="100000" value="' . (int)($r['max_uses'] ?? 0) . '" style="width:70px"></td>'
@@ -130,8 +143,8 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
             . '<td>' . adm_h(implode(', ', $names) ?: '–') . ($own ? '' : ' <span class="mut">(study-wide)</span>') . '<br><span class="mut" style="font-size:12px">' . ($n ? $n . ' own value(s)' : 'no own values') . '</span></td>'
             . '<td style="white-space:nowrap"><a href="admin.php?tab=groups&code=' . adm_h($c) . '">Configure</a> '
             . '<button form="' . $f . '" name="action" value="edit_group">Save</button> '
-            . '<button form="' . $f . '" name="action" value="delete_group"' . ($sessions > 0 ? ' disabled title="Sessions exist: set an end date in the past instead"' : ' onclick="return confirm(\'Delete this group?\')"') . '>Delete</button>'
-            . ($sessions > 0 ? '<br><span class="mut" style="font-size:12px">cannot be deleted: ' . $sessions . ' session' . ($sessions > 1 ? 's' : '') . '.<br>Set a past end date instead.</span>' : '') . '</td></tr>';
+            . '<a href="admin.php?tab=groups&delete=' . adm_h($c) . '" style="margin-left:6px">Delete</a>'
+            . ($sessions > 0 ? '<br><span class="mut" style="font-size:12px">has ' . $sessions . ' session' . ($sessions > 1 ? 's' : '') . ': cannot be deleted</span>' : '') . '</td></tr>';
     }
     $untils = array_filter(array_map(fn($r) => trim((string)($r['valid_until'] ?? '')), $codes));
     $defUntil = $untils ? array_search(max(array_count_values($untils)), array_count_values($untils), true) : '';
@@ -144,7 +157,7 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
         . '<button>Create link</button></form>';
     return '<p class="mut">Each group has its own invitation link and can run its own modules, with its own settings, recordings and texts. Everything not set for a group is taken from the study-wide pages. '
         . 'Test groups are left out of the report unless “include test groups” is ticked there.</p>' . $add
-        . ($rows ? '<div style="overflow-x:auto"><table><tr><th>Group</th><th>Code / link</th><th>Max.</th><th>Valid until</th><th>Test</th><th>Sessions</th><th>Modules</th><th></th></tr>' . $rows . '</table></div>'
+        . ($rows ? '<div style="overflow-x:auto"><table><tr><th>Group</th><th>Code / link</th><th>Max.</th><th>Valid until</th><th>Test</th><th>Sessions</th><th>Modules</th><th></th></tr>' . $rows . '</table></div>' . $forms
             . '<p class="mut">Renaming changes the group name of all its sessions. A group with sessions cannot be deleted; end it with a past date.</p>' : '<p>No groups yet.</p>');
 }
 

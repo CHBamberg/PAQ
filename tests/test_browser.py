@@ -180,3 +180,34 @@ def test_invalid_code_and_module_off(site, pw):
     finally:
         ctx.close()
         set_setting(site, "modules.enabled", None)
+
+
+def test_admin_groups_tab_in_browser(site, pw):
+    """Create, edit and delete a group by clicking, as an administrator does. No pop-up dialog may be needed."""
+    from conftest import PASSWORD
+    ctx, page = new_page(pw, "desktop")
+    page.on("dialog", lambda d: d.dismiss())                     # a blocked dialog must not stop anything
+    try:
+        page.goto(f"{site['url']}/admin.php")
+        page.fill("input[name=password]", PASSWORD)
+        page.click("button")
+        page.goto(f"{site['url']}/admin.php?tab=groups")
+        page.fill("input[placeholder^='e.g.']", "Click group")
+        page.click("button:has-text('Create link')")
+        page.wait_for_selector("text=New group")
+        row = page.locator("tr", has=page.locator("input[value='Click group']"))
+        row.locator("input[name=name]").fill("Click group 2")
+        row.locator("button:has-text('Save')").click()
+        page.wait_for_selector("text=saved")
+        row = page.locator("tr", has=page.locator("input[value='Click group 2']"))
+        row.locator("a:has-text('Delete')").click()
+        page.click("button:has-text('Yes, delete')")
+        page.wait_for_selector("text=Group deleted")
+        assert page.locator("input[value='Click group 2']").count() == 0
+        assert "Click group" not in (site["priv"] / "access_codes.csv").read_text()
+        # a group with sessions: the confirmation page explains why it cannot be deleted
+        if db(site, "SELECT COUNT(*) FROM participants WHERE access_code = ?", CODE.replace("-", ""))[0][0]:
+            page.goto(f"{site['url']}/admin.php?tab=groups&delete={CODE.replace('-', '')}")
+            page.wait_for_selector("text=cannot be deleted")
+    finally:
+        ctx.close()
