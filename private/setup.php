@@ -2,7 +2,8 @@
 // Set-up and check script. Run on the server via SSH:
 //     php /path/to/private/setup.php --public-dir /path/to/httpdocs/paq
 //         check requirements, validate config, create/update the database tables
-//     ... --set-token   additionally create a new admin password (for public/report.php)
+//     ... --set-token   additionally create a new random admin password (for admin.php and report.php)
+//     ... --set-password   set your own admin password (asked twice, not shown while typing, min. 12 characters)
 //     ... --add-code "GROUP" MAX_USES [VALID_UNTIL]   create a group code for an invitation link
 //     ... --set-code CODE MAX_USES [VALID_UNTIL|-]    change a code (MAX_USES 0 = unlimited)
 //     ... --list-codes  show the group codes and how often each was used
@@ -204,8 +205,24 @@ if (in_array('--set-token', $argv, true)) {
     @chmod($tokenFile, 0600);
     line('ok', 'new admin password: ' . $token);
     echo "        Keep it safe. Only a hash is stored on the server.\n";
+} elseif (in_array('--set-password', $argv, true)) {
+    if (!posix_isatty(STDIN)) { line('FAIL', '--set-password needs an interactive terminal'); exit(1); }
+    $ask = function (string $prompt): string {
+        echo $prompt;
+        system('stty -echo');
+        $v = rtrim((string)fgets(STDIN), "\r\n");
+        system('stty echo');
+        echo "\n";
+        return $v;
+    };
+    $p1 = $ask('New admin password: ');
+    if (mb_strlen($p1) < 12) { line('FAIL', 'the password must have at least 12 characters; nothing changed'); exit(1); }
+    if ($p1 !== $ask('Repeat password: ')) { line('FAIL', 'the two entries differ; nothing changed'); exit(1); }
+    file_put_contents($tokenFile, password_hash($p1, PASSWORD_DEFAULT));
+    @chmod($tokenFile, 0600);
+    line('ok', 'admin password set (only a hash is stored on the server)');
 } elseif (!is_file($tokenFile)) {
-    line('note', 'no admin password yet (php private/setup.php --set-token)');
+    line('note', 'no admin password yet (php private/setup.php --set-password)');
 }
 
 // 8. the private folder must not be inside the web folder
