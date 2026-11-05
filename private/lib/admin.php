@@ -277,18 +277,29 @@ function adm_page_overview(array $cfg, PDO $pdo, string $audioDir): string {
     $one = fn($sql) => (int)$pdo->query($sql)->fetchColumn();
     $started = $one('SELECT COUNT(*) FROM participants');
     $done = $one('SELECT COUNT(*) FROM participants WHERE finished_at IS NOT NULL');
-    $clips = array_values(array_filter(adm_clips($pdo), fn($c) => in_array('paq', $c['modules'], true)));
+    $allClips = adm_clips($pdo);
+    $forMod = fn($id) => array_values(array_filter($allClips, fn($c) => in_array($id, $c['modules'], true)));
+    $clips = [];
+    foreach (['paq', 'rgt'] as $id) if (in_array($id, $on, true)) $clips = array_merge($clips, $forMod($id));
     $miss = array_filter($clips, fn($c) => !is_file($audioDir . '/' . $c['filename']));
     $unver = array_diff($cfg['study']['languages'], paq_verified_languages($cfg));
-    $h = '<div class="card"><b>Study</b><br>Languages: ' . adm_h(implode(', ', $cfg['study']['languages'])) . '<br>Sessions started: ' . $started . ', finished: ' . $done . '</div>';
+    $rs = $rd = 0;
+    try { $rs = $one('SELECT COUNT(*) FROM rgt_participants'); $rd = $one('SELECT COUNT(*) FROM rgt_participants WHERE finished_at IS NOT NULL'); } catch (Throwable $e) { /* tables are created by setup.php */ }
+    $h = '<div class="card"><b>Study</b><br>Languages: ' . adm_h(implode(', ', $cfg['study']['languages'])) . '<br>PAQ sessions started: ' . $started . ', finished: ' . $done
+        . '<br>Repertory grid sessions started: ' . $rs . ', finished: ' . $rd . '</div>';
     $h .= '<div class="card"><b>Modules</b><br>';
     foreach ($mods as $id => $m) $h .= adm_h($m['name']) . ': ' . (in_array($id, $on, true) ? '<b>on</b>' : 'off') . ($m['status'] !== 'ready' ? ' <span class="mut">(not available yet)</span>' : '') . '<br>';
     $h .= '</div><div class="card"><b>Checks</b><br>';
-    $h .= count($clips) . ' clip(s) used by the PAQ module.<br>';
-    if (!$clips) $h .= '<span class="warn">No clips for the PAQ module: tick recordings under Clips.</span><br>';
+    foreach (['paq' => 'PAQ', 'rgt' => 'Repertory grid'] as $id => $label) {
+        if (!in_array($id, $on, true)) continue;
+        $n = count($forMod($id));
+        $h .= $n . ' clip(s) used by the ' . $label . ' module.<br>';
+        if (!$n) $h .= '<span class="warn">No clips for the ' . $label . ' module: tick recordings under Clips.</span><br>';
+        elseif ($id === 'rgt' && $n < 3) $h .= '<span class="warn">The repertory grid needs at least 3 recordings.</span><br>';
+    }
     if ($miss) $h .= '<span class="warn">Audio file missing: ' . adm_h(implode(', ', array_column($miss, 'filename'))) . '</span><br>';
     if ($unver) $h .= '<span class="warn">PAQ terms not verified for: ' . adm_h(implode(', ', $unver)) . ' (PAQ terms).</span><br>';
-    if (!$miss && $clips && !$unver) $h .= 'No problems found.';
+    if (!$miss && $clips && !$unver && !(in_array('rgt', $on, true) && count($forMod('rgt')) < 3)) $h .= 'No problems found.';
     return $h . '</div>';
 }
 
@@ -346,7 +357,7 @@ function adm_page_modules(array $cfg, string $csrf): string {
         $inner .= '<div class="card"><label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . (in_array($id, $on, true) ? ' checked' : '') . ($ready ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
             . ($ready ? '' : ' <span class="mut">not available yet</span>') . '<p class="help">' . adm_h($m['description'] ?? '') . '</p></div>';
     }
-    return adm_form($csrf, $inner . '<button>Save modules</button>', 'save_modules');
+    return adm_form($csrf, $inner . '<p class="help">A link runs one module. If several are ticked, the first in this list is used (PAQ before the repertory grid), so tick only the one this group should do. Groups can have their own modules (tab Groups).</p><button>Save modules</button>', 'save_modules');
 }
 
 function adm_page_clips(array $cfg, PDO $pdo, string $audioDir, string $csrf): string {

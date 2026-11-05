@@ -140,3 +140,109 @@ CREATE TABLE IF NOT EXISTS group_clips (
     clip_id       INT NOT NULL,
     PRIMARY KEY (gcode, module_id, clip_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Repertory grid module (RGT): triadic elicitation of constructs. The recordings are the platform's clips.
+
+CREATE TABLE IF NOT EXISTS rgt_participants (
+    participant_id     VARCHAR(32) NOT NULL PRIMARY KEY,
+    mode               VARCHAR(12) NOT NULL,       -- 'online' | 'interviewer'
+    invited_mode       VARCHAR(20) NULL,
+    language           VARCHAR(10) NOT NULL,
+    started_at         VARCHAR(40) NOT NULL,
+    triads_started_at  VARCHAR(40) NULL,
+    finished_at        VARCHAR(40) NULL,
+    stop_reason        VARCHAR(30) NULL,           -- saturation | max_triads | time_limit
+    headphones_model   VARCHAR(200) NULL,
+    listening_device   VARCHAR(20) NULL,
+    listening_environment VARCHAR(20) NULL,
+    age_group          VARCHAR(10) NULL,
+    gender             VARCHAR(10) NULL,
+    first_language     VARCHAR(10) NULL,
+    first_language_other VARCHAR(100) NULL,
+    sound_expertise    VARCHAR(15) NULL,
+    residence          VARCHAR(10) NULL,
+    hearing_problems   VARCHAR(200) NULL,
+    config_version     VARCHAR(50) NOT NULL,
+    config_snapshot    MEDIUMTEXT NOT NULL,
+    clip_mapping       TEXT NOT NULL,              -- JSON: set number -> clip_id
+    user_agent         VARCHAR(500) NULL,
+    access_code        VARCHAR(50) NULL,
+    excluded           TINYINT NOT NULL DEFAULT 0,
+    exclusion_reason   VARCHAR(500) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS rgt_triads (
+    triad_id       INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    participant_id VARCHAR(32) NOT NULL,
+    order_index    INT NOT NULL,
+    set_number     INT NULL,
+    pos_a          INT NOT NULL,
+    pos_b          INT NOT NULL,
+    pos_c          INT NOT NULL,
+    presented_at   VARCHAR(40) NULL,
+    UNIQUE KEY uq_rgt_triad_order (participant_id, order_index),
+    FOREIGN KEY (participant_id) REFERENCES rgt_participants(participant_id),
+    FOREIGN KEY (pos_a) REFERENCES clips(clip_id),
+    FOREIGN KEY (pos_b) REFERENCES clips(clip_id),
+    FOREIGN KEY (pos_c) REFERENCES clips(clip_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS rgt_constructs (
+    construct_id       INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    participant_id     VARCHAR(32) NOT NULL,
+    triad_id           INT NOT NULL,
+    similarity_pole    VARCHAR(300) NOT NULL,
+    contrast_pole      VARCHAR(300) NOT NULL,
+    auto_is_new        TINYINT NULL,
+    nearest_construct  INT NULL,
+    similarity_score   DOUBLE NULL,
+    similarity_backend VARCHAR(20) NULL,
+    emb_similarity     MEDIUMTEXT NULL,
+    emb_contrast       MEDIUMTEXT NULL,
+    created_at         VARCHAR(40) NOT NULL,
+    FOREIGN KEY (participant_id) REFERENCES rgt_participants(participant_id),
+    FOREIGN KEY (triad_id) REFERENCES rgt_triads(triad_id),
+    FOREIGN KEY (nearest_construct) REFERENCES rgt_constructs(construct_id),
+    KEY idx_rgt_constructs_participant (participant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS rgt_responses (
+    response_id    INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    triad_id       INT NOT NULL UNIQUE,
+    pair_a         INT NULL,
+    pair_b         INT NULL,
+    odd_one        INT NULL,
+    no_difference  TINYINT NOT NULL DEFAULT 0,
+    construct_id   INT NULL,
+    rt_ms          INT NULL,
+    language       VARCHAR(10) NULL,
+    hints_shown    VARCHAR(500) NULL,
+    submitted_at   VARCHAR(40) NOT NULL,
+    FOREIGN KEY (triad_id) REFERENCES rgt_triads(triad_id),
+    FOREIGN KEY (construct_id) REFERENCES rgt_constructs(construct_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS rgt_judgements (
+    construct_id            INT NOT NULL PRIMARY KEY,
+    judged_new              TINYINT NOT NULL,
+    same_as                 INT NULL,
+    revised_similarity_pole VARCHAR(300) NULL,
+    revised_contrast_pole   VARCHAR(300) NULL,
+    note                    TEXT NULL,
+    judged_at               VARCHAR(40) NOT NULL,
+    FOREIGN KEY (construct_id) REFERENCES rgt_constructs(construct_id),
+    FOREIGN KEY (same_as) REFERENCES rgt_constructs(construct_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS rgt_play_events (
+    event_id    INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    triad_id    INT NOT NULL,
+    clip_id     INT NOT NULL,
+    event       VARCHAR(10) NOT NULL,
+    at_ms       INT NULL,
+    logged_at   VARCHAR(40) NOT NULL,
+    KEY idx_rgt_play_events_triad (triad_id),
+    FOREIGN KEY (triad_id) REFERENCES rgt_triads(triad_id),
+    FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

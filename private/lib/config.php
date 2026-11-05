@@ -12,6 +12,17 @@ const PAQ_DEFAULT_ANGLES = [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0];
 /** Item pairs on opposite sides of the circumplex (180 degrees apart). */
 const PAQ_OPPOSITES = [['pleasant', 'annoying'], ['vibrant', 'monotonous'], ['eventful', 'uneventful'], ['calm', 'chaotic']];
 
+/** Defaults of the [rgt] section (repertory grid module), so that older config files stay valid. */
+const RGT_DEFAULTS = [
+    'clip_duration_s' => 15, 'volume_seconds' => 15, 'require_full_play' => true, 'allow_replay' => true,
+    'max_triads' => 19, 'randomise_clip_mapping' => true, 'randomise_order' => true, 'randomise_positions' => true,
+    'min_words' => 1, 'max_words' => 0, 'max_chars' => 60, 'thinking_prompts' => true, 'no_difference_delay_s' => 120,
+    'min_triads' => 6, 'consecutive_not_new' => 3, 'time_limit_min' => 50, 'no_difference_counts_as_not_new' => true,
+    'similarity_backend' => 'embedding', 'threshold_embedding' => 0.85, 'threshold_text' => 0.85,
+    'compare_both_orientations' => true, 'embedding_wait_s' => 20,
+    'embedding_model' => 'Xenova/paraphrase-multilingual-MiniLM-L12-v2', 'interviewer_enabled' => true,
+];
+
 function paq_split_list(string $v): array {
     return array_values(array_filter(array_map('trim', explode('|', $v)), fn($x) => $x !== ''));
 }
@@ -51,6 +62,7 @@ function paq_load_config(string $privateDir, bool $checkFiles = true): array {
     $raw['attention'] = ($raw['attention'] ?? []) + ['enabled' => false, 'n_repeats' => 1, 'min_gap' => 3,
         'max_mean_abs_diff' => 1.5];
     $raw['stimuli'] = ($raw['stimuli'] ?? []) + ['volume_seconds' => 15];
+    $raw['rgt'] = ($raw['rgt'] ?? []) + RGT_DEFAULTS;
     $raw['iso_angles'] = $raw['iso_angles'] ?? [];
     $raw['_private_dir'] = $privateDir;
     paq_validate_config($raw, $checkFiles);
@@ -156,6 +168,18 @@ function paq_validate_config(array $c, bool $checkFiles): void {
     if (!is_int($ac['max_sessions_per_ip_hour']) || $ac['max_sessions_per_ip_hour'] < 0)
         $e[] = '[access] max_sessions_per_ip_hour must be 0 or a positive whole number';
 
+    $r = $c['rgt'];
+    foreach (['clip_duration_s', 'volume_seconds', 'time_limit_min', 'embedding_wait_s'] as $k)
+        if (!is_numeric($r[$k]) || $r[$k] <= 0) $e[] = "[rgt] $k must be positive";
+    foreach (['max_triads', 'min_triads', 'consecutive_not_new', 'min_words', 'max_chars'] as $k)
+        if (!is_int($r[$k]) || $r[$k] < 1) $e[] = "[rgt] $k must be a whole number of at least 1";
+    foreach (['max_words', 'no_difference_delay_s'] as $k)
+        if (!is_int($r[$k]) || $r[$k] < 0) $e[] = "[rgt] $k must be 0 or a positive whole number";
+    foreach (['threshold_embedding', 'threshold_text'] as $k)
+        if (!is_numeric($r[$k]) || $r[$k] < 0 || $r[$k] > 1) $e[] = "[rgt] $k must be between 0 and 1";
+    if (!in_array($r['similarity_backend'], ['embedding', 'text'], true)) $e[] = '[rgt] similarity_backend must be "embedding" or "text"';
+    if (!preg_match('~^[A-Za-z0-9._/-]+$~', (string)$r['embedding_model'])) $e[] = '[rgt] embedding_model contains invalid characters';
+
     $drv = $c['server']['db_driver'];
     if (!in_array($drv, ['mysql', 'sqlite'], true)) $e[] = '[server] db_driver must be "mysql" or "sqlite"';
     if ($drv === 'sqlite' && empty($c['server']['db_path'])) $e[] = '[server] db_path missing';
@@ -194,6 +218,7 @@ function paq_public_config(array $c): array {
         $items[] = ['key' => $k, 'terms' => array_map(fn($l) => $terms[$k][$l]['term'], array_combine($langs, $langs))];
     }
     return [
+        'module' => 'paq',
         'languages' => $langs,
         'default_language' => in_array($c['study']['default_language'], $langs, true) ? $c['study']['default_language'] : $langs[0],
         'clip_duration_s' => $c['stimuli']['clip_duration_s'],
@@ -216,7 +241,8 @@ function paq_public_config(array $c): array {
 
 /** Keys that a [group.NAME] section may change. */
 const PAQ_GROUP_KEYS = ['interface.pause_when_hidden', 'interface.pause_on_blur', 'access.min_play_fraction',
-    'access.max_sessions_per_ip_hour', 'stimuli.clips_per_participant'];
+    'access.max_sessions_per_ip_hour', 'stimuli.clips_per_participant',
+    'rgt.max_triads', 'rgt.min_triads', 'rgt.consecutive_not_new', 'rgt.time_limit_min', 'rgt.no_difference_delay_s', 'rgt.thinking_prompts'];
 
 /**
  * Settings for one group: [group.NAME] in config.ini, where NAME is the note of the

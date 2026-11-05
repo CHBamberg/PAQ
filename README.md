@@ -111,3 +111,9 @@ See [LICENSE](LICENSE).
 Settings, modules, recordings, PAQ terms and texts can be edited online at `admin.php` (same password as `report.php`). See ARCHITECTURE.md.
 
 Tests: install PHP 8.1+ (macOS: `brew install php`), then `pip install pytest playwright && playwright install chromium`, then `pytest tests/`. Without PHP the tests are skipped. The browser test plays the questionnaire from start to end on desktop and phone profiles (see ARCHITECTURE.md).
+
+### Repertory grid module
+
+The repertory grid (triadic elicitation of constructs, interviewer mode, repetition check) is a second module. Tick it for a group under Groups > Modules
+(a link runs one module). For the repetition check with the embedding model, download the model files once with `python3 scripts/fetch_assets.py --out <web folder>`
+(about 160 MB; not in git). Without them the check compares the text. Details: ARCHITECTURE.md.

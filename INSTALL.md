@@ -57,12 +57,13 @@ Analysis file: `python scripts/export.py dump-<time>`.
 
 Open `https://<site>/paq/admin.php` and log in with the report password. `public/audio/` must be writable by the web server for uploads. After `git pull` run `php private/setup.php` once (creates the new tables).
 
-## Admin password
+## Repertory grid module: model files for the repetition check
 
-One password protects `admin.php` and `report.php`. Only a hash is stored on the server (`private/admin_token.hash`, not in git).
+The browser embeds the poles of a construct with a small multilingual model, served from your own web space. The files (about 160 MB) are not in git
+and `deploy.sh` does not touch them, so they have to be placed in the web folder once:
 
-- Choose your own password: `php private/setup.php --set-password`. It asks twice, shows nothing while you type, and needs at least 12 characters. It works only in an interactive terminal (SSH).
-- Or let the server generate one: `php private/setup.php --set-token`. The random password is printed once.
-- Either command replaces the old password. If it is lost, run one of them again.
-- A login lasts until the browser is closed, at most 2 hours. A wrong password is delayed by 2 seconds.
-- Each installation (for example the live PAQ and `PAQ-modular`) has its own password file.
+    python3 ~/PAQ/scripts/fetch_assets.py --out ~/marcellolussana.net/httpdocs/PAQ-modular
+
+(run on the server if it has Python 3 and internet access; otherwise run `python3 scripts/fetch_assets.py` on your computer and upload `public/static/vendor`
+and `public/models`, or use `scripts/upload_server_files.sh`). Check in the browser that `static/vendor/transformers.min.js` is reachable. Without the files the
+repetition check falls back to text similarity. After updating, run `php private/setup.php` once: it creates the `rgt_*` tables.

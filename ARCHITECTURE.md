@@ -1,7 +1,7 @@
 # Modular soundscape survey tool – architecture (branch `modular-tool`)
 
-Status: first milestone. The PAQ study runs as the first module on a small platform layer; the RGT module is
-registered as a placeholder and still has to be ported from its own repository.
+Status: two modules run on a small platform layer: the PAQ rating study and the repertory grid (RGT) elicitation, ported from
+the standalone `rtg_create_labels` site. A link runs one module (see "Modules in a group").
 
 ## Layers
 
@@ -67,7 +67,35 @@ Each group (access code = invitation link) can differ from the study in four res
 The API takes the group from the code in the link (or the participant's code) and applies the group layer after the study layer. Two groups can therefore run
 the same module with different recordings, texts and settings, or different modules, in parallel. Each session stores the configuration it ran with.
 Deleting a group deletes its configuration; renaming keeps it (the key is the code). PAQ terms and the clip registry stay study-wide.
-Only the PAQ module can run today; a group with several modules will run them one after another once a second module exists (not built).
+## Modules in a group
+
+A link (group) runs **one** module: the first enabled one in manifest order (`order` in `module.json`: PAQ before RGT). To run RGT in a group, tick only
+RGT under Groups > Modules (or switch PAQ off for the whole study). Running several modules one after another in one link is not built.
+Participants of both modules count against a group's maximum number of sessions. `public/api.php` hands the requests of an RGT link to
+`private/lib/rgt_api.php`; the browser loads `static/rgt.js` after reading the configuration (`module: "rgt"`), which replaces the steps after the volume page.
+Texts of a module can replace shared texts with the key `<module>_<key>` (e.g. `rgt_welcome_text`).
+
+## Repertory grid module
+
+- **Recordings**: the clips ticked in the column RGT of Clips (or the group's own clips). At least 3; files that are missing are never offered.
+- **Triads**: a minimal set of triads in which every pair of recordings occurs at least once (`private/data/triad_sets.json` for 3 to 24 recordings,
+  made by `scripts/make_triad_sets_json.py`; more recordings use a greedy, not minimal, cover). Each participant gets a random assignment of the recordings
+  to the design, random triad order and random positions A/B/C (switchable). `rgt.max_triads` cuts the list.
+- **Task**: listen to all three (checked on the server from the play events), choose the two most alike, write the similarity pole and the contrast pole.
+  The button "I cannot think of a new difference" appears after `rgt.no_difference_delay_s`. Optional thinking prompts ("Need an idea?"); the numbers of the prompts
+  that were opened are saved with the answer.
+- **Stopping rule**: after each answer the server stops the session on `max_triads`, on `time_limit_min` (from the first triad) or on saturation
+  (at least `min_triads` answered and `consecutive_not_new` triads in a row without a new construct; "no difference" counts as not new if configured).
+- **Repetition check**: the new poles are compared with the participant's earlier constructs, in both orientations. `similarity_backend = "embedding"`:
+  the browser embeds the poles with a multilingual MiniLM model that is served from the same web space (no text goes to a third party) and sends the vectors;
+  cosine similarity is compared with `threshold_embedding`. If the model is not available within `embedding_wait_s`, or the backend is `text`, the server uses text
+  similarity (`threshold_text`). The backend used is stored with every construct.
+- **Interviewer mode**: link with `&mode=interviewer`, protected by the admin password (header `X-Interviewer-Token`). After every answer the interviewer sees the
+  answer and follow-up questions, but not the automatic judgement, and records whether the construct is new (or the same as an earlier one), revised poles and a note.
+- **Tables**: `rgt_participants`, `rgt_triads`, `rgt_constructs`, `rgt_responses`, `rgt_judgements`, `rgt_play_events` (created by `php private/setup.php`).
+- **Report**: admin > Report > Repertory grid (`report.php?module=rgt`): participation, sessions with flags, constructs per session, CSV downloads
+  `rgt_constructs` and `rgt_participants`.
+- **Not ported** from the standalone site: headphone check, practice triad, rating stage (rating the constructs on the recordings).
 
 ## Groups (codes)
 
@@ -76,12 +104,13 @@ flagged `test` is left out of the results unless "include test groups" is ticked
 
 ## Tests
 
-`pytest tests/` runs everything without a server set-up: `test_api.py` (API, access codes, checks, report), `test_admin.py` (admin area), `test_browser.py`
+`pytest tests/` runs everything without a server set-up: `test_api.py` (API, access codes, checks, report), `test_admin.py` (admin area), `test_rgt.py` (repertory grid API,
+report, deleting a group), `test_rgt_browser.py` (grid sessions in Chromium; the embedding test runs only if `python3 scripts/fetch_assets.py` was run), `test_browser.py`
 (a simulated participant in headless Chromium: desktop, Pixel 5 and iPhone 13 profiles, English and German; needs `pip install playwright && playwright install chromium`).
 
 ## Not done yet / open decisions
 
-1. **RGT module**: port from the RGT repository (items, elicitation, grid), with its own manifest, tables and report part.
+1. **RGT module**: elicitation is ported (see above). Open: the rating stage (rating the constructs on the recordings), several modules in sequence in one link.
 2. **Per-group settings** (`[group.NAME]`) are still edited in `config.ini`; the admin shows only the study-wide values.
 3. **Group codes** are still `private/access_codes.csv` (the report page creates them); moving them to the database would allow editing in the admin.
 4. **Several studies on one installation** (separate databases/settings per study) is not planned yet; today one installation = one study.

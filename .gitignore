@@ -15,6 +15,10 @@ export/
 public/audio/*
 !public/audio/README.md
 
+# Embedding model and library of the repertory grid module (about 160 MB; scripts/fetch_assets.py)
+public/static/vendor/
+public/models/
+
 # System and tool files
 .DS_Store
 __pycache__/

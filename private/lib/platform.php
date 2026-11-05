@@ -39,6 +39,13 @@ function platform_enabled_modules(array $cfg): array {
     return array_values(array_filter($on, fn($id) => isset($mods[$id]) && $mods[$id]['status'] === 'ready'));
 }
 
+/** The module a link runs: the first enabled module (by manifest order). Null if none is enabled. */
+function platform_active_module(array $cfg): ?string {
+    $on = platform_enabled_modules($cfg);
+    foreach (array_keys(platform_modules($cfg['_private_dir'])) as $id) if (in_array($id, $on, true)) return $id;
+    return null;
+}
+
 function platform_module_enabled(array $cfg, string $id): bool {
     return in_array($id, platform_enabled_modules($cfg), true);
 }

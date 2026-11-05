@@ -1,11 +1,200 @@
 {
-  "id": "rgt",
-  "name": "Repertory grid (triadic comparison)",
-  "short_name": "RGT",
-  "description": "Participants compare triads of recordings and name what two have in common and how the third differs. Not yet ported: the standalone rtg_create_labels site is used meanwhile.",
-  "status": "planned",
-  "default_enabled": false,
-  "order": 20,
-  "content": ["clips"],
-  "settings": []
+ "id": "rgt",
+ "name": "Repertory grid (triadic comparison)",
+ "short_name": "RGT",
+ "description": "Participants hear three recordings (a triad), choose the two that are most alike and say in their own words what the two share and how the third differs. The session ends when a participant stops producing new constructs.",
+ "status": "ready",
+ "default_enabled": false,
+ "order": 20,
+ "content": [
+  "clips",
+  "texts"
+ ],
+ "settings": [
+  {
+   "key": "rgt.clip_duration_s",
+   "type": "float",
+   "min": 1,
+   "max": 3600,
+   "group": "Recordings",
+   "label": "Clip length (s)",
+   "help": "Used for the play-time check. Should match the real length of the clips (Clips tab shows it)."
+  },
+  {
+   "key": "rgt.volume_seconds",
+   "type": "float",
+   "min": 1,
+   "max": 120,
+   "group": "Recordings",
+   "label": "Volume page: seconds of a random clip"
+  },
+  {
+   "key": "rgt.require_full_play",
+   "type": "bool",
+   "group": "Recordings",
+   "label": "Every clip must be played to the end"
+  },
+  {
+   "key": "rgt.allow_replay",
+   "type": "bool",
+   "group": "Recordings",
+   "label": "Allow replay after the end"
+  },
+  {
+   "key": "rgt.max_triads",
+   "type": "int",
+   "min": 1,
+   "max": 300,
+   "group": "Triads",
+   "label": "Maximum number of triads",
+   "help": "The triads cover every pair of the group's recordings at least once. With fewer triads than that, a random part of the design is used."
+  },
+  {
+   "key": "rgt.randomise_clip_mapping",
+   "type": "bool",
+   "group": "Triads",
+   "label": "Randomise which recording gets which number in the design"
+  },
+  {
+   "key": "rgt.randomise_order",
+   "type": "bool",
+   "group": "Triads",
+   "label": "Random order of the triads"
+  },
+  {
+   "key": "rgt.randomise_positions",
+   "type": "bool",
+   "group": "Triads",
+   "label": "Random positions (A, B, C) within a triad"
+  },
+  {
+   "key": "rgt.min_words",
+   "type": "int",
+   "min": 1,
+   "max": 10,
+   "group": "Answers",
+   "label": "Minimum words per field"
+  },
+  {
+   "key": "rgt.max_words",
+   "type": "int",
+   "min": 0,
+   "max": 50,
+   "group": "Answers",
+   "label": "Maximum words per field",
+   "help": "0 = no limit."
+  },
+  {
+   "key": "rgt.max_chars",
+   "type": "int",
+   "min": 5,
+   "max": 300,
+   "group": "Answers",
+   "label": "Maximum characters per field"
+  },
+  {
+   "key": "rgt.thinking_prompts",
+   "type": "bool",
+   "group": "Answers",
+   "label": "Button \"Need an idea?\" with thinking prompts"
+  },
+  {
+   "key": "rgt.no_difference_delay_s",
+   "type": "int",
+   "min": 0,
+   "max": 3600,
+   "group": "Answers",
+   "label": "Delay of the \"no new difference\" button (s)",
+   "help": "The button appears this many seconds after all three clips were heard. 0 = at once."
+  },
+  {
+   "key": "rgt.min_triads",
+   "type": "int",
+   "min": 1,
+   "max": 300,
+   "group": "Stopping rule",
+   "label": "Minimum number of triads"
+  },
+  {
+   "key": "rgt.consecutive_not_new",
+   "type": "int",
+   "min": 1,
+   "max": 50,
+   "group": "Stopping rule",
+   "label": "Stop after this many triads in a row without a new construct"
+  },
+  {
+   "key": "rgt.time_limit_min",
+   "type": "float",
+   "min": 1,
+   "max": 600,
+   "group": "Stopping rule",
+   "label": "Time limit for the triads (minutes)"
+  },
+  {
+   "key": "rgt.no_difference_counts_as_not_new",
+   "type": "bool",
+   "group": "Stopping rule",
+   "label": "\"No new difference\" counts as not new"
+  },
+  {
+   "key": "rgt.similarity_backend",
+   "type": "enum",
+   "options": [
+    "embedding",
+    "text"
+   ],
+   "group": "Repetition check",
+   "label": "Method",
+   "help": "embedding: the browser computes sentence embeddings (needs the model files on the server, about 160 MB per participant); text: character similarity only. If the model is not available the server falls back to text."
+  },
+  {
+   "key": "rgt.threshold_embedding",
+   "type": "float",
+   "min": 0,
+   "max": 1,
+   "group": "Repetition check",
+   "label": "Threshold, embedding similarity",
+   "help": "Similarity at or above this value counts as a repetition. Calibrate in a test run with interviewer judgements."
+  },
+  {
+   "key": "rgt.threshold_text",
+   "type": "float",
+   "min": 0,
+   "max": 1,
+   "group": "Repetition check",
+   "label": "Threshold, text similarity"
+  },
+  {
+   "key": "rgt.compare_both_orientations",
+   "type": "bool",
+   "group": "Repetition check",
+   "label": "\"calm - busy\" equals \"busy - calm\""
+  },
+  {
+   "key": "rgt.embedding_wait_s",
+   "type": "float",
+   "min": 1,
+   "max": 120,
+   "group": "Repetition check",
+   "label": "Seconds to wait for the model before using text similarity"
+  },
+  {
+   "key": "rgt.embedding_model",
+   "per_group": false,
+   "type": "string",
+   "max": 120,
+   "group": "Repetition check",
+   "label": "Embedding model",
+   "help": "Folder name below public/models/ (see INSTALL.md)."
+  },
+  {
+   "key": "rgt.interviewer_enabled",
+   "per_group": false,
+   "type": "bool",
+   "group": "Interviewer mode",
+   "label": "Interviewer mode possible",
+   "help": "Link with ?mode=interviewer plus the admin password. After each answer the interviewer judges whether the construct is new."
+  }
+ ]
 }

@@ -192,7 +192,7 @@ function adm_page_group(array $cfg0, array $study, PDO $pdo, string $audioDir, s
                 . ($m['status'] === 'ready' ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
                 . ($m['status'] === 'ready' ? '' : ' <span class="mut">not available yet</span>') . '</div>';
         }
-        return $h . adm_form($csrf, $inner . '<p class="help">Today only the PAQ module can run. Modules that are not available yet cannot be ticked.</p><button>Save modules</button>', 'group_modules');
+        return $h . adm_form($csrf, $inner . '<p class="help">A link runs one module. If several are ticked, the first in this list is used (PAQ before the repertory grid), so tick only the one this group should do. Modules that are not available yet cannot be ticked.</p><button>Save modules</button>', 'group_modules');
     }
     if ($part === 'settings') {
         return $h . adm_page_settings($cfgG, $csrf, ['defs' => platform_group_defs($cfg0['_private_dir']), 'action' => 'group_settings', 'hidden' => $hidden,

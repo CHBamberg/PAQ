@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Upload the files that are not in git from your computer to the server:
 #   public/audio/*.flac            -> <web folder>/audio/
+#   public/static/vendor, public/models (repertory grid, if present; python3 scripts/fetch_assets.py)
 #
 #     bash scripts/upload_server_files.sh SSH_LOGIN [WEB_FOLDER] [CLONE_FOLDER]
 #
@@ -29,4 +30,10 @@ ssh "$LOGIN" "mkdir -p '$WEB/audio'"
 scp public/audio/*.flac "$LOGIN:$WEB/audio/"
 # the web server must be able to read the files (scp keeps the local permissions, often rw-------)
 ssh "$LOGIN" "chmod 755 '$WEB/audio'; chmod 644 '$WEB'/audio/*.flac '$WEB'/audio/*.wav 2>/dev/null; true"
+if [ -d public/static/vendor ] && [ -d public/models ]; then
+  ssh "$LOGIN" "mkdir -p '$WEB/static'"
+  scp -r public/static/vendor "$LOGIN:$WEB/static/"
+  scp -r public/models "$LOGIN:$WEB/"
+  ssh "$LOGIN" "chmod -R a+rX '$WEB/static/vendor' '$WEB/models'"
+fi
 echo "uploaded. Check on the server: php $CLONE/private/setup.php --public-dir $WEB"

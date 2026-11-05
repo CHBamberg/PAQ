@@ -13,6 +13,8 @@ $privateDir = is_file(__DIR__ . '/private_path.php') ? require __DIR__ . '/priva
 require $privateDir . '/lib/config.php';
 require $privateDir . '/lib/core.php';
 require $privateDir . '/lib/report.php';
+require $privateDir . '/lib/rgt.php';
+require $privateDir . '/lib/rgt_report.php';
 require $privateDir . '/lib/platform.php';
 require $privateDir . '/lib/adminauth.php';
 
@@ -52,17 +54,21 @@ try {
     $cfg = platform_apply_db($cfg, $pdo);
     if (isset($_GET['download'])) {
         $what = (string)$_GET['download'];
-        if (!in_array($what, ['ratings', 'participants'], true)) { http_response_code(404); exit('unknown download'); }
+        $exports = ['ratings' => 'paq_export_ratings', 'participants' => 'paq_export_participants',
+                    'rgt_constructs' => 'rgt_export_constructs', 'rgt_participants' => 'rgt_export_participants'];
+        if (!isset($exports[$what])) { http_response_code(404); exit('unknown download'); }
         header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="paq_' . $what . '_' . gmdate('Ymd_His') . '.csv"');
+        header('Content-Disposition: attachment; filename="' . (str_starts_with($what, 'rgt_') ? '' : 'paq_') . $what . '_' . gmdate('Ymd_His') . '.csv"');
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");                                             // BOM: Excel reads UTF-8
-        $what === 'ratings' ? paq_export_ratings($out, $pdo, $cfg) : paq_export_participants($out, $pdo, $cfg);
+        $exports[$what]($out, $pdo, $cfg);
         exit;
     }
     $opt = [];
     foreach (['include_test', 'include_marked', 'include_unfinished', 'include_repeats'] as $k) $opt[$k] = !empty($_GET[$k]);
-    $page = paq_report_html($cfg, $pdo, $opt);
+    $isRgt = ($_GET['module'] ?? '') === 'rgt';
+    if ($isRgt) $opt = array_intersect_key($opt, array_flip(['include_test', 'include_marked', 'include_unfinished']));
+    $page = $isRgt ? rgt_report_html($cfg, $pdo, $opt) : paq_report_html($cfg, $pdo, $opt);
     if (isset($_GET['embed'])) {                                               // shown inside the admin area (Report tab)
         $page = preg_replace('#<div style="float:right;font-size:13px">.*?</div>#s', '', $page, 1);
         $page = str_replace('<form class="controls" method="get" id="opts">', '<form class="controls" method="get" id="opts"><input type="hidden" name="embed" value="1">', $page);

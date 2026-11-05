@@ -148,7 +148,7 @@ def test_clip_list_and_use_flag(env, adm):
     _, html = adm.get("/admin.php?tab=clips")
     assert 'value="extra.wav"' in html and 'value="clip_01.flac"' not in html     # only existing files are listed
     assert 'name="use[paq][]"' in html and 'name="use[rgt][]"' in html           # one column per module
-    assert re.search(r'name="use\[rgt\]\[\]"[^>]*disabled', html)               # RGT is not available yet
+    assert not re.search(r'name="use\[rgt\]\[\]"[^>]*disabled', html)           # RGT is available
     out = act(adm, "clips", "clip_upload", [], files=[("audio[]", "new clip.wav", wav_bytes())])
     assert "new_clip.wav added (used by paq)" in out
     assert db(env, "SELECT module_id FROM clip_use u JOIN clips c ON c.clip_id=u.clip_id WHERE c.filename='new_clip.wav'") == [("paq",)]
@@ -178,7 +178,8 @@ def test_module_off(env, adm):
         api(env, "state", pid="x")
     assert e.value.code == 503
     out = act(adm, "modules", "save_modules", [("modules[]", "paq"), ("modules[]", "rgt")])
-    assert "paq" in out and "rgt" not in out.split("Modules saved:")[1].split(".")[0]
+    assert "Modules saved: paq, rgt" in out
+    assert api(env, "config")["module"] == "paq"              # a link runs one module: the first enabled one
     assert api(env, "config")["module_enabled"] is True
 
 

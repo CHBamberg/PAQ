@@ -132,3 +132,96 @@ CREATE TABLE IF NOT EXISTS group_clips (
     clip_id       INTEGER NOT NULL,
     PRIMARY KEY (gcode, module_id, clip_id)
 );
+
+-- ---------------------------------------------------------------------------
+-- Repertory grid module (RGT): triadic elicitation of constructs. The recordings are the platform's clips.
+
+CREATE TABLE IF NOT EXISTS rgt_participants (
+    participant_id     TEXT PRIMARY KEY,
+    mode               TEXT NOT NULL,      -- 'online' | 'interviewer'
+    invited_mode       TEXT,               -- from the invitation link (?invited=in_person|online)
+    language           TEXT NOT NULL,      -- language at the start; see rgt_responses.language for later switches
+    started_at         TEXT NOT NULL,
+    triads_started_at  TEXT,               -- first triad shown; the time limit counts from here
+    finished_at        TEXT,
+    stop_reason        TEXT,               -- saturation | max_triads | time_limit | NULL = not finished
+    headphones_model   TEXT,
+    listening_device   TEXT,
+    listening_environment TEXT,
+    age_group          TEXT,
+    gender             TEXT,
+    first_language     TEXT,
+    first_language_other TEXT,
+    sound_expertise    TEXT,
+    residence          TEXT,
+    hearing_problems   TEXT,
+    config_version     TEXT NOT NULL,
+    config_snapshot    TEXT NOT NULL,
+    clip_mapping       TEXT NOT NULL,      -- JSON: set number -> clip_id
+    user_agent         TEXT,
+    access_code        TEXT,
+    excluded           INTEGER NOT NULL DEFAULT 0,
+    exclusion_reason   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS rgt_triads (
+    triad_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id TEXT NOT NULL REFERENCES rgt_participants(participant_id),
+    order_index    INTEGER NOT NULL,      -- 1..max_triads
+    set_number     INTEGER,
+    pos_a          INTEGER NOT NULL REFERENCES clips(clip_id),
+    pos_b          INTEGER NOT NULL REFERENCES clips(clip_id),
+    pos_c          INTEGER NOT NULL REFERENCES clips(clip_id),
+    presented_at   TEXT,
+    UNIQUE (participant_id, order_index)
+);
+
+CREATE TABLE IF NOT EXISTS rgt_constructs (
+    construct_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id     TEXT NOT NULL REFERENCES rgt_participants(participant_id),
+    triad_id           INTEGER NOT NULL REFERENCES rgt_triads(triad_id),
+    similarity_pole    TEXT NOT NULL,
+    contrast_pole      TEXT NOT NULL,
+    auto_is_new        INTEGER,            -- 1 new, 0 repetition, NULL for the first construct
+    nearest_construct  INTEGER REFERENCES rgt_constructs(construct_id),
+    similarity_score   REAL,
+    similarity_backend TEXT,               -- 'embedding' | 'text' | 'identical_text' | NULL
+    emb_similarity     TEXT,
+    emb_contrast       TEXT,
+    created_at         TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rgt_responses (
+    response_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    triad_id       INTEGER NOT NULL UNIQUE REFERENCES rgt_triads(triad_id),
+    pair_a         INTEGER REFERENCES clips(clip_id),
+    pair_b         INTEGER REFERENCES clips(clip_id),
+    odd_one        INTEGER REFERENCES clips(clip_id),
+    no_difference  INTEGER NOT NULL DEFAULT 0,
+    construct_id   INTEGER REFERENCES rgt_constructs(construct_id),
+    rt_ms          INTEGER,
+    language       TEXT,
+    hints_shown    TEXT,
+    submitted_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rgt_judgements (
+    construct_id            INTEGER PRIMARY KEY REFERENCES rgt_constructs(construct_id),
+    judged_new              INTEGER NOT NULL,
+    same_as                 INTEGER REFERENCES rgt_constructs(construct_id),
+    revised_similarity_pole TEXT,
+    revised_contrast_pole   TEXT,
+    note                    TEXT,
+    judged_at               TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rgt_play_events (
+    event_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    triad_id    INTEGER NOT NULL REFERENCES rgt_triads(triad_id),
+    clip_id     INTEGER NOT NULL REFERENCES clips(clip_id),
+    event       TEXT NOT NULL,     -- 'play' | 'pause' | 'ended'
+    at_ms       INTEGER,
+    logged_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rgt_play_events_triad ON rgt_play_events (triad_id);
+CREATE INDEX IF NOT EXISTS idx_rgt_constructs_participant ON rgt_constructs (participant_id);

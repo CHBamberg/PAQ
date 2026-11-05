@@ -12,7 +12,8 @@ if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 require __DIR__ . '/lib/config.php';
 require __DIR__ . '/lib/core.php';
 
-const TABLES = ['clips', 'participants', 'presentations', 'ratings', 'play_events'];
+const TABLES = ['clips', 'participants', 'presentations', 'ratings', 'play_events',
+    'rgt_participants', 'rgt_triads', 'rgt_constructs', 'rgt_responses', 'rgt_judgements', 'rgt_play_events'];
 
 $cfg = paq_load_config(__DIR__, false);
 $pdo = paq_db($cfg);

@@ -300,6 +300,17 @@ function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSe
             $pdo->exec("UPDATE presentations SET repeat_of = NULL WHERE participant_id IN ($pids)");
             $pdo->exec("DELETE FROM presentations WHERE participant_id IN ($pids)");
             $pdo->exec("DELETE FROM participants WHERE access_code = " . $pdo->quote($want));
+            // repertory grid sessions of the group
+            $rp = "SELECT participant_id FROM rgt_participants WHERE access_code = " . $pdo->quote($want);
+            $rt = "SELECT triad_id FROM rgt_triads WHERE participant_id IN ($rp)";
+            $rc = "SELECT construct_id FROM rgt_constructs WHERE participant_id IN ($rp)";
+            $pdo->exec("DELETE FROM rgt_play_events WHERE triad_id IN ($rt)");
+            $pdo->exec("DELETE FROM rgt_responses WHERE triad_id IN ($rt)");
+            $pdo->exec("DELETE FROM rgt_judgements WHERE construct_id IN ($rc)");
+            $pdo->exec("UPDATE rgt_constructs SET nearest_construct = NULL WHERE participant_id IN ($rp)");
+            $pdo->exec("DELETE FROM rgt_constructs WHERE participant_id IN ($rp)");
+            $pdo->exec("DELETE FROM rgt_triads WHERE participant_id IN ($rp)");
+            $pdo->exec("DELETE FROM rgt_participants WHERE access_code = " . $pdo->quote($want));
             paq_commit($pdo);
         } catch (Throwable $e) {
             paq_rollback($pdo);
@@ -327,18 +338,23 @@ function paq_code_status(PDO $pdo, array $cfg, string $code): string {
     if ($until !== '' && gmdate('Y-m-d') > $until) return 'expired';
     $max = (int)($row['max_uses'] ?? 0);
     if ($max > 0) {
-        $st = $pdo->prepare('SELECT COUNT(*) FROM participants WHERE access_code = ?');
-        $st->execute([$code]);
-        if ((int)$st->fetchColumn() >= $max) return 'used_up';
+        if ((paq_code_uses($pdo)[$code]['n'] ?? 0) >= $max) return 'used_up';
     }
     return 'ok';
 }
 
 function paq_code_uses(PDO $pdo): array {
-    $rows = $pdo->query('SELECT access_code, COUNT(*) AS n, SUM(CASE WHEN finished_at IS NOT NULL THEN 1 ELSE 0 END) AS done
-        FROM participants WHERE access_code IS NOT NULL GROUP BY access_code')->fetchAll();
     $out = [];
-    foreach ($rows as $r) $out[$r['access_code']] = ['n' => (int)$r['n'], 'done' => (int)$r['done']];
+    foreach (['participants', 'rgt_participants'] as $table) {          // a group runs the PAQ or the RGT module
+        try {
+            $rows = $pdo->query("SELECT access_code, COUNT(*) AS n, SUM(CASE WHEN finished_at IS NOT NULL THEN 1 ELSE 0 END) AS done
+                FROM $table WHERE access_code IS NOT NULL GROUP BY access_code")->fetchAll();
+        } catch (Throwable $e) { continue; }                           // table missing before setup.php has run
+        foreach ($rows as $r) {
+            $out[$r['access_code']]['n'] = ($out[$r['access_code']]['n'] ?? 0) + (int)$r['n'];
+            $out[$r['access_code']]['done'] = ($out[$r['access_code']]['done'] ?? 0) + (int)$r['done'];
+        }
+    }
     return $out;
 }
 

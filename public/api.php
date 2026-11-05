@@ -13,6 +13,7 @@ $privateDir = is_file(__DIR__ . '/private_path.php') ? require __DIR__ . '/priva
 require $privateDir . '/lib/config.php';
 require $privateDir . '/lib/core.php';
 require $privateDir . '/lib/platform.php';
+require $privateDir . '/lib/rgt.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -136,13 +137,24 @@ if ($groupCode === null) {
     $pidForGroup = (string)($_GET['pid'] ?? ($raw['participant_id'] ?? ''));
     if (isset($raw['access_code']) && is_string($raw['access_code'])) $groupCode = $raw['access_code'];
     elseif ($pidForGroup !== '') {
-        $st = $pdo->prepare('SELECT access_code FROM participants WHERE participant_id = ?');
-        $st->execute([$pidForGroup]);
-        $groupCode = $st->fetchColumn() ?: null;
+        foreach (['participants', 'rgt_participants'] as $table) {       // the participant belongs to the PAQ or the RGT module
+            try {
+                $st = $pdo->prepare("SELECT access_code FROM $table WHERE participant_id = ?");
+                $st->execute([$pidForGroup]);
+                $groupCode = $st->fetchColumn() ?: null;
+            } catch (Throwable $e) { $groupCode = null; }
+            if ($groupCode !== null) break;
+        }
     }
 }
 $cfg = platform_apply_group_db($cfg, $pdo, $groupCode);       // group settings from the admin area
 $cfg = paq_apply_group($cfg, $groupCode);                    // then [group.NAME] from config.ini
+
+// a link runs one module: the first enabled one (PAQ before RGT)
+if (platform_active_module($cfg) === 'rgt') {
+    require $privateDir . '/lib/rgt_api.php';
+    rgt_serve($cfg, $pdo, $route, $method, __DIR__ . '/audio');
+}
 
 // a module that is switched off in the admin area serves nothing but its config (the page then says so)
 if (!platform_module_enabled($cfg, 'paq') && !in_array($route, ['config', 'health'], true)) fail(503, 'module_disabled');

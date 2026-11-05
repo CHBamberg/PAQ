@@ -21,6 +21,7 @@ RedirectMatch 404 /\.git
 AddType audio/flac .flac
 AddType audio/wav .wav
 AddType text/javascript .mjs
+AddType application/wasm .wasm
 
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"

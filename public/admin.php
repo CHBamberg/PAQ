@@ -82,7 +82,11 @@ switch ($tab) {
     case 'settings': $body = adm_page_settings($cfg, $csrf); break;
     case 'modules':  $body = adm_page_modules($cfg, $csrf); break;
     case 'clips':    $body = adm_page_clips($cfg, $pdo, $audioDir, $csrf); break;
-    case 'report':   $body = '<iframe src="report.php?embed=1" title="Report" style="width:100%;border:0;min-height:80vh" onload="try{this.style.height=(this.contentDocument.documentElement.scrollHeight+40)+\'px\'}catch(e){}"></iframe>'; break;
+    case 'report':
+        $rm = ($_GET['module'] ?? '') === 'rgt' ? 'rgt' : 'paq';
+        $body = '<p>Report of: <a class="btn' . ($rm === 'paq' ? '' : ' sec') . '" href="admin.php?tab=report">PAQ</a> <a class="btn' . ($rm === 'rgt' ? '' : ' sec') . '" href="admin.php?tab=report&amp;module=rgt">Repertory grid</a></p>'
+            . '<iframe src="report.php?embed=1' . ($rm === 'rgt' ? '&amp;module=rgt' : '') . '" title="Report" style="width:100%;border:0;min-height:80vh" onload="try{this.style.height=(this.contentDocument.documentElement.scrollHeight+40)+\'px\'}catch(e){}"></iframe>';
+        break;
     case 'groups':   $body = adm_page_groups($cfg0, $pdo, $audioDir, $csrf, __DIR__, $_GET); break;
     case 'terms':    $body = adm_page_terms($cfg, $csrf); break;
     case 'texts':    $body = adm_page_texts($cfg, platform_default_texts(__DIR__), (string)($_GET['lang'] ?? $cfg['study']['default_language']), $csrf); break;

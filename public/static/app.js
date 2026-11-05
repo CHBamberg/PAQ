@@ -14,12 +14,21 @@ const S = {
   code: null,          // group code from the invitation link (?c=...)
   volumeUrl: null,      // random study clip for the volume-setting page
   demographics: null,
+  module: "paq",        // the module this link runs (from the configuration)
+  mode: "online",       // RGT only: "interviewer" with ?mode=interviewer
+  token: null,          // interviewer password (header of every request)
+  hooks: {},            // set by a module script (static/rgt.js) to replace the PAQ steps after the volume page
 };
 
 // ------------------------------------------------------------------ helpers
 
-const t = (key, vars = {}) =>
-  ((TEXT[S.lang] || {})[key] ?? TEXT.en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+// A module can replace a text by defining "<module>_<key>" (e.g. rgt_welcome_text replaces welcome_text).
+const t = (key, vars = {}) => {
+  const keys = S.module === "paq" ? [key] : [`${S.module}_${key}`, key];
+  let text = null;
+  for (const k of keys) { text = (TEXT[S.lang] || {})[k] ?? TEXT.en[k] ?? null; if (text !== null) break; }
+  return (text ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+};
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -57,8 +66,10 @@ const store = {
 
 async function api(route, { method = "GET", body, query = {} } = {}) {
   const q = new URLSearchParams({ r: route, ...query });
+  const headers = { "Content-Type": "application/json" };
+  if (S.token) headers["X-Interviewer-Token"] = S.token;
   const res = await fetch(`api.php?${q}`, {
-    method, headers: { "Content-Type": "application/json" },
+    method, headers,
     body: body ? JSON.stringify(body) : undefined, cache: "no-store",
   });
   let data = {};
@@ -148,6 +159,12 @@ async function init() {
     if (params.get("c")) store.set("paq_code", params.get("c"));
     S.cfg = await api("config", { query: S.code ? { c: S.code } : {} });
   } catch (e) { return showError(e); }
+  S.module = S.cfg.module || "paq";
+  if (S.module !== "paq") {
+    // the module's own steps (static/rgt.js); texts keep working through the "<module>_<key>" rule in t()
+    S.mode = params.get("mode") === "interviewer" && S.cfg.interviewer_enabled ? "interviewer" : "online";
+    try { await import(`./${S.module}.js`); } catch (e) { return showError(e); }
+  }
   await loadTexts(S.cfg.texts);
   installPauseOnLeave();
   S.lang = initialLanguage();
@@ -161,19 +178,19 @@ async function init() {
   if (!S.cfg.module_enabled) {
     return render(`<div class="panel"><h1>${tx("module_off_title")}</h1><p>${tx("module_off_text")}</p></div>`);
   }
-  if (S.cfg.block_mobile && isMobile()) {
+  if (S.cfg.block_mobile && isMobile() && S.mode !== "interviewer") {
     return render(`<div class="panel"><h1>${tx("mobile_title")}</h1><p>${tx("mobile_text")}</p></div>`);
   }
 
   const saved = store.get("paq_pid");
-  if (saved) {
+  if (saved && S.mode === "online") {
     try {
       const st = await api("state", { query: { pid: saved } });
       if (!st.finished) return showResume(saved);
     } catch { /* unknown participant: start again */ }
     store.del("paq_pid");
   }
-  if (S.cfg.require_code) {
+  if (S.cfg.require_code && S.mode === "online") {
     try {
       const a = await api("access", { query: { c: S.code || "" } });
       if (a.status !== "ok") return showInactive(a.status);
@@ -212,19 +229,35 @@ function showResume(pid) {
   render(`<div class="panel"><h1>${tx("resume_title")}</h1><p>${tx("resume_text")}</p>
     <div class="actions"><button class="primary" id="yes">${tx("resume_yes")}</button>
     <button id="no">${tx("resume_no")}</button></div></div>`);
-  document.getElementById("yes").onclick = () => { S.pid = pid; loadNext(); };
+  document.getElementById("yes").onclick = () => {
+    S.pid = pid;
+    if (S.hooks.afterConsent) S.hooks.afterConsent();
+    (S.hooks.next || loadNext)();
+  };
   document.getElementById("no").onclick = () => { store.del("paq_pid"); showWelcome(); };
 }
 
 function showWelcome() {
+  const iv = S.mode === "interviewer" ? `
+    <h2>${tx("interviewer_title")}</h2><p class="muted">${tx("interviewer_text")}</p>
+    <label class="block" for="pw">${tx("interviewer_password")}</label>
+    <input type="password" id="pw" autocomplete="off">` : "";
   render(`<div class="panel"><h1>${tx("welcome_title")}</h1>
     <p>${tx("welcome_text")}</p><p>${tx("consent_text")}</p>
     <label class="check"><input type="checkbox" id="consent"> <span>${tx("consent_check")}</span></label>
+    ${iv}
     <div class="actions"><button class="primary" id="go" disabled>${tx("start")}</button></div></div>`);
   const consent = document.getElementById("consent");
   const go = document.getElementById("go");
   consent.onchange = () => { go.disabled = !consent.checked; };
-  go.onclick = () => { if (S.cfg.interface.demographics) showDemographics(); else showAbout(); };
+  go.onclick = () => {
+    if (S.mode === "interviewer") {
+      S.token = document.getElementById("pw").value.trim();
+      if (!S.token) return;
+    }
+    if (S.hooks.afterConsent) S.hooks.afterConsent();
+    if (S.cfg.interface.demographics) showDemographics(); else showAbout();
+  };
 }
 
 // ------------------------------------------------------------------ demographics (sent with the session)
@@ -313,9 +346,15 @@ async function createSession(extra) {
     } });
     S.pid = res.participant_id;
     S.volumeUrl = res.volume_url;
-    store.set("paq_pid", S.pid);
+    if (S.mode === "online") store.set("paq_pid", S.pid);
     showVolume();
   } catch (e) {
+    if (e.status === 403 && S.mode === "interviewer" && !e.message.startsWith("access_code_")) {
+      S.token = null;
+      return render(`<div class="panel"><h1>${tx("interviewer_title")}</h1><p class="note">${tx("interviewer_wrong")}</p>
+        <div class="actions"><button class="primary" id="again">${tx("next")}</button></div></div>`),
+        (document.getElementById("again").onclick = showWelcome);
+    }
     if (e.status === 403 && e.message.startsWith("access_code_")) return showInactive(e.message.slice(12));
     if (e.status === 429) return showInactive("too_many_sessions");
     showError(e);
@@ -346,7 +385,7 @@ function showVolume() {
     if (audio.paused) audio.play().catch(audioFailed);
     else audio.pause();
   };
-  go.onclick = () => { audio.pause(); active.clear(); showInstructions(); };
+  go.onclick = () => { audio.pause(); active.clear(); (S.hooks.instructions || showInstructions)(); };
 }
 
 /** A sound could not be loaded or played: say so instead of failing silently. */
@@ -499,5 +538,7 @@ function showEnd() {
     })
     .catch(() => {});
 }
+
+export { S, t, tx, esc, setText, render, showError, setProgress, api, store, active, showInactive, audioFailed, relabel, showEnd };
 
 init();
