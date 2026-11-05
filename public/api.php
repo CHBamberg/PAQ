@@ -281,7 +281,7 @@ case 'POST session':
 
 case 'GET state':
     $p = participant($pdo, (string)($_GET['pid'] ?? ''));
-    out(['module' => 'paq', 'language' => $p['language'],
+    out(['module' => 'paq', 'access_code' => (string)($p['access_code'] ?? ''), 'language' => $p['language'],
          'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']]);
 
 case 'GET next':

@@ -171,7 +171,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
 
     case 'GET state':
         $p = rgt_participant($pdo, (string)($_GET['pid'] ?? ''));
-        out(['module' => 'rgt', 'mode' => $p['mode'], 'language' => $p['language'], 'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']]);
+        out(['module' => 'rgt', 'access_code' => (string)($p['access_code'] ?? ''), 'mode' => $p['mode'], 'language' => $p['language'], 'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']]);
 
     case 'GET next':
         $p = rgt_participant($pdo, (string)($_GET['pid'] ?? ''));

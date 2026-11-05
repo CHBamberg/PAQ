@@ -205,7 +205,9 @@ async function init() {
   if (saved && S.mode === "online") {
     try {
       const st = await api("state", { query: { pid: saved } });
-      if (!st.finished) {
+      // a saved session of another group (e.g. an unfinished test run) must not be continued under this link
+      const norm = (c) => String(c || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+      if (!st.finished && (!S.code || norm(st.access_code) === norm(S.code))) {
         S.personId = store.get("paq_person");
         try { S.profile = JSON.parse(store.get("paq_profile") || "null"); } catch { S.profile = null; }
         if (st.module && st.module !== S.module) await useModule(st.module);   // the person was in a later module

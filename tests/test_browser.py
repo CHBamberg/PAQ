@@ -211,3 +211,24 @@ def test_admin_groups_tab_in_browser(site, pw):
             page.wait_for_selector("text=Delete group and sessions")
     finally:
         ctx.close()
+
+
+def test_saved_session_of_another_group_is_not_resumed(site, pw):
+    """An unfinished session of one group stays in the browser; the link of another group must start afresh,
+    otherwise the second module of the new run would be linked to the old session ("invalid follow-up")."""
+    import json
+    import urllib.request
+    req = urllib.request.Request(f"{site['url']}/api.php?r=session", method="POST", headers={"Content-Type": "application/json"}, data=json.dumps({
+        "language": "en", "access_code": CODE, "module": "paq", "listening_device": "headphones", "listening_environment": "quiet",
+        "age_group": "25-34", "gender": "na", "first_language": "en", "sound_expertise": "hobby", "residence": "city"}).encode())
+    old = json.loads(urllib.request.urlopen(req).read())["participant_id"]
+    ctx, page = new_page(pw, "desktop")
+    try:
+        page.add_init_script(f"localStorage.setItem('paq_pid', '{old}'); localStorage.setItem('paq_person', '{old}');")
+        page.goto(f"{site['url']}/?c=OPEN-CODE&lang=en")
+        page.wait_for_selector("#consent, #yes", timeout=15000)
+        assert page.query_selector("#yes") is None                       # no "continue where you stopped"
+        page.goto(f"{site['url']}/?c={CODE}&lang=en")                    # the same group still resumes
+        page.wait_for_selector("#yes", timeout=15000)
+    finally:
+        ctx.close()
