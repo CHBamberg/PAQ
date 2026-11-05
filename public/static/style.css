@@ -97,6 +97,19 @@ input[type=text] {
   .paq th.term, .paq td.term { white-space: normal; }
 }
 
+/* phones: the rating table must fit the screen (fixed columns, words may break), top bar may wrap */
+@media (max-width: 560px) {
+  main { padding: 0 .75rem; margin-top: 1rem; }
+  .topbar { flex-wrap: wrap; gap: .4rem .75rem; padding: .6rem .75rem; }
+  .panel { padding: .9rem .75rem; }
+  .paq { table-layout: fixed; }
+  .paq th, .paq td { padding: .45rem .1rem; }
+  .paq thead th { font-size: .56rem; width: 14%; }
+  .paq thead th:first-child { width: 30%; }
+  .paq th.term { font-size: .8rem; padding-right: .3rem; hyphens: none; overflow-wrap: break-word; }
+  .paq input[type=radio] { width: 1.2rem; height: 1.2rem; }
+}
+
 /* sound credits on the end page */
 .credits { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: 0.9em; }
 .credits h2 { font-size: 1em; margin: 0 0 0.5rem; }

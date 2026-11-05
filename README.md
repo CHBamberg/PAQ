@@ -107,3 +107,5 @@ See [LICENSE](LICENSE).
 ## Modular version (branch `modular-tool`)
 
 Settings, modules, recordings, PAQ terms and texts can be edited online at `admin.php` (same password as `report.php`). See ARCHITECTURE.md.
+
+Tests: `pip install pytest playwright && playwright install chromium`, then `pytest tests/`. The browser test plays the questionnaire from start to end on desktop and phone profiles (see ARCHITECTURE.md).

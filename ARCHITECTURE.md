@@ -34,24 +34,34 @@ answer 503 and the participant page shows a notice. Only `ready` modules can be 
 
 | Table | Content | Seeded from |
 |---|---|---|
-| `clips` | recordings (id, file name, internal label) | `private/data/clips.csv`, only while the table is empty |
+| `clips` | registered recordings (id, file name, internal label) | `private/data/clips.csv`, only while the table is empty |
+| `clip_use` | which module offers which clip (clip_id, module_id); one column per module in the Clips tab | databases from before: all clips (or the active ones) go to PAQ once |
 | `paq_terms` | PAQ terms per language, verified flag, source | `private/data/paq_terms.csv`, only while empty |
 | `text_overrides` | interface texts that differ from `public/static/texts.json` | – |
 | `settings` | see above | – |
 
-Audio files are uploaded in the admin area (.flac, .wav; magic bytes checked, file names sanitised, tags before FLAC
-data removed) or copied to `public/audio/` and registered with one button. A clip that has been rated cannot be removed.
+The Clips tab lists the files in `public/audio/` with a tick per module. Files are uploaded there (.flac, .wav; magic bytes checked, file names sanitised, tags before FLAC data removed) or copied to the folder by hand. Unticking a clip never deletes data: rated clips stay in the report.
 `setup.php --reset-data` deletes only participant data.
 
 ## Admin area
 
-`admin.php` has the tabs Overview, Settings, Modules, Clips, PAQ terms, Texts and links to the report. The login is
+`admin.php` has the tabs Overview, Settings, Modules, Clips, PAQ terms, Texts and Report (the report page shown inside the admin). The login is
 shared with `report.php` (one password, `setup.php --set-token`). Every change is a POST with a CSRF token.
 
 ## Participant interface
 
 `static/texts.json` holds all texts (de/en); the configuration sent to the browser carries the changed ones.
 (`i18n.js` was removed.)
+
+## Groups
+
+Group codes are in `private/access_codes.csv` (code, max_uses, valid_until, note, test). The report page creates, edits and deletes them. A group
+flagged `test` is left out of the results unless "include test groups" is ticked. A group with sessions cannot be deleted (it would lose its name).
+
+## Tests
+
+`pytest tests/` runs everything without a server set-up: `test_api.py` (API, access codes, checks, report), `test_admin.py` (admin area), `test_browser.py`
+(a simulated participant in headless Chromium: desktop, Pixel 5 and iPhone 13 profiles, English and German; needs `pip install playwright && playwright install chromium`).
 
 ## Not done yet / open decisions
 
