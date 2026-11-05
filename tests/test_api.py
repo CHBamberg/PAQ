@@ -238,7 +238,7 @@ def test_report_after_login(env):
     assert data["kpi"]["started"] >= 3
     assert data["kpi"]["finished"] >= 1
     assert any(c["group"] == "pilot" for c in data["codes"])
-    assert any(w.startswith("unverified_terms:de") for w in data["warnings"])
+    assert not any(w.startswith("unverified_terms:de") for w in data["warnings"])
     # results contain the finished 'pilot' session, not the 'test' group
     assert "pilot" in data["results"] and "test" not in data["results"]
     assert all(r["n"] >= 1 for r in data["results"]["pilot"])

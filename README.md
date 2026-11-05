@@ -77,11 +77,13 @@ Local test: copy `private/config.local.ini` (git-ignored) with `[server] db_driv
 
 ## Open points before real data collection
 
-1. **German item wording is provisional.** `private/data/paq_terms.csv` contains my own translation, marked
-   `verified = 0` (angenehm, lebhaft, ereignisreich, chaotisch, lästig, monoton, ereignislos, ruhig). Replace it with the
-   German terms of the SATP translation (Aletta et al., 2024, *Applied Acoustics* 224, 110109, Table 4) or another
-   published source, set `verified = 1`, and then switch on `[paq] require_verified_terms`. Until then, `setup.php` warns
-   and the report shows a banner. The English terms are those of ISO/TS 12913-2.
+1. **German item wording.** `private/data/paq_terms.csv` now holds the set recommended by Moshona, Lepa and Fiebig
+   (2023, *Applied Acoustics* 207, 109338; optimisation strategy 1, maximised circumplexity): ereignisreich, lebendig,
+   angenehm, ruhig, ereignisarm, eintönig, lästig, hektisch. It differs from the DIN ISO/TS 12913-2 wording in two items
+   (lebendig for "vibrant", hektisch for "chaotic"). If the German data are to be compared directly with English ISO scores,
+   the authors recommend their strategy 2 set instead (abwechslungsreich for "vibrant", störend for "annoying"; strictly
+   invariant to the English scale). The SATP translation (Aletta et al., 2024) is a further published option; check
+   which one fits your study. Existing databases keep the old terms: edit them in the admin tab "PAQ terms".
 2. **Scale direction.** The SATP paper describes the ISO scale as printed from "strongly agree (1)" to "strongly disagree (5)".
    This tool stores agreement as 5 = strongly agree. If your analysis tool expects the other direction, the ISO coordinates
    change sign. Check against the ISO text and Soundscapy before analysing, and recode in `scripts/export.py` if needed.
