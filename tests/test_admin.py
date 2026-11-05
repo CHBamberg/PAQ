@@ -197,3 +197,37 @@ def test_session_starts_with_used_clip(env, adm):
     r = urllib.request.urlopen(urllib.request.Request(env["url"] + "/api.php?r=session", data=body, headers={"Content-Type": "application/json"}))
     d = json.loads(r.read())
     assert d["volume_url"] in ("audio/extra.wav", "audio/new_clip.wav")
+
+
+def codes_csv(env):
+    import csv
+    return list(csv.DictReader(open(env["priv"] / "access_codes.csv", encoding="utf-8")))
+
+
+def group_post(adm, fields):
+    _, html = adm.get("/report.php")
+    return adm.post("/report.php", [("csrf", csrf(html))] + fields)[1]
+
+
+def test_group_add_edit_delete(env, adm):
+    out = group_post(adm, [("action", "add_group"), ("name", "Pilot run"), ("max", "5"), ("until", ""), ("test", "1")])
+    assert "test group" in out
+    row = next(r for r in codes_csv(env) if r["note"] == "Pilot run")
+    assert row["test"] == "1" and row["max_uses"] == "5"
+    assert set(codes_csv(env)[0]) == {"code", "max_uses", "valid_until", "note", "test"}      # old file upgraded to five columns
+    _, page = adm.get("/report.php")
+    assert '"test":true' in page.replace(" ", "")
+    # edit: rename, no longer a test group, new maximum
+    out = group_post(adm, [("action", "edit_group"), ("code", row["code"]), ("name", "Pilot 2"), ("max", "9"), ("until", "2030-01-31")])
+    assert "saved" in out
+    row2 = next(r for r in codes_csv(env) if r["code"] == row["code"])
+    assert (row2["note"], row2["max_uses"], row2["valid_until"], row2["test"]) == ("Pilot 2", "9", "2030-01-31", "0")
+    bad = group_post(adm, [("action", "edit_group"), ("code", row["code"]), ("name", ""), ("max", "9"), ("until", "")])
+    assert "Not done" in bad
+    # a group with sessions cannot be deleted
+    out = group_post(adm, [("action", "delete_group"), ("code", "LIMTCODE")])
+    assert "Not done" in out and any(r["code"] == "LIMTCODE" for r in codes_csv(env))
+    out = group_post(adm, [("action", "delete_group"), ("code", row["code"])])
+    assert "deleted" in out and not any(r["code"] == row["code"] for r in codes_csv(env))
+    # legacy: a group named "test" in a file without the column still counts as a test group
+    assert next(r for r in codes_csv(env) if r["note"] == "test")["test"] == "1"

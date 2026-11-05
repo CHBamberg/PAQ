@@ -4,7 +4,6 @@
 
 declare(strict_types=1);
 
-const PAQ_TEST_GROUP = 'test';      // sessions of this group are left out unless requested
 
 function paq_mean(array $v): ?float { return $v ? array_sum($v) / count($v) : null; }
 
@@ -37,10 +36,12 @@ function paq_group_names(array $cfg): array {
  */
 function paq_load_all(PDO $pdo, array $cfg): array {
     $names = paq_group_names($cfg);
+    $codeRows = paq_access_codes($cfg);
     $parts = [];
     foreach ($pdo->query('SELECT * FROM participants ORDER BY started_at')->fetchAll() as $p) {
         $code = (string)($p['access_code'] ?? '');
         $p['group'] = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
+        $p['is_test'] = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);     // test groups: see access_codes.csv
         $parts[$p['participant_id']] = $p;
     }
     $clips = [];
@@ -138,7 +139,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
     foreach ($all['participants'] as $id => $p) {
         $rows = $byPart[$id] ?? [];
         $flags = paq_flags($cfg, $p, $rows);
-        $isTest = $p['group'] === PAQ_TEST_GROUP;
+        $isTest = !empty($p['is_test']);
         $done = $p['finished_at'] !== null && $p['stop_reason'] === 'completed';
         $use = true;
         if ($isTest && empty($opt['include_test'])) $use = false;
@@ -212,7 +213,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
     foreach (paq_access_codes($cfg) as $c => $r) {
         $max = (int)($r['max_uses'] ?? 0);
         $codes[] = [
-            'group' => trim((string)($r['note'] ?? '')) ?: '(no name)',
+            'group' => trim((string)($r['note'] ?? '')) ?: '(no name)', 'test' => paq_code_is_test($r),
             'code' => substr($c, 0, 4) . '-' . substr($c, 4),
             'max_uses' => $max, 'valid_until' => trim((string)($r['valid_until'] ?? '')),
             'status' => paq_code_status($pdo, $cfg, $c),

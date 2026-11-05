@@ -4,7 +4,8 @@
 //         check requirements, validate config, create/update the database tables
 //     ... --set-token   additionally create a new random admin password (for admin.php and report.php)
 //     ... --set-password   set your own admin password (asked twice, not shown while typing, min. 12 characters)
-//     ... --add-code "GROUP" MAX_USES [VALID_UNTIL]   create a group code for an invitation link
+//     ... --add-code "GROUP" MAX_USES [VALID_UNTIL] [--test]   create a group code for an invitation link (--test: test group,
+//                       left out of the report unless requested)
 //     ... --set-code CODE MAX_USES [VALID_UNTIL|-]    change a code (MAX_USES 0 = unlimited)
 //     ... --list-codes  show the group codes and how often each was used
 //     ... --exclude PARTICIPANT_ID "reason"   mark a session as excluded (kept in the data, left out of the report)
@@ -142,21 +143,18 @@ if ($i !== false) {
         line('FAIL', 'usage: --set-code CODE MAX_USES [VALID_UNTIL as YYYY-MM-DD, or - for none]   (MAX_USES 0 = unlimited)');
         exit(1);
     }
-    $rows = is_file($codesFile) ? paq_read_csv($codesFile) : [];
-    $found = false;
-    foreach ($rows as &$r) {
-        if (paq_normalise_code((string)$r['code']) === $want) {
-            $r['max_uses'] = (int)$maxArg;
-            if ($until !== null) $r['valid_until'] = $until === '-' ? '' : $until;
-            $found = true;
+    $found = paq_modify_access_codes($cfg, function (array &$rows) use ($want, $maxArg, $until) {
+        $found = false;
+        foreach ($rows as &$r) {
+            if (paq_normalise_code($r['code']) === $want) {
+                $r['max_uses'] = (string)(int)$maxArg;
+                if ($until !== null) $r['valid_until'] = $until === '-' ? '' : $until;
+                $found = true;
+            }
         }
-    }
-    unset($r);
+        return $found;
+    });
     if (!$found) { line('FAIL', "code $want not found"); exit(1); }
-    $h = fopen($codesFile, 'w');
-    fputcsv($h, ['code', 'max_uses', 'valid_until', 'note'], ',', '"', '');
-    foreach ($rows as $r) fputcsv($h, [$r['code'], $r['max_uses'], $r['valid_until'] ?? '', $r['note'] ?? ''], ',', '"', '');
-    fclose($h);
     line('ok', "code $want changed");
 }
 $i = array_search('--add-code', $argv, true);
@@ -164,18 +162,18 @@ if ($i !== false) {
     $note = $argv[$i + 1] ?? '';
     $maxArg = $argv[$i + 2] ?? '';
     $max = (int)$maxArg;
-    $until = $argv[$i + 3] ?? '';
+    $until = isset($argv[$i + 3]) && !str_starts_with($argv[$i + 3], '--') ? $argv[$i + 3] : '';
     if ($note === '' || !preg_match('/^\d+$/', $maxArg) || ($until !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $until))) {
         line('FAIL', 'usage: --add-code "GROUP" MAX_USES [VALID_UNTIL as YYYY-MM-DD]   (MAX_USES 0 = unlimited)');
         exit(1);
     }
     try {
-        $pretty = paq_add_access_code($cfg, $note, $max, $until);
+        $pretty = paq_add_access_code($cfg, $note, $max, $until, in_array('--test', $argv, true));
     } catch (InvalidArgumentException $e) {
         line('FAIL', $e->getMessage());
         exit(1);
     }
-    line('ok', "new code $pretty for group \"$note\" (" . ($max > 0 ? "max. $max sessions" : 'unlimited sessions')
+    line('ok', "new code $pretty for group \"$note\"" . (in_array('--test', $argv, true) ? ' [test group]' : '') . ' (' . ($max > 0 ? "max. $max sessions" : 'unlimited sessions')
         . ($until ? ", until $until" : '') . ')');
     $site = $cfg['access']['site_url'] ?: 'https://<your site>/paq/';
     echo "        invitation link: " . rtrim($site, '/') . '/?c=' . str_replace('-', '', $pretty) . "\n";

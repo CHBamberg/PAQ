@@ -193,38 +193,96 @@ function paq_access_codes(array $cfg): array {
     return $codes;
 }
 
-/**
- * Create a new group code and append it to private/access_codes.csv. Returns the code as XXXX-XXXX.
- * $note = group name (also the key for [group.NAME] settings), $max = maximum sessions (0 = unlimited),
- * $until = last valid day YYYY-MM-DD or ''. Used by setup.php --add-code and the report page.
- */
-function paq_add_access_code(array $cfg, string $note, int $max, string $until = ''): string {
+/** Is this group a test group (its sessions are left out of the results unless requested)? Old files without the column: the group named "test". */
+function paq_code_is_test(array $row): bool {
+    $t = trim((string)($row['test'] ?? ''));
+    if ($t !== '') return $t === '1';
+    return strtolower(trim((string)($row['note'] ?? ''))) === 'test';
+}
+
+/** Check and clean the fields of a group; throws InvalidArgumentException. Returns the cleaned name. */
+function paq_check_group_fields(string $note, int $max, string $until): string {
     $note = trim((string)preg_replace('/[\x00-\x1f\x7f]+/u', ' ', $note));
     if ($note === '' || mb_strlen($note) > 60) throw new InvalidArgumentException('the group name must have 1 to 60 characters');
     if ($max < 0 || $max > 100000) throw new InvalidArgumentException('the maximum must be between 0 (unlimited) and 100000');
     if ($until !== '' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $until) || !checkdate((int)substr($until, 5, 2), (int)substr($until, 8, 2), (int)substr($until, 0, 4))))
         throw new InvalidArgumentException('the end date must be YYYY-MM-DD');
+    return $note;
+}
+
+/**
+ * Change private/access_codes.csv under a lock: $fn receives the rows (by reference; keys code, max_uses, valid_until, note, test)
+ * and may change them; the file is then written again with all five columns. Returns what $fn returns.
+ */
+function paq_modify_access_codes(array $cfg, callable $fn) {
     $file = paq_path($cfg, $cfg['access']['codes_file']);
-    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';           // no 0/O, 1/I
     $h = @fopen($file, 'c+');
     if ($h === false) throw new RuntimeException("cannot write $file");
     try {
         flock($h, LOCK_EX);
-        $existing = paq_access_codes($cfg);
-        do {
-            $code = '';
-            for ($k = 0; $k < 8; $k++) $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
-        } while (isset($existing[$code]));
-        fseek($h, 0, SEEK_END);
-        if (ftell($h) === 0) fputcsv($h, ['code', 'max_uses', 'valid_until', 'note'], ',', '"', '');
-        fputcsv($h, [$code, $max, $until, $note], ',', '"', '');
+        $rows = filesize($file) > 0 ? paq_read_csv($file) : [];
+        foreach ($rows as &$r) $r = ['code' => $r['code'] ?? '', 'max_uses' => $r['max_uses'] ?? '0', 'valid_until' => $r['valid_until'] ?? '',
+                                      'note' => $r['note'] ?? '', 'test' => paq_code_is_test($r) ? '1' : '0'];
+        unset($r);
+        $result = $fn($rows);
+        ftruncate($h, 0);
+        rewind($h);
+        fputcsv($h, ['code', 'max_uses', 'valid_until', 'note', 'test'], ',', '"', '');
+        foreach ($rows as $r) fputcsv($h, [$r['code'], $r['max_uses'], $r['valid_until'], $r['note'], $r['test']], ',', '"', '');
         fflush($h);
         flock($h, LOCK_UN);
     } finally {
         fclose($h);
     }
     @chmod($file, 0600);
+    return $result;
+}
+
+/**
+ * Create a new group code and append it to private/access_codes.csv. Returns the code as XXXX-XXXX.
+ * $note = group name (also the key for [group.NAME] settings), $max = maximum sessions (0 = unlimited),
+ * $until = last valid day YYYY-MM-DD or '', $test = test group. Used by setup.php --add-code and the report page.
+ */
+function paq_add_access_code(array $cfg, string $note, int $max, string $until = '', bool $test = false): string {
+    $note = paq_check_group_fields($note, $max, $until);
+    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';           // no 0/O, 1/I
+    $code = paq_modify_access_codes($cfg, function (array &$rows) use ($alphabet, $note, $max, $until, $test) {
+        $have = array_map(fn($r) => paq_normalise_code($r['code']), $rows);
+        do {
+            $code = '';
+            for ($k = 0; $k < 8; $k++) $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        } while (in_array($code, $have, true));
+        $rows[] = ['code' => $code, 'max_uses' => (string)$max, 'valid_until' => $until, 'note' => $note, 'test' => $test ? '1' : '0'];
+        return $code;
+    });
     return substr($code, 0, 4) . '-' . substr($code, 4);
+}
+
+/** Change name, maximum, end date and test flag of a code. Renaming changes the group of all its sessions in the report. */
+function paq_update_access_code(array $cfg, string $code, string $note, int $max, string $until, bool $test): void {
+    $note = paq_check_group_fields($note, $max, $until);
+    $want = paq_normalise_code($code);
+    paq_modify_access_codes($cfg, function (array &$rows) use ($want, $note, $max, $until, $test) {
+        foreach ($rows as &$r) {
+            if (paq_normalise_code($r['code']) === $want) {
+                $r['note'] = $note; $r['max_uses'] = (string)$max; $r['valid_until'] = $until; $r['test'] = $test ? '1' : '0';
+                return;
+            }
+        }
+        throw new InvalidArgumentException('code not found');
+    });
+}
+
+/** Remove a code. Refused if sessions were started with it (they would lose their group); end such a group with "valid until" instead. */
+function paq_delete_access_code(array $cfg, PDO $pdo, string $code): void {
+    $want = paq_normalise_code($code);
+    $n = paq_code_uses($pdo)[$want]['n'] ?? 0;
+    if ($n > 0) throw new InvalidArgumentException("$n session(s) were started with this code; deleting it would remove their group name. Set an end date in the past instead");
+    paq_modify_access_codes($cfg, function (array &$rows) use ($want) {
+        $before = count($rows);
+        $rows = array_values(array_filter($rows, fn($r) => paq_normalise_code($r['code']) !== $want));
+        if (count($rows) === $before) throw new InvalidArgumentException('code not found');
+    });
 }
 
 /** 'ok' | 'missing' | 'invalid' | 'expired' | 'used_up' */

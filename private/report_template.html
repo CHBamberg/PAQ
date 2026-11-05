@@ -41,7 +41,7 @@ select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6
 <h1>PAQ study – analysis</h1>
 <div class="muted">Configuration <b id="ver"></b> · report made <span id="made"></span> · contains participant data: keep private.</div></header>
 <form class="controls" method="get" id="opts">
-<label><input type="checkbox" name="include_test" value="1"> include the test group</label>
+<label><input type="checkbox" name="include_test" value="1"> include test groups</label>
 <label><input type="checkbox" name="include_marked" value="1"> include sessions marked as excluded</label>
 <label><input type="checkbox" name="include_unfinished" value="1"> include unfinished sessions</label>
 <label><input type="checkbox" name="include_repeats" value="1"> include repeated recordings in the results</label>
@@ -101,7 +101,7 @@ $("#warnings").innerHTML = D.warnings.map((w) => {
 
 // groups and codes
 $("#t-codes").innerHTML = `<tr><th>Group</th><th>Code</th><th class="num">started</th><th class="num">finished</th><th class="num">max</th><th>valid until</th><th>status</th><th>Link</th></tr>`
-  + D.codes.map((c) => `<tr><td>${esc(c.group)}</td><td><code>${esc(c.code)}</code></td><td class="num">${c.started}</td><td class="num">${c.finished}</td>
+  + D.codes.map((c) => `<tr><td>${esc(c.group)}${c.test ? ' <span class="muted">(test group)</span>' : ''}</td><td><code>${esc(c.code)}</code></td><td class="num">${c.started}</td><td class="num">${c.finished}</td>
   <td class="num">${c.max_uses || "∞"}</td><td>${esc(c.valid_until) || "–"}</td><td class="${c.status === "ok" ? "ok" : "flag"}">${esc(c.status)}</td>
   <td><a href="${esc(c.link)}">${esc(c.link)}</a><button class="copy" data-link="${esc(c.link)}">copy</button></td></tr>`).join("");
 document.querySelectorAll("button.copy").forEach((b) => b.addEventListener("click", () => {
