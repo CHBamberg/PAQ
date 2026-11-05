@@ -130,7 +130,8 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
             . '<td>' . adm_h(implode(', ', $names) ?: '–') . ($own ? '' : ' <span class="mut">(study-wide)</span>') . '<br><span class="mut" style="font-size:12px">' . ($n ? $n . ' own value(s)' : 'no own values') . '</span></td>'
             . '<td style="white-space:nowrap"><a href="admin.php?tab=groups&code=' . adm_h($c) . '">Configure</a> '
             . '<button form="' . $f . '" name="action" value="edit_group">Save</button> '
-            . '<button form="' . $f . '" name="action" value="delete_group"' . ($sessions > 0 ? ' disabled title="Sessions exist: set an end date in the past instead"' : ' onclick="return confirm(\'Delete this group?\')"') . '>Delete</button></td></tr>';
+            . '<button form="' . $f . '" name="action" value="delete_group"' . ($sessions > 0 ? ' disabled title="Sessions exist: set an end date in the past instead"' : ' onclick="return confirm(\'Delete this group?\')"') . '>Delete</button>'
+            . ($sessions > 0 ? '<br><span class="mut" style="font-size:12px">cannot be deleted: ' . $sessions . ' session' . ($sessions > 1 ? 's' : '') . '.<br>Set a past end date instead.</span>' : '') . '</td></tr>';
     }
     $untils = array_filter(array_map(fn($r) => trim((string)($r['valid_until'] ?? '')), $codes));
     $defUntil = $untils ? array_search(max(array_count_values($untils)), array_count_values($untils), true) : '';

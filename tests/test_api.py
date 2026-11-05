@@ -263,9 +263,16 @@ def test_report_after_login(env):
 
 
 def test_private_folder_not_served(env):
-    for path in ("config.ini", "private/config.ini", "../private/config.ini"):
+    """The configuration must never be readable over HTTP. Depending on the PHP version, the built-in test server answers an
+    unknown path with 404 or with the start page (200); both are fine, the content of config.ini is not."""
+    secret = (env["priv"] / "config.ini").read_text(encoding="utf-8")
+    markers = ["clip_duration_s", "require_code", "[stimuli]", "db_driver"]
+    assert all(m in secret for m in markers[:3])
+    for path in ("config.ini", "private/config.ini", "../private/config.ini", "private/config.local.ini", "private/db_credentials.ini"):
         try:
             r = urllib.request.urlopen(f"{env['url']}/{path}")
-            assert False, f"{path} served with status {r.status}"
+            body = r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
-            assert e.code == 404
+            assert e.code in (403, 404)
+            continue
+        assert not any(m in body for m in markers), f"{path} exposes configuration"
