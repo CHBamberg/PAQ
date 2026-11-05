@@ -147,7 +147,10 @@
     "iv_q_3": "Woran hören Sie das?",
     "part_title": "Teil {n} von {total}",
     "part_text": "Der vorherige Teil ist abgeschlossen. Es folgt der nächste Teil der Studie.",
-    "rgt_part_text": "Der vorherige Teil ist abgeschlossen. Im nächsten Teil hören Sie jeweils drei Aufnahmen und vergleichen sie miteinander."
+    "rgt_part_text": "Der vorherige Teil ist abgeschlossen. Im nächsten Teil hören Sie jeweils drei Aufnahmen und vergleichen sie miteinander.",
+    "interview_title": "Interview",
+    "interview_text": "Bitte nehmen Sie jetzt am Interview mit der Forscherin bzw. dem Forscher teil. Wenn Sie fertig sind, klicken Sie auf diese Schaltfläche.",
+    "interview_button": "Interview beendet"
   },
   "en": {
     "title": "Rating sound environments",
@@ -297,6 +300,9 @@
     "iv_q_3": "What do you hear that makes you say so?",
     "part_title": "Part {n} of {total}",
     "part_text": "The previous part is finished. The next part of the study follows.",
-    "rgt_part_text": "The previous part is finished. In the next part you will hear three recordings at a time and compare them."
+    "rgt_part_text": "The previous part is finished. In the next part you will hear three recordings at a time and compare them.",
+    "interview_title": "Interview",
+    "interview_text": "Now please take part in the interview with the researcher. When you are done, click this button.",
+    "interview_button": "Interview finished"
   }
 }

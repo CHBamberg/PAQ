@@ -35,9 +35,9 @@ function adm_group_action(array $cfg0, string $audioDir, PDO $pdo, array $post, 
             return [true, 'The group uses the study-wide modules.'];
         }
         $mods = platform_modules($cfg0['_private_dir']);
-        $on = [];
-        foreach ((array)($post['modules'] ?? []) as $id) if (is_string($id) && isset($mods[$id]) && $mods[$id]['status'] === 'ready') $on[] = $id;
+        $on = adm_posted_modules($mods, $post);
         if (!$on) return [false, 'Choose at least one module (or use the study-wide modules).'];
+        if (in_array('interview', $on, true) && !in_array('paq', $on, true)) return [false, 'The interview runs on the PAQ clip pages: tick the PAQ module as well.'];
         platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on], $g);
         $msg = 'Modules of the group: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.');
         return [true, $msg];
@@ -145,7 +145,7 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
             . '<input form="' . $f . '" type="hidden" name="csrf" value="' . adm_h($csrf) . '"><input form="' . $f . '" type="hidden" name="code" value="' . adm_h($c) . '">';
         $rows .= '<tr>'
             . '<td><input form="' . $f . '" name="name" required maxlength="60" value="' . adm_h($r['note'] ?? '') . '" style="width:150px"></td>'
-            . '<td><code>' . adm_h(substr($c, 0, 4) . '-' . substr($c, 4)) . '</code><br><a href="' . adm_h($site . '/?c=' . $c) . '" class="mut" style="font-size:12px">link</a></td>'
+            . '<td><code>' . adm_h(substr($c, 0, 4) . '-' . substr($c, 4)) . '</code><br><a href="' . adm_h($site . '/?c=' . $c) . '" target="_blank" rel="noopener" class="mut" style="font-size:12px">link</a></td>'
             . '<td><input form="' . $f . '" name="max" type="number" min="0" max="100000" value="' . (int)($r['max_uses'] ?? 0) . '" style="width:70px"></td>'
             . '<td><input form="' . $f . '" name="until" type="date" value="' . adm_h($r['valid_until'] ?? '') . '"></td>'
             . '<td><input form="' . $f . '" name="test" type="checkbox" value="1"' . (paq_code_is_test($r) ? ' checked' : '') . '></td>'
@@ -176,7 +176,7 @@ function adm_page_group(array $cfg0, array $study, PDO $pdo, string $audioDir, s
     if (!isset($parts[$part])) $part = 'modules';
     $site = paq_site_url($cfg0);
     $h = '<p><a href="admin.php?tab=groups">← all groups</a></p><h2 style="margin-top:6px">' . adm_h($row['note'] ?? '') . '</h2>'
-        . '<p class="mut">Code ' . adm_h(substr($g, 0, 4) . '-' . substr($g, 4)) . ' · link <a href="' . adm_h($site . '/?c=' . $g) . '">' . adm_h($site . '/?c=' . $g) . '</a></p><p>';
+        . '<p class="mut">Code ' . adm_h(substr($g, 0, 4) . '-' . substr($g, 4)) . ' · link <a href="' . adm_h($site . '/?c=' . $g) . '" target="_blank" rel="noopener">' . adm_h($site . '/?c=' . $g) . '</a></p><p>';
     foreach ($parts as $k => $label) $h .= '<a href="admin.php?tab=groups&code=' . adm_h($g) . '&part=' . $k . '" style="margin-right:14px;' . ($k === $part ? 'font-weight:700' : '') . '">' . adm_h($label) . '</a>';
     $h .= '</p>';
     $hidden = '<input type="hidden" name="code" value="' . adm_h($g) . '">';
@@ -188,12 +188,8 @@ function adm_page_group(array $cfg0, array $study, PDO $pdo, string $audioDir, s
     if ($part === 'modules') {
         $inner = $hidden . '<label class="chk"><input type="radio" name="mode" value="study"' . ($own ? '' : ' checked') . '> same modules as the whole study</label><br>'
             . '<label class="chk"><input type="radio" name="mode" value="own"' . ($own ? ' checked' : '') . '> own modules:</label>';
-        foreach ($mods as $id => $m) {
-            $inner .= '<div class="card"><label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . (in_array($id, $on, true) ? ' checked' : '')
-                . ($m['status'] === 'ready' ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
-                . ($m['status'] === 'ready' ? '' : ' <span class="mut">not available yet</span>') . '</div>';
-        }
-        return $h . adm_form($csrf, $inner . '<p class="help">If several modules are ticked, participants do them one after the other in the order of this list (PAQ, then repertory grid). Consent, questions about the person, listening situation and volume are asked once. Modules that are not available yet cannot be ticked.</p><button>Save modules</button>', 'group_modules');
+        $inner .= adm_module_cards($mods, $on, false);
+        return $h . adm_form($csrf, $inner . adm_modules_help() . '<p class="help">Modules that are not available yet cannot be ticked.</p><button>Save modules</button>', 'group_modules');
     }
     if ($part === 'settings') {
         return $h . adm_page_settings($cfgG, $csrf, ['defs' => platform_group_defs($cfg0['_private_dir']), 'action' => 'group_settings', 'hidden' => $hidden,

@@ -1,0 +1,98 @@
+"""Interview step on the PAQ clip page, and the order of the modules (saved order of modules.enabled)."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import pytest
+
+TESTGRP = "TSTG-CODE"
+
+
+def call(env, route, method="GET", body=None, **query):
+    q = urllib.parse.urlencode({"r": route, **query})
+    req = urllib.request.Request(f"{env['url']}/api.php?{q}", method=method, headers={"Content-Type": "application/json"},
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def sql(env, q, *args):
+    c = sqlite3.connect(env["db"])
+    try:
+        rows = c.execute(q, args).fetchall()
+        c.commit()
+        return rows
+    finally:
+        c.close()
+
+
+def set_modules(env, mods):
+    sql(env, "INSERT OR REPLACE INTO settings (skey, svalue, updated_at) VALUES ('modules.enabled', ?, 'x')", json.dumps(mods))
+
+
+@pytest.fixture(scope="module", autouse=True)
+def clips(env):
+    sql(env, "DELETE FROM clip_use")
+    for i in range(1, 6):
+        sql(env, "INSERT INTO clip_use (clip_id, module_id) VALUES (?, 'paq')", i)
+    yield
+    set_modules(env, ["paq"])
+
+
+def start(env):
+    s, r = call(env, "session", "POST", {"language": "en", "access_code": TESTGRP, "module": "paq", "listening_device": "headphones",
+                                         "listening_environment": "quiet", "age_group": "25-34", "gender": "na", "first_language": "en",
+                                         "sound_expertise": "hobby", "residence": "city"})
+    assert s == 200, r
+    return r["participant_id"]
+
+
+def test_steps_follow_the_saved_order(env):
+    set_modules(env, ["interview", "paq"])
+    pid = start(env)
+    s, r = call(env, "next", pid=pid)
+    assert r["item"]["steps"] == ["interview", "paq"]
+    set_modules(env, ["paq", "interview"])
+    s, r = call(env, "next", pid=pid)
+    assert r["item"]["steps"] == ["paq", "interview"]
+    set_modules(env, ["paq"])
+    s, r = call(env, "next", pid=pid)
+    assert r["item"]["steps"] == ["paq"]
+
+
+def test_interview_is_no_block_of_its_own(env):
+    set_modules(env, ["interview", "paq"])
+    s, r = call(env, "config", c=TESTGRP)
+    assert r["modules"] == ["paq"]
+
+
+def test_interview_events_are_logged_and_exported(env):
+    set_modules(env, ["interview", "paq"])
+    pid = start(env)
+    s, r = call(env, "next", pid=pid)
+    prs = r["item"]["presentation_id"]
+    assert call(env, "interview", "POST", {"participant_id": pid, "presentation_id": prs, "event": "bogus"})[0] == 400
+    assert call(env, "interview", "POST", {"participant_id": pid, "presentation_id": prs, "event": "shown"})[0] == 200
+    assert call(env, "interview", "POST", {"participant_id": pid, "presentation_id": prs, "event": "done"})[0] == 200
+    assert [e[0] for e in sql(env, "SELECT event FROM interview_steps WHERE presentation_id = ? ORDER BY step_id", prs)] == ["shown", "done"]
+
+
+def test_interview_route_refused_when_off(env):
+    set_modules(env, ["paq"])
+    pid = start(env)
+    s, r = call(env, "next", pid=pid)
+    prs = r["item"]["presentation_id"]
+    assert call(env, "interview", "POST", {"participant_id": pid, "presentation_id": prs, "event": "shown"})[0] == 400
+
+
+def test_other_clip_pages_unchanged_without_interview(env):
+    set_modules(env, ["paq"])
+    pid = start(env)
+    assert call(env, "next", pid=pid)[1]["item"]["steps"] == ["paq"]

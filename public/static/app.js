@@ -461,6 +461,8 @@ const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 
 function showRating(item) {
   const full = S.cfg.require_full_play;
+  // the steps on the page of this clip, in the order set for the group, e.g. ["interview", "paq"]: the interview before the rating
+  const steps = item.steps && item.steps.length ? item.steps : ["paq"];
   setProgress("rate_label", { n: item.n_done + 1, total: item.n_total });
   const rows = item.item_order.map((k) => `<tr data-key="${k}">
       <th scope="row" class="term" data-term="${k}">${esc(termOf(k))}</th>
@@ -473,13 +475,17 @@ function showRating(item) {
       <div class="status" id="status"></div>
     </div>
     <p class="note" id="leftnote" hidden></p>
+    ${steps.includes("interview") ? `<div class="step interview" id="step-interview" hidden>
+      <h2>${tx("interview_title")}</h2><p>${tx("interview_text")}</p>
+      <div class="actions"><button class="primary" id="interview-done">${tx("interview_button")}</button></div></div>` : ""}
+    <div class="step" id="step-paq"${steps[0] === "paq" ? "" : " hidden"}>
     <p class="prompt">${tx("rate_prompt")}</p>
     <table class="paq ${full ? "locked" : ""}" id="paq">
       <thead><tr><th></th>${[1, 2, 3, 4, 5].map((n) => `<th scope="col">${tx(`scale_${n}`)}</th>`).join("")}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
     <p class="note" id="msg" hidden></p>
-    <div class="actions"><span class="spacer"></span><button class="primary" id="submit" ${full ? "disabled" : ""}>${tx("rate_submit")}</button></div></div>`);
+    <div class="actions"><span class="spacer"></span><button class="primary" id="submit" ${full ? "disabled" : ""}>${tx("rate_submit")}</button></div></div></div>`);
 
   const audio = new Audio(item.url);
   active.clear(); active.add(audio);
@@ -490,6 +496,33 @@ function showRating(item) {
   const submit = document.getElementById("submit");
   let unlockedAt = full ? null : performance.now();
   if (full) setText(status, "rate_listen");
+
+  // interview step (same page, the player stays): shown once the clip was heard, or at once if listening is not enforced
+  let heard = !full;
+  let current = steps[0];
+  const stepPaq = document.getElementById("step-paq");
+  const stepIv = document.getElementById("step-interview");
+  let ivShown = false;
+  const logStep = (event) => api("interview", { method: "POST", body: {
+    participant_id: S.pid, presentation_id: item.presentation_id, event } }).catch(() => {});
+  const showSteps = () => {
+    stepPaq.hidden = current !== "paq";
+    if (stepIv) {
+      stepIv.hidden = !(current === "interview" && heard);
+      if (!stepIv.hidden && !ivShown) { ivShown = true; logStep("shown"); }
+    }
+  };
+  let afterInterview = null;                  // what the interview button does when the interview comes after the rating
+  if (stepIv) {
+    document.getElementById("interview-done").onclick = async () => {
+      document.getElementById("interview-done").disabled = true;
+      await logStep("done");
+      if (afterInterview) return afterInterview();
+      current = "paq"; showSteps();
+      stepPaq.scrollIntoView({ block: "nearest" });
+    };
+  }
+  showSteps();
 
   const log = (event) => api("play", { method: "POST", body: {
     participant_id: S.pid, presentation_id: item.presentation_id, event, at_ms: Math.round(audio.currentTime * 1000),
@@ -515,6 +548,8 @@ function showRating(item) {
     play.disabled = !S.cfg.allow_replay;
     table.classList.remove("locked");
     submit.disabled = false;
+    heard = true;
+    showSteps();
     if (unlockedAt === null) unlockedAt = performance.now();
   };
   play.onclick = () => {
@@ -541,8 +576,14 @@ function showRating(item) {
         participant_id: S.pid, presentation_id: item.presentation_id, ratings, language: S.lang,
         rt_ms: unlockedAt === null ? null : Math.round(performance.now() - unlockedAt),
       } });
-      audio.pause(); active.clear();
-      if (res.done) showEnd(); else loadNext();
+      const proceed = () => { audio.pause(); active.clear(); if (res.done) showEnd(); else loadNext(); };
+      if (stepIv && steps.indexOf("interview") > steps.indexOf("paq")) {      // the interview follows the rating, on the same page
+        afterInterview = proceed;
+        current = "interview"; showSteps();
+        stepIv.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      proceed();
     } catch (e) {
       submit.disabled = false;
       if (e.status === 400 || e.status === 409) {

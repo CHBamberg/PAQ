@@ -39,17 +39,27 @@ function platform_enabled_modules(array $cfg): array {
     return array_values(array_filter($on, fn($id) => isset($mods[$id]) && $mods[$id]['status'] === 'ready'));
 }
 
-/** The modules a link runs, one after the other: the enabled modules in manifest order (PAQ before RGT). */
+/** The modules a link runs, one after the other: the enabled block modules in the saved order (the group's order).
+ *  Modules of kind "clip_step" (interview) are no blocks of their own: they run on the clip pages of another module. */
 function platform_run_modules(array $cfg): array {
+    $mods = platform_modules($cfg['_private_dir']);
+    return array_values(array_filter(platform_enabled_modules($cfg),
+        fn($id) => $id !== 'core' && ($mods[$id]['kind'] ?? 'block') !== 'clip_step'));
+}
+
+/** The steps on the page of each clip in the PAQ module, in the saved order, e.g. ["interview", "paq"]. */
+function platform_clip_steps(array $cfg, string $module = 'paq'): array {
+    $mods = platform_modules($cfg['_private_dir']);
     $on = platform_enabled_modules($cfg);
-    return array_values(array_filter(array_keys(platform_modules($cfg['_private_dir'])), fn($id) => $id !== 'core' && in_array($id, $on, true)));
+    if ($module !== 'paq' || !in_array('paq', $on, true)) return [$module];
+    return array_values(array_filter($on, fn($id) => $id === 'paq' || (($mods[$id]['kind'] ?? '') === 'clip_step')));
 }
 
 /** The first module a link runs (the one with the consent and the questions about the participant). Null if none is enabled. */
 function platform_active_module(array $cfg): ?string {
     $on = platform_enabled_modules($cfg);
-    foreach (array_keys(platform_modules($cfg['_private_dir'])) as $id) if (in_array($id, $on, true)) return $id;
-    return null;
+    $run = platform_run_modules($cfg);
+    return $run[0] ?? null;
 }
 
 function platform_module_enabled(array $cfg, string $id): bool {

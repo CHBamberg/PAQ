@@ -71,12 +71,38 @@ function adm_save_settings(array $cfg0, PDO $pdo, array $post, ?string $gcode = 
     return [true, $gcode === null ? 'Settings saved.' : 'Group settings saved (' . count($store) . ' differ from the study-wide settings).'];
 }
 
+/** Ticked modules from a form (modules[] and order[id]), sorted by the position numbers; ties keep the form order. */
+function adm_posted_modules(array $mods, array $post): array {
+    $on = [];
+    foreach ((array)($post['modules'] ?? []) as $id) if (is_string($id) && isset($mods[$id]) && $mods[$id]['status'] === 'ready' && !in_array($id, $on, true)) $on[] = $id;
+    $pos = (array)($post['order'] ?? []);
+    $idx = array_flip($on);
+    usort($on, fn($a, $b) => [is_numeric($pos[$a] ?? null) ? (float)$pos[$a] : 1e9, $idx[$a]] <=> [is_numeric($pos[$b] ?? null) ? (float)$pos[$b] : 1e9, $idx[$b]]);
+    return $on;
+}
+
+/** Cards with checkbox and position number for each module: the ticked ones first, in their order. */
+function adm_module_cards(array $mods, array $on, bool $withHelp): string {
+    $ids = array_merge(array_values(array_filter($on, fn($id) => isset($mods[$id]))), array_values(array_filter(array_keys($mods), fn($id) => !in_array($id, $on, true))));
+    $html = ''; $n = 0;
+    foreach ($ids as $id) {
+        $m = $mods[$id]; $ready = $m['status'] === 'ready'; $isOn = in_array($id, $on, true);
+        $html .= '<div class="card"><label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . ($isOn ? ' checked' : '') . ($ready ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
+            . ($ready ? ' &nbsp; <label class="mut">position <input type="number" name="order[' . adm_h($id) . ']" value="' . ($isOn ? ++$n : '') . '" min="1" max="99" style="width:4em" aria-label="position of ' . adm_h($m['name']) . '"></label>' : ' <span class="mut">not available yet</span>')
+            . ($withHelp ? '<p class="help">' . adm_h($m['description'] ?? '') . '</p>' : '') . '</div>';
+    }
+    return $html;
+}
+
+/** Note shown when the interview is ticked without the PAQ module (the interview runs on the PAQ clip pages). */
+function adm_modules_help(): string {
+    return '<p class="help">If several modules are ticked, participants do them one after the other in the order of the position numbers (smaller first). The <b>interview</b> is no block of its own: it appears on the page of each PAQ clip, before the rating if its position is smaller than the PAQ\'s, after the rating if it is larger. It needs the PAQ module. Consent, questions about the person, listening situation and volume are asked once.</p>';
+}
+
 function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
     $mods = platform_modules($cfg0['_private_dir']);
-    $on = [];
-    foreach ((array)($post['modules'] ?? []) as $id) {
-        if (is_string($id) && isset($mods[$id]) && $mods[$id]['status'] === 'ready') $on[] = $id;
-    }
+    $on = adm_posted_modules($mods, $post);
+    if (in_array('interview', $on, true) && !in_array('paq', $on, true)) return [false, 'The interview runs on the PAQ clip pages: tick the PAQ module as well.'];
     platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on]);
     $msg = $on ? 'Modules saved: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.') : 'All modules are off now: participants see a notice.';
     return [true, $msg];
@@ -352,13 +378,8 @@ function adm_page_settings(array $cfg, string $csrf, array $opts = []): string {
 
 function adm_page_modules(array $cfg, string $csrf): string {
     $on = platform_enabled_modules($cfg);
-    $inner = '';
-    foreach (platform_modules($cfg['_private_dir']) as $id => $m) {
-        $ready = $m['status'] === 'ready';
-        $inner .= '<div class="card"><label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . (in_array($id, $on, true) ? ' checked' : '') . ($ready ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
-            . ($ready ? '' : ' <span class="mut">not available yet</span>') . '<p class="help">' . adm_h($m['description'] ?? '') . '</p></div>';
-    }
-    return adm_form($csrf, $inner . '<p class="help">If several modules are ticked, participants do them one after the other in the order of this list (PAQ, then repertory grid). Consent, questions about the person, listening situation and volume are asked once. Groups can have their own modules (tab Groups).</p><button>Save modules</button>', 'save_modules');
+    $inner = adm_module_cards(platform_modules($cfg['_private_dir']), $on, true);
+    return adm_form($csrf, $inner . adm_modules_help() . '<p class="help">Groups can have their own modules and order (tab Groups).</p><button>Save modules</button>', 'save_modules');
 }
 
 function adm_page_clips(array $cfg, PDO $pdo, string $audioDir, string $csrf): string {

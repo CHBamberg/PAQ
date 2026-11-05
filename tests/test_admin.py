@@ -183,6 +183,17 @@ def test_module_off(env, adm):
     assert api(env, "config")["module_enabled"] is True
 
 
+def test_module_order_and_interview(env, adm):
+    out = act(adm, "modules", "save_modules", [("modules[]", "paq"), ("modules[]", "rgt"), ("order[paq]", "2"), ("order[rgt]", "1")])
+    assert "Modules saved: rgt, paq" in out
+    out = act(adm, "modules", "save_modules", [("modules[]", "interview")])
+    assert "tick the PAQ module" in out
+    out = act(adm, "modules", "save_modules", [("modules[]", "paq"), ("modules[]", "interview"), ("order[paq]", "2"), ("order[interview]", "1")])
+    assert "Modules saved: interview, paq" in out
+    assert api(env, "config")["module"] == "paq"
+    act(adm, "modules", "save_modules", [("modules[]", "paq"), ("modules[]", "rgt")])
+
+
 def test_report_is_a_tab(env, adm):
     _, html = adm.get("/admin.php?tab=report")
     assert 'src="report.php?embed=1"' in html and 'href="admin.php?tab=clips"' in html
@@ -352,6 +363,9 @@ def test_group_settings_clips_texts_modules(env, adm):
     # the group list and a group page open
     _, html = adm.get("/admin.php?tab=groups")
     assert "Alpha" in html and "Beta" in html
+    assert re.search(rf'<a href="[^"]*\?c={alpha}" target="_blank" rel="noopener"', html)       # invitation links open a new tab
+    _, page = adm.get(f"/admin.php?tab=groups&code={alpha}")
+    assert re.search(rf'<a href="[^"]*\?c={alpha}" target="_blank" rel="noopener"', page)
     # settings: a different clip length for Alpha only
     f = [(k, "9" if k == "stimuli__clip_duration_s" else v) for k, v in page_fields(adm, url + "&part=settings", "group_settings")]
     _, html = adm.post("/admin.php", [("csrf", csrf(adm.get(url)[1]))] + [x for x in f if x[0] != "csrf"])

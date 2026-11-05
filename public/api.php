@@ -85,7 +85,7 @@ function count_remaining(PDO $pdo, string $pid): int {
     return (int)$st->fetchColumn();
 }
 
-function next_item(PDO $pdo, array $p): array {
+function next_item(PDO $pdo, array $p, array $cfg = []): array {
     if ($p['finished_at']) return ['done' => true, 'stop_reason' => $p['stop_reason']];
     $st = $pdo->prepare('SELECT p.*, c.filename FROM presentations p JOIN clips c ON c.clip_id = p.clip_id
         LEFT JOIN ratings r ON r.presentation_id = p.presentation_id
@@ -107,6 +107,8 @@ function next_item(PDO $pdo, array $p): array {
         'n_total' => $total,
         'url' => 'audio/' . rawurlencode($it['filename']),
         'item_order' => json_decode($it['item_order'], true),
+        // steps on the page of this clip (the player stays); the interview is not repeated for attention-check repeats
+        'steps' => array_values(array_filter($cfg ? platform_clip_steps($cfg) : ['paq'], fn($s) => $s === 'paq' || !(int)$it['is_repeat'])),
     ]];
 }
 
@@ -284,7 +286,16 @@ case 'GET state':
 
 case 'GET next':
     $p = participant($pdo, (string)($_GET['pid'] ?? ''));
-    out(next_item($pdo, $p));
+    out(next_item($pdo, $p, $cfg));
+
+case 'POST interview':
+    $b = body();
+    $it = presentation($pdo, (string)($b['participant_id'] ?? ''), (int)($b['presentation_id'] ?? 0));
+    $ev = $b['event'] ?? '';
+    if (!in_array($ev, ['shown', 'done'], true)) fail(400, 'invalid event');
+    if (!in_array('interview', platform_clip_steps($cfg), true)) fail(400, 'interview not available');
+    $pdo->prepare('INSERT INTO interview_steps (presentation_id, event, logged_at) VALUES (?,?,?)')->execute([$it['presentation_id'], $ev, paq_now()]);
+    out(['ok' => true]);
 
 case 'POST play':
     $b = body();

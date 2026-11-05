@@ -1,0 +1,14 @@
+{
+ "id": "interview",
+ "name": "Interview (with the researcher)",
+ "short_name": "Interview",
+ "description": "On the page of each clip, the participant is asked to take part in an interview with the researcher; the rating of the clip is shown before or after, as set in the order of the modules. The player stays on the page. Needs the PAQ module.",
+ "kind": "clip_step",
+ "status": "ready",
+ "default_enabled": false,
+ "order": 15,
+ "content": [
+  "texts"
+ ],
+ "settings": []
+}

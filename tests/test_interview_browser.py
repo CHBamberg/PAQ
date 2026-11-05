@@ -1,0 +1,91 @@
+"""Browser test: the interview step on the clip page, before or after the rating; the player stays on the page."""
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from test_browser import KEYS, db, new_page, pw, set_setting, write_wav  # noqa: F401  (pw is a fixture)
+
+CODE = "TSTGCODE"          # test group: listening is not enforced
+
+
+@pytest.fixture(scope="module")
+def site(env):
+    audio = env["base"] / "public" / "audio"
+    audio.mkdir(exist_ok=True)
+    with sqlite3.connect(env["db"]) as c:
+        c.execute("DELETE FROM clip_use"); c.execute("DELETE FROM clips")
+        for i in range(1, 4):
+            name = f"iv_{i:02d}.wav"
+            write_wav(audio / name, freq=220 * i)
+            c.execute("INSERT INTO clips (clip_id, filename) VALUES (?,?)", (i, name))
+            c.execute("INSERT INTO clip_use (clip_id, module_id) VALUES (?, 'paq')", (i,))
+    set_setting(env, "stimuli.clips_per_participant", "2")
+    set_setting(env, "attention.enabled", "false")
+    set_setting(env, "device.block_mobile", "false")
+    return env
+
+
+def to_first_clip(page, site):
+    page.goto(f"{site['url']}/?c={CODE}&lang=en")
+    page.wait_for_selector("#consent")
+    page.check("#consent"); page.click("#go")
+    page.wait_for_selector("input[name=age_group]")
+    for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
+        page.check(f"input[name={name}][value='{val}']")
+    page.click("#go")
+    page.wait_for_selector("input[name=device]")
+    page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+    page.click("#go")
+    page.wait_for_selector("#play")
+    page.click("#play")
+    page.wait_for_function("!document.getElementById('go').disabled", timeout=15000)
+    page.click("#go")
+    page.wait_for_selector("ol.muted")
+    page.click("#go")
+    page.wait_for_selector("#paq", state="attached", timeout=15000)
+
+
+def rate(page):
+    for k in KEYS:
+        page.check(f"input[name={k}][value='3']")
+
+
+def test_interview_before_rating(site, pw):
+    set_setting(site, "modules.enabled", '["interview","paq"]')
+    ctx, page = new_page(pw, "desktop")
+    try:
+        to_first_clip(page, site)
+        assert page.is_visible("#step-interview") and not page.is_visible("#step-paq")
+        assert page.is_visible(".player")                          # the clip stays on the page
+        assert "interview with the researcher" in page.inner_text("#step-interview")
+        page.click("#interview-done")
+        page.wait_for_selector("#step-paq", state="visible")
+        assert not page.is_visible("#step-interview") and page.is_visible(".player")
+        rate(page)
+        heading = page.inner_text("h1")
+        page.click("#submit")
+        page.wait_for_selector("#step-interview", state="visible", timeout=15000)   # next clip: interview again
+        assert db(site, "SELECT COUNT(*) FROM interview_steps WHERE event='done'")[0][0] >= 1
+        assert db(site, "SELECT COUNT(*) FROM ratings")[0][0] >= 1
+    finally:
+        ctx.close()
+
+
+def test_interview_after_rating(site, pw):
+    set_setting(site, "modules.enabled", '["paq","interview"]')
+    ctx, page = new_page(pw, "desktop")
+    try:
+        to_first_clip(page, site)
+        assert page.is_visible("#step-paq") and not page.is_visible("#step-interview")
+        rate(page)
+        page.click("#submit")
+        page.wait_for_selector("#step-interview", state="visible", timeout=15000)
+        assert not page.is_visible("#step-paq") and page.is_visible(".player")
+        n = db(site, "SELECT COUNT(*) FROM ratings")[0][0]
+        page.click("#interview-done")
+        page.wait_for_selector("#step-paq", state="visible", timeout=15000)            # next clip, rating first
+        assert db(site, "SELECT COUNT(*) FROM ratings")[0][0] == n
+    finally:
+        ctx.close()

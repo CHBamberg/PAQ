@@ -79,6 +79,14 @@ CREATE TABLE IF NOT EXISTS play_events (
 );
 CREATE INDEX IF NOT EXISTS idx_play_events_presentation ON play_events (presentation_id);
 
+CREATE TABLE IF NOT EXISTS interview_steps (
+    step_id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    presentation_id INTEGER NOT NULL REFERENCES presentations(presentation_id),
+    event           TEXT NOT NULL,               -- shown | done
+    logged_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_interview_steps_presentation ON interview_steps (presentation_id);
+
 CREATE TABLE IF NOT EXISTS session_starts (
     ip_hash      TEXT NOT NULL,
     started_unix INTEGER NOT NULL

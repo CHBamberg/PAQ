@@ -301,6 +301,7 @@ function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSe
             $pids = "SELECT participant_id FROM participants WHERE access_code = " . $pdo->quote($want);
             $pres = "SELECT presentation_id FROM presentations WHERE participant_id IN ($pids)";
             $pdo->exec("DELETE FROM play_events WHERE presentation_id IN ($pres)");
+            $pdo->exec("DELETE FROM interview_steps WHERE presentation_id IN ($pres)");
             $pdo->exec("DELETE FROM ratings WHERE presentation_id IN ($pres)");
             $pdo->exec("UPDATE presentations SET repeat_of = NULL WHERE participant_id IN ($pids)");
             $pdo->exec("DELETE FROM presentations WHERE participant_id IN ($pids)");

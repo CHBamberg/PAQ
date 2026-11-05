@@ -111,7 +111,14 @@ See [LICENSE](LICENSE).
 Settings, modules, recordings, PAQ terms and texts can be edited online at `admin.php` (same password as `report.php`). See ARCHITECTURE.md.
 
 Tests: install PHP 8.1+ (macOS: `brew install php`), then `pip install pytest playwright && playwright install chromium`, then `pytest tests/`. Without PHP the tests are skipped. The browser test plays the questionnaire from start to end on desktop and phone profiles (see ARCHITECTURE.md).
-The repertory grid has its own tests: `pytest tests/test_rgt.py tests/test_rgt_browser.py` (API, report, interviewer mode; a full session in Chromium). One test checks the embedding model in the browser and is skipped unless the model files are in `public/` (`python3 scripts/fetch_assets.py`, about 160 MB, gitignored). The whole suite takes about 2 minutes.
+The repertory grid has its own tests: `pytest tests/test_rgt.py tests/test_rgt_browser.py` (interview: `tests/test_interview.py tests/test_interview_browser.py`) (API, report, interviewer mode; a full session in Chromium). One test checks the embedding model in the browser and is skipped unless the model files are in `public/` (`python3 scripts/fetch_assets.py`, about 160 MB, gitignored). The whole suite takes about 2 minutes.
+
+### Order of the modules and the interview
+
+Under Modules (whole study) and Groups > Modules (per group) every ticked module has a position number; smaller numbers run first. The **Interview** module is a step on the page of each PAQ clip:
+the participant sees the sentence "Now please take part in the interview with the researcher…" and a button; the player stays on the page. If the interview has a smaller position than the PAQ, the rating
+appears after the click; if it has a larger one, the interview follows the rating. The text can be edited under Texts (`interview_text`, `interview_button`). The ratings CSV has the column `interview_s`.
+After updating run `php private/setup.php` once (new table `interview_steps`). Details: ARCHITECTURE.md.
 
 ### Repertory grid module
 

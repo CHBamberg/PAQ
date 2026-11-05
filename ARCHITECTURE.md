@@ -69,7 +69,7 @@ the same module with different recordings, texts and settings, or different modu
 Deleting a group deletes its configuration; renaming keeps it (the key is the code). PAQ terms and the clip registry stay study-wide.
 ## Modules in a group
 
-A link (group) runs **all its enabled modules one after the other**, in manifest order (`order` in `module.json`: PAQ, then RGT). Consent, the questions about the person,
+A link (group) runs **all its enabled modules one after the other**, in the order saved for the group (position numbers on the Modules page, stored as the order of the list `modules.enabled`; without a saved list the manifest `order` applies: PAQ, then RGT). Consent, the questions about the person,
 the listening situation and the volume page come once, at the start. When a module is finished the browser shows "Part 2 of 2" and starts the next module with the
 configuration of that module (`api.php?r=config&module=rgt`); the next session is created at that moment, so a reload continues in the new part.
 
@@ -80,7 +80,13 @@ configuration of that module (`api.php?r=config&module=rgt`); the next session i
 - **Routing**: `public/api.php` sends a request to the module of its session (`state` returns it); `config` takes `module=`, `POST session` takes `module` in the body.
 - **Interviewer mode** (`&mode=interviewer`) applies to the repertory grid part; the password is checked at the welcome page (`interviewer_check`), so a wrong password is noticed before the PAQ part.
 - Texts of a module can replace shared texts with the key `<module>_<key>` (e.g. `rgt_welcome_text`, `rgt_part_text`); they apply while that module runs.
-- The order of the modules is fixed by the manifests; choosing the order per group is not built.
+- **Order**: the Modules page (study-wide) and Groups > Modules (per group) have a position number for each ticked module; smaller runs first. `platform_run_modules()` returns the block modules in that order.
+- **Interview** (`private/modules/interview`, `"kind": "clip_step"`): not a block of its own but a step on the page of each PAQ clip, with the player staying on the page.
+  `platform_clip_steps()` gives the steps in the saved order (`["interview","paq"]`: the interview first, the rating appears after the participant clicks the button; `["paq","interview"]`: the
+  rating is submitted first, then the interview step is shown, and the button leads to the next clip). With listening enforced the interview step appears after the clip was heard.
+  `GET next` returns `steps` for each item (attention-check repeats get no interview step). `POST interview` logs `shown` / `done` in `interview_steps`; the ratings CSV has `interview_s`
+  (first shown to last done). The interview needs the PAQ module (saving without it is refused). Other clip-based modules (PRSS, grid rating) can use the same mechanism later; a plain
+  interview page between blocks, and different clips for different methods, are not built.
 - **Test groups** (column `test` of access_codes.csv): the "play to the end" rule is switched off for PAQ and RGT, and a bar "TEST GROUP" is shown. Other groups still enforce it.
 
 ## Repertory grid module
@@ -113,7 +119,7 @@ flagged `test` is left out of the results unless "include test groups" is ticked
 ## Tests
 
 `pytest tests/` runs everything without a server set-up: `test_api.py` (API, access codes, checks, report), `test_admin.py` (admin area), `test_rgt.py` (repertory grid API,
-report, deleting a group), `test_rgt_browser.py` (grid sessions in Chromium; the embedding test runs only if `python3 scripts/fetch_assets.py` was run), `test_browser.py`
+report, deleting a group), `test_interview.py` / `test_interview_browser.py` (interview step and module order), `test_rgt_browser.py` (grid sessions in Chromium; the embedding test runs only if `python3 scripts/fetch_assets.py` was run), `test_browser.py`
 (a simulated participant in headless Chromium: desktop, Pixel 5 and iPhone 13 profiles, English and German; needs `pip install playwright && playwright install chromium`).
 
 ## Not done yet / open decisions

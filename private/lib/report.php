@@ -264,12 +264,28 @@ function paq_report_html(array $cfg, PDO $pdo, array $opt): string {
 function paq_csv_row($out, array $row): void { fputcsv($out, $row, ',', '"', ''); }
 
 /** One row per rated presentation, with ISO coordinates. Includes all sessions; flags are given per row. */
+/** Seconds from the first time the interview step was shown to the last click on "done", per presentation (empty if no interview). */
+function paq_interview_seconds(PDO $pdo): array {
+    $res = [];
+    try {
+        $first = []; $last = [];
+        foreach ($pdo->query('SELECT presentation_id, event, logged_at FROM interview_steps ORDER BY step_id') as $r) {
+            $t = strtotime($r['logged_at']);
+            if ($r['event'] === 'shown') $first[$r['presentation_id']] = $first[$r['presentation_id']] ?? $t;
+            else $last[$r['presentation_id']] = $t;
+        }
+        foreach ($last as $id => $t) if (isset($first[$id])) $res[$id] = max(0, $t - $first[$id]);
+    } catch (Throwable $e) {}
+    return $res;
+}
+
 function paq_export_ratings($out, PDO $pdo, array $cfg): void {
     $all = paq_load_all($pdo, $cfg);
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
     paq_csv_row($out, array_merge(['participant_id', 'person_id', 'group', 'language', 'excluded', 'finished', 'order_index', 'clip_id',
-        'filename', 'is_repeat'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'session_flags']));
+        'filename', 'is_repeat'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s', 'session_flags']));
+    $iv = paq_interview_seconds($pdo);
     foreach ($all['presentations'] as $r) {
         if (!$r['rated']) continue;
         $p = $all['participants'][$r['participant_id']];
@@ -278,7 +294,7 @@ function paq_export_ratings($out, PDO $pdo, array $cfg): void {
             $p['stop_reason'] === 'completed' ? 1 : 0, $r['order_index'], $r['clip_id'],
             $all['clips'][$r['clip_id']]['filename'] ?? '', (int)$r['is_repeat']],
             array_map(fn($k) => $r[$k], PAQ_KEYS),
-            [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $flags]));
+            [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $iv[$r['presentation_id']] ?? '', $flags]));
     }
 }
 

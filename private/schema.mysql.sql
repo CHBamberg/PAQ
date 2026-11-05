@@ -86,6 +86,16 @@ CREATE TABLE IF NOT EXISTS play_events (
     FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Interview step on the page of a clip: when it was shown and when the participant clicked "done"
+CREATE TABLE IF NOT EXISTS interview_steps (
+    step_id         INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    presentation_id INT NOT NULL,
+    event           VARCHAR(10) NOT NULL,          -- shown | done
+    logged_at       VARCHAR(40) NOT NULL,
+    KEY idx_interview_steps_presentation (presentation_id),
+    FOREIGN KEY (presentation_id) REFERENCES presentations(presentation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Rate limit for new sessions: salted IP hashes, kept for one hour only
 CREATE TABLE IF NOT EXISTS session_starts (
     ip_hash      CHAR(64) NOT NULL,
