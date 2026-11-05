@@ -207,12 +207,13 @@ if (in_array('--set-token', $argv, true)) {
     echo "        Keep it safe. Only a hash is stored on the server.\n";
 } elseif (in_array('--set-password', $argv, true)) {
     if (!posix_isatty(STDIN)) { line('FAIL', '--set-password needs an interactive terminal'); exit(1); }
-    $ask = function (string $prompt): string {
+    $hide = trim((string)@shell_exec('command -v stty 2>/dev/null')) !== '';
+    if (!$hide) line('note', 'stty is not available here: the password will be visible while you type (clear the terminal afterwards)');
+    $ask = function (string $prompt) use ($hide): string {
         echo $prompt;
-        system('stty -echo');
+        if ($hide) system('stty -echo');
         $v = rtrim((string)fgets(STDIN), "\r\n");
-        system('stty echo');
-        echo "\n";
+        if ($hide) { system('stty echo'); echo "\n"; }
         return $v;
     };
     $p1 = $ask('New admin password: ');
