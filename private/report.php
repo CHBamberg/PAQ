@@ -10,9 +10,11 @@ if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 require __DIR__ . '/lib/config.php';
 require __DIR__ . '/lib/core.php';
 require __DIR__ . '/lib/report.php';
+require __DIR__ . '/lib/platform.php';
 
 $cfg = paq_load_config(__DIR__, false);
 $pdo = paq_db($cfg);
+$cfg = platform_apply_db($cfg, $pdo);
 $what = $argv[1] ?? 'summary';
 if ($what === 'ratings') { paq_export_ratings(STDOUT, $pdo, $cfg); exit(0); }
 if ($what === 'participants') { paq_export_participants(STDOUT, $pdo, $cfg); exit(0); }

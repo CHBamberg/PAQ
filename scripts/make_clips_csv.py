@@ -5,7 +5,7 @@
 - Every .flac / .wav file directly in public/audio/ becomes one clip, in natural file-name order
   (clip_id 1, 2, 3 ...). Subfolders are ignored.
 - The volume-setting page plays the first seconds of a random one of these clips, so no extra file is needed.
-- [stimuli] n_clips in config.ini is set to the number of clips.
+- The CSV only seeds an empty database; afterwards recordings are managed in the admin area (admin.php > Clips).
 - Labels already in clips.csv are kept for files that stay (the label is never shown to participants).
 - Checks: FLAC files must start with "fLaC" (no tag in front); [attention] min_gap must fit the number of clips.
 
@@ -88,10 +88,7 @@ def main() -> None:
         w = csv.DictWriter(f, fieldnames=["clip_id", "filename", "label"], lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
-    text = INI_PATH.read_text(encoding="utf-8")
-    text = set_ini_value(text, "stimuli", "n_clips", str(len(rows)))
-    INI_PATH.write_text(text, encoding="utf-8")
-    print(f"written: {CSV_PATH}\nupdated: [stimuli] n_clips in {INI_PATH}")
+    print(f"written: {CSV_PATH}")
 
 
 if __name__ == "__main__":

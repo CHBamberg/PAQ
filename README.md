@@ -94,7 +94,7 @@ Local test: copy `private/config.local.ini` (git-ignored) with `[server] db_driv
 6. **Values marked TEST** in `config.ini` (clip duration 30 s, repeat tolerance, play fraction) were not derived from your recordings.
 7. **Recordings and credits.** Replace the placeholder text in `public/credits.html` (shown on the end page; switch it off with `[interface] show_credits = false`) and fill `private/data/clips.csv`.
    Put the clips (`.flac` or `.wav`) in `public/audio/` and run `python scripts/make_clips_csv.py`: it writes
-   `clips.csv` and updates `n_clips` in `config.ini`. All files in `public/audio/` are study clips. FLAC: `ffmpeg -i in.wav -map_metadata -1 out.flac`.
+   `clips.csv` and seeds the database (afterwards use the admin area). All files in `public/audio/` are study clips. FLAC: `ffmpeg -i in.wav -map_metadata -1 out.flac`.
 8. **Data protection and ethics.** The consent text is a placeholder. Get the ethics review and data-protection wording
    (including how long IP hashes and sessions are kept) approved before collecting data.
 9. The rating of repeated recordings and several ratings per participant are not independent: use mixed models for inference.
@@ -102,3 +102,8 @@ Local test: copy `private/config.local.ini` (git-ignored) with `[server] db_driv
 ## Licence
 
 See [LICENSE](LICENSE).
+
+
+## Modular version (branch `modular-tool`)
+
+Settings, modules, recordings, PAQ terms and texts can be edited online at `admin.php` (same password as `report.php`). See ARCHITECTURE.md.

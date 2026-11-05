@@ -14,35 +14,15 @@ $privateDir = is_file(__DIR__ . '/private_path.php') ? require __DIR__ . '/priva
 require $privateDir . '/lib/config.php';
 require $privateDir . '/lib/core.php';
 require $privateDir . '/lib/report.php';
+require $privateDir . '/lib/platform.php';
+require $privateDir . '/lib/adminauth.php';
 
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
 
-const REPORT_LOGIN_S = 7200;
-
-session_name('paq_report');
-session_set_cookie_params(['lifetime' => 0, 'path' => rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/') . '/',
-                           'secure' => !empty($_SERVER['HTTPS']), 'httponly' => true, 'samesite' => 'Strict']);
-session_start();
-
-function login_page(string $msg = ''): never {
-    header('Content-Type: text/html; charset=utf-8');
-    $m = $msg ? '<p style="color:#a33b2f">' . htmlspecialchars($msg) . '</p>' : '';
-    echo <<<HTML
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>PAQ analysis – login</title>
-<style>body{font:15px system-ui,sans-serif;background:#f6f5f1;color:#1f2421;display:grid;place-items:center;min-height:90vh;margin:0}
-@media (prefers-color-scheme:dark){body{background:#161917;color:#e6e8e5}input{background:#1f2321;color:#e6e8e5}}
-form{display:grid;gap:10px;width:min(320px,90vw)}input,button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #ccc}
-button{background:#2e6b4f;color:#fff;border:0;cursor:pointer}</style></head>
-<body><form method="post"><h1 style="font-size:20px;margin:0">PAQ analysis</h1>$m
-<input type="password" name="password" placeholder="Admin password" autocomplete="current-password" autofocus required>
-<button>Show report</button></form></body></html>
-HTML;
-    exit;
-}
+admin_session();
 
 try {
     $cfg = paq_load_config($privateDir);
@@ -52,17 +32,16 @@ try {
 }
 
 if (isset($_GET['logout'])) {
-    $_SESSION = [];
-    session_destroy();
-    login_page('Logged out.');
+    admin_logout();
+    admin_login_page('Logged out.');
 }
 
-$loggedIn = ($_SESSION['report_until'] ?? 0) >= time();
+$loggedIn = admin_logged_in();
 
 // new group (only when logged in, with the form token of this session)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_group') {
-    if (!$loggedIn) login_page();
-    if (!hash_equals((string)($_SESSION['csrf'] ?? ''), (string)($_POST['csrf'] ?? ''))) {
+    if (!$loggedIn) admin_login_page();
+    if (!admin_csrf_ok()) {
         $_SESSION['flash'] = ['err', 'The form has expired. Please try again.'];
     } else {
         try {
@@ -80,24 +59,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_g
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $hashFile = $cfg['_private_dir'] . '/admin_token.hash';
-    $given = (string)($_POST['password'] ?? '');
-    if ($given !== '' && is_file($hashFile) && password_verify($given, trim((string)file_get_contents($hashFile)))) {
-        session_regenerate_id(true);
-        $_SESSION['report_until'] = time() + REPORT_LOGIN_S;
-        $_SESSION['csrf'] = bin2hex(random_bytes(16));
+    if (admin_try_login($cfg)) {
         header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'), true, 303);   // reload with GET
         exit;
     }
-    sleep(2);                                                                    // slows down guessing
-    error_log('[paq] failed login to report.php');
-    login_page('Wrong password.');
+    admin_login_page('Wrong password.');
 }
 
-if (!$loggedIn) login_page();
+if (!$loggedIn) admin_login_page();
 
 try {
     $pdo = paq_db($cfg);
+    $cfg = platform_apply_db($cfg, $pdo);
     if (isset($_GET['download'])) {
         $what = (string)$_GET['download'];
         if (!in_array($what, ['ratings', 'participants'], true)) { http_response_code(404); exit('unknown download'); }

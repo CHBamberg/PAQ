@@ -1,0 +1,31 @@
+{
+  "id": "core",
+  "name": "Platform",
+  "description": "Settings shared by all modules: study identity, languages, access, interface.",
+  "status": "ready",
+  "order": 0,
+  "settings": [
+    {"key": "study.config_version", "type": "string", "max": 50, "group": "Study", "label": "Configuration version",
+     "help": "Stored with every session. Change it whenever you change a setting that affects the data."},
+    {"key": "study.languages", "type": "enum_multi", "options": ["de", "en"], "group": "Study", "label": "Offered languages",
+     "help": "Every language needs the eight PAQ terms (Content > PAQ terms) and interface texts."},
+    {"key": "study.default_language", "type": "enum", "options": ["de", "en"], "group": "Study", "label": "Default language"},
+
+    {"key": "access.require_code", "type": "bool", "group": "Access", "label": "Group code required",
+     "help": "On: a session can only start from an invitation link with a valid group code."},
+    {"key": "access.site_url", "type": "string", "max": 200, "group": "Access", "label": "Site URL",
+     "help": "Used to print invitation links, e.g. https://example.org/paq/"},
+    {"key": "access.max_sessions_per_ip_hour", "type": "int", "min": 0, "max": 1000, "group": "Access", "label": "New sessions per IP and hour",
+     "help": "0 = no limit. IP addresses are stored only as salted hashes, for one hour."},
+    {"key": "access.min_play_fraction", "type": "float", "min": 0, "max": 1, "group": "Access", "label": "Minimum play fraction",
+     "help": "A recording counts as heard only if 'ended' arrives at least this share of the clip length after the first 'play' (server clock). 0 = off."},
+
+    {"key": "device.block_mobile", "type": "bool", "group": "Interface", "label": "Block phones and tablets"},
+    {"key": "interface.pause_when_hidden", "type": "bool", "group": "Interface", "label": "Pause when the tab is hidden"},
+    {"key": "interface.pause_on_blur", "type": "bool", "group": "Interface", "label": "Pause when the window loses focus"},
+    {"key": "interface.demographics", "type": "bool", "group": "Interface", "label": "Demographic questions page"},
+    {"key": "interface.listening_situation", "type": "bool", "group": "Interface", "label": "Listening-situation page"},
+    {"key": "interface.show_credits", "type": "bool", "group": "Interface", "label": "Show sound credits on the end page",
+     "help": "Text: public/credits.html"}
+  ]
+}

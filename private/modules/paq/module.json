@@ -1,0 +1,33 @@
+{
+  "id": "paq",
+  "name": "PAQ rating (ISO/TS 12913-2, Method A)",
+  "description": "Participants listen to recordings and rate each on the eight perceived affective quality attributes (5-point agreement scale).",
+  "status": "ready",
+  "default_enabled": true,
+  "order": 10,
+  "content": ["clips", "terms", "texts"],
+  "settings": [
+    {"key": "stimuli.clip_duration_s", "type": "float", "min": 1, "max": 3600, "group": "Recordings", "label": "Clip length (s)",
+     "help": "Used for the play-time check. Should match the real length of the clips (Content > Clips shows it)."},
+    {"key": "stimuli.clips_per_participant", "type": "int", "min": 0, "max": 999, "group": "Recordings", "label": "Clips per participant",
+     "help": "0 = every participant rates all clips; otherwise a random subset of this size."},
+    {"key": "stimuli.randomise_order", "type": "bool", "group": "Recordings", "label": "Random clip order"},
+    {"key": "stimuli.require_full_play", "type": "bool", "group": "Recordings", "label": "Play to the end before rating"},
+    {"key": "stimuli.allow_replay", "type": "bool", "group": "Recordings", "label": "Allow replay after the end"},
+    {"key": "stimuli.volume_seconds", "type": "float", "min": 1, "max": 120, "group": "Recordings", "label": "Volume page: seconds of a random clip"},
+
+    {"key": "paq.item_order", "type": "enum", "options": ["participant", "clip", "none"], "group": "PAQ items", "label": "Order of the eight items",
+     "help": "participant = random, same for all clips of a participant; clip = new random order for every clip; none = fixed ISO order."},
+    {"key": "paq.require_verified_terms", "type": "bool", "group": "PAQ items", "label": "Offer only languages with verified terms",
+     "help": "Switch on before real data collection (Content > PAQ terms)."},
+    {"key": "iso_angles.en", "type": "angles", "group": "ISO coordinates", "label": "Angles, English (degrees)",
+     "help": "Eight numbers separated by |, in the order pleasant, vibrant, eventful, chaotic, annoying, monotonous, uneventful, calm."},
+    {"key": "iso_angles.de", "type": "angles", "group": "ISO coordinates", "label": "Angles, German (degrees)"},
+
+    {"key": "attention.enabled", "type": "bool", "group": "Attention check", "label": "Repeat recordings",
+     "help": "On: some recordings are shown a second time (one more screen each). The report compares the two ratings."},
+    {"key": "attention.n_repeats", "type": "int", "min": 1, "max": 20, "group": "Attention check", "label": "Number of repeats"},
+    {"key": "attention.min_gap", "type": "int", "min": 1, "max": 50, "group": "Attention check", "label": "Minimum gap (positions)"},
+    {"key": "attention.max_mean_abs_diff", "type": "float", "min": 0.1, "max": 4, "group": "Attention check", "label": "Tolerance (mean absolute difference)"}
+  ]
+}

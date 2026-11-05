@@ -28,7 +28,7 @@ Target: `https://marcellolussana.net/paq/`. Requirements: Apache with `.htaccess
 6. On your computer: put the audio (`.flac` or `.wav`) into `public/audio/`. Every file there is a study clip; the volume
    page plays the first 15 s of a random one. Then let the scripts write the clip list and upload the audio:
    ```
-   python scripts/make_clips_csv.py                # writes private/data/clips.csv and sets n_clips in config.ini
+   python scripts/make_clips_csv.py                # writes private/data/clips.csv (seed for the database)
    bash scripts/upload_server_files.sh <ssh-login> # audio to the server
    ```
    Commit and push `clips.csv` and `config.ini`, then `git pull` on the server. If test sessions already exist there,
@@ -51,3 +51,8 @@ Use `config_version` in `config.ini` to mark every change of settings.
 
 `php private/backup.php` → `private/dumps/dump-<time>/*.csv`. Download with SFTP, delete old dumps on the server.
 Analysis file: `python scripts/export.py dump-<time>`.
+
+
+## Admin area (branch `modular-tool`)
+
+Open `https://<site>/paq/admin.php` and log in with the report password. `public/audio/` must be writable by the web server for uploads. After `git pull` run `php private/setup.php` once (creates the new tables).

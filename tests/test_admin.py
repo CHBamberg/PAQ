@@ -1,0 +1,170 @@
+"""Tests of the admin area (settings, modules, clips, terms, texts) against the PHP built-in server."""
+from __future__ import annotations
+
+import http.cookiejar
+import io
+import json
+import re
+import sqlite3
+import struct
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import wave
+
+import pytest
+
+PASSWORD = "secret-pw"
+
+
+class Browser:
+    def __init__(self, base):
+        self.base = base
+        self.jar = http.cookiejar.CookieJar()
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+
+    def get(self, path):
+        with self.op.open(self.base + path) as r:
+            return r.status, r.read().decode()
+
+    def post(self, path, fields, files=None):
+        if files:
+            b = uuid.uuid4().hex
+            body = b""
+            for k, v in fields:
+                body += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+            for k, name, data in files:
+                body += (f'--{b}\r\nContent-Disposition: form-data; name="{k}"; filename="{name}"\r\n'
+                         f'Content-Type: audio/wav\r\n\r\n').encode() + data + b"\r\n"
+            body += f"--{b}--\r\n".encode()
+            ct = f"multipart/form-data; boundary={b}"
+        else:
+            body = urllib.parse.urlencode(fields).encode()
+            ct = "application/x-www-form-urlencoded"
+        req = urllib.request.Request(self.base + path, data=body, headers={"Content-Type": ct})
+        with self.op.open(req) as r:                      # redirects are followed (303 -> GET)
+            return r.status, r.read().decode()
+
+
+def csrf(html):
+    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+
+@pytest.fixture(scope="module")
+def adm(env):
+    b = Browser(env["url"])
+    s, html = b.post("/admin.php", [("password", PASSWORD)])
+    assert "Soundscape survey" in html
+    return b
+
+
+def api(env, route, **q):
+    with urllib.request.urlopen(f"{env['url']}/api.php?r={route}&" + urllib.parse.urlencode(q)) as r:
+        return json.loads(r.read())
+
+
+def act(adm, tab, action, fields, **kw):
+    _, html = adm.get(f"/admin.php?tab={tab}")
+    return adm.post("/admin.php", [("csrf", csrf(html)), ("action", action)] + fields, **kw)[1]
+
+
+def db(env, sql, *a):
+    with sqlite3.connect(env["db"]) as c:
+        return c.execute(sql, a).fetchall()
+
+
+def test_login_required(env):
+    b = Browser(env["url"])
+    s, html = b.get("/admin.php")
+    assert "Admin password" in html
+    s, html = b.post("/admin.php", [("password", "wrong")])
+    assert "Wrong password" in html
+
+
+def test_csrf_required(env, adm):
+    _, html = adm.get("/admin.php?tab=modules")
+    _, out = adm.post("/admin.php", [("csrf", "bad"), ("action", "save_modules")])
+    assert "expired" in out
+    assert api(env, "config")["module_enabled"] is True
+
+
+def test_settings_roundtrip_and_validation(env, adm):
+    base = [("study__languages[]", "de"), ("study__languages[]", "en"), ("study__default_language", "de"),
+            ("access__require_code", "1")]
+    out = act(adm, "settings", "save_settings", base + [("stimuli__clip_duration_s", "7")])
+    assert "Settings saved" in out
+    assert api(env, "config")["clip_duration_s"] == 7
+    out = act(adm, "settings", "save_settings", base + [("stimuli__clip_duration_s", "abc")])
+    assert "Nothing saved" in out
+    assert api(env, "config")["clip_duration_s"] == 7                # unchanged
+    # a value equal to config.ini is not stored as an override
+    out = act(adm, "settings", "save_settings", base + [("stimuli__clip_duration_s", "2")])
+    assert db(env, "SELECT COUNT(*) FROM settings WHERE skey='stimuli.clip_duration_s'") == [(0,)]
+    # invalid combination: default language not offered
+    out = act(adm, "settings", "save_settings", [("study__languages[]", "en"), ("study__default_language", "de")])
+    assert "Nothing saved" in out
+
+
+def test_terms_and_texts(env, adm):
+    terms = []
+    for k in ["pleasant", "vibrant", "eventful", "chaotic", "annoying", "monotonous", "uneventful", "calm"]:
+        for l in ("de", "en"):
+            terms.append((f"term__{k}__{l}", "angenehm" if (k, l) == ("pleasant", "de") else k))
+    out = act(adm, "terms", "save_terms", terms)
+    assert "terms saved" in out
+    cfg = api(env, "config")
+    it = next(i for i in cfg["items"] if i["key"] == "pleasant")
+    assert it["terms"]["de"] == "angenehm"
+    defaults = json.load(open(env["base"] / "public/static/texts.json", encoding="utf-8"))
+    fields = [("lang", "en")] + [(f"t__{k}", v) for k, v in defaults["en"].items()]
+    fields = [(k, "Custom start" if k == "t__start" else v) for k, v in fields]
+    out = act(adm, "texts", "save_texts", fields)
+    assert "saved for en" in out
+    assert api(env, "config")["texts"]["en"]["start"] == "Custom start"
+    # placeholder must stay
+    ph = next(k for k, v in defaults["en"].items() if "{" in v)
+    fields2 = [("lang", "en")] + [(f"t__{k}", ("no placeholder" if k == ph else v)) for k, v in defaults["en"].items()]
+    assert "placeholder" in act(adm, "texts", "save_texts", fields2)
+    # resetting to the default removes the override
+    act(adm, "texts", "save_texts", [("lang", "en")] + [(f"t__{k}", v) for k, v in defaults["en"].items()])
+    assert not api(env, "config")["texts"]
+
+
+def wav_bytes(seconds=1):
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+        w.writeframes(struct.pack("<h", 0) * 8000 * seconds)
+    return buf.getvalue()
+
+
+def test_clip_upload_label_delete(env, adm):
+    n0 = db(env, "SELECT COUNT(*) FROM clips")[0][0]
+    out = act(adm, "clips", "clip_upload", [], files=[("audio[]", "new clip.wav", wav_bytes())])
+    assert "new_clip.wav added" in out
+    assert db(env, "SELECT COUNT(*) FROM clips")[0][0] == n0 + 1
+    assert (env["base"] / "public/audio/new_clip.wav").is_file()
+    bad = act(adm, "clips", "clip_upload", [], files=[("audio[]", "x.wav", b"not audio at all")])
+    assert "not a WAV" in bad
+    new_id = db(env, "SELECT clip_id FROM clips WHERE filename='new_clip.wav'")[0][0]
+    out = act(adm, "clips", "clip_delete", [("clip_id", str(new_id)), ("delete_file", "1")])
+    assert "removed" in out
+    assert not (env["base"] / "public/audio/new_clip.wav").exists()
+
+
+def test_module_off(env, adm):
+    out = act(adm, "modules", "save_modules", [])
+    assert "off now" in out
+    assert api(env, "config")["module_enabled"] is False
+    with pytest.raises(urllib.error.HTTPError) as e:
+        api(env, "state", pid="x")
+    assert e.value.code == 503
+    out = act(adm, "modules", "save_modules", [("modules[]", "paq"), ("modules[]", "rgt")])
+    assert "paq" in out and "rgt" not in out.split("Modules saved:")[1].split(".")[0]
+    assert api(env, "config")["module_enabled"] is True
+
+
+def test_report_shares_login(env, adm):
+    s, html = adm.get("/report.php")
+    assert "admin.php" in html

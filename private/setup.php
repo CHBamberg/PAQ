@@ -8,7 +8,7 @@
 //     ... --list-codes  show the group codes and how often each was used
 //     ... --exclude PARTICIPANT_ID "reason"   mark a session as excluded (kept in the data, left out of the report)
 //     ... --include PARTICIPANT_ID            remove that mark
-//     ... --reset-data  delete all sessions and answers (test data), e.g. before a new clip set;
+//     ... --reset-data  delete all sessions and answers (test data); clips, terms, texts and settings are kept;
 //                       asks for confirmation; make a backup first (php private/backup.php)
 // deploy.sh runs this automatically. Without --public-dir, the web folder of the last deploy
 // (private/web_dir.txt) is checked, or else the public/ folder next to this folder (repository layout).
@@ -40,6 +40,7 @@ if (!$ok) exit(1);
 
 require $privateDir . '/lib/config.php';
 require $privateDir . '/lib/core.php';
+require $privateDir . '/lib/platform.php';
 
 // 2. configuration
 try {
@@ -49,28 +50,6 @@ try {
     line('FAIL', 'config.ini: ' . $e->getMessage());
     exit(1);
 }
-$unverified = array_values(array_diff($cfg['study']['languages'], paq_verified_languages($cfg)));
-if ($unverified) {
-    line('WARN', 'PAQ terms not verified for: ' . implode(', ', $unverified)
-        . ' (private/data/paq_terms.csv). Replace them with the published translation before real data collection.');
-}
-
-// 3. audio files
-line('ok', "web folder checked: $publicDir");
-$audio = $publicDir . '/audio';
-$missing = [];
-foreach (paq_clips($cfg) as $c) if (!is_file("$audio/{$c['filename']}")) $missing[] = $c['filename'];
-if ($missing) line('WARN', 'audio files missing in audio/: ' . implode(', ', $missing));
-else line('ok', 'all clips found in audio/');
-// Firefox does not play FLAC files with a tag (e.g. ID3) in front of the FLAC data
-$bad = [];
-foreach (glob("$audio/*.flac") ?: [] as $f) {
-    if (file_get_contents($f, false, null, 0, 4) !== 'fLaC') $bad[] = basename($f);
-    elseif ((fileperms($f) & 0004) === 0) $bad[] = basename($f) . ' (not readable by the web server: chmod 644)';
-}
-if ($bad) line('WARN', 'audio files that browsers may not play: ' . implode(', ', $bad)
-    . ' (upload again with scripts/upload_server_files.sh)');
-
 // 4. database
 $driver = $cfg['server']['db_driver'];
 $ext = $driver === 'mysql' ? 'pdo_mysql' : 'pdo_sqlite';
@@ -80,13 +59,13 @@ if (!extension_loaded($ext)) {
 }
 line('ok', "extension $ext");
 if (in_array('--reset-data', $argv, true)) {
-    echo "This deletes ALL sessions, answers and clips from the database. Make a backup first\n"
+    echo "This deletes ALL sessions and answers from the database (clips, terms, texts and settings are kept). Make a backup first\n"
         . "(php private/backup.php). Type DELETE to continue: ";
     $answer = trim((string)fgets(STDIN));
     if ($answer !== 'DELETE') { line('note', 'nothing deleted'); exit(1); }
     $pdo = paq_db($cfg);
     try { $pdo->exec('UPDATE presentations SET repeat_of = NULL'); } catch (Throwable $e) {}
-    foreach (['ratings', 'play_events', 'presentations', 'participants', 'clips', 'session_starts'] as $table) {
+    foreach (['ratings', 'play_events', 'presentations', 'participants', 'session_starts'] as $table) {
         try { $n = $pdo->exec("DELETE FROM $table"); line('ok', "deleted $n rows from $table"); }
         catch (Throwable $e) { line('note', "$table: " . $e->getMessage()); }
     }
@@ -107,6 +86,32 @@ try {
     line('FAIL', 'database: ' . $e->getMessage());
     exit(1);
 }
+
+// effective configuration (config.ini + settings, terms and texts changed in the admin area)
+$cfg = platform_apply_db($cfg, paq_db($cfg));
+$pdoClips = paq_db($cfg)->query('SELECT filename FROM clips ORDER BY clip_id')->fetchAll(PDO::FETCH_COLUMN);
+$unverified = array_values(array_diff($cfg['study']['languages'], paq_verified_languages($cfg)));
+if ($unverified) {
+    line('WARN', 'PAQ terms not verified for: ' . implode(', ', $unverified)
+        . ' (private/data/paq_terms.csv). Replace them with the published translation before real data collection.');
+}
+
+// 3. audio files
+line('ok', "web folder checked: $publicDir");
+$audio = $publicDir . '/audio';
+$missing = [];
+foreach ($pdoClips as $name) if (!is_file("$audio/$name")) $missing[] = $name;
+if (!$pdoClips) line('WARN', 'no clips registered: add recordings in the admin area (Content > Clips)');
+elseif ($missing) line('WARN', 'audio files missing in audio/: ' . implode(', ', $missing));
+else line('ok', count($pdoClips) . ' clip(s) found in audio/');
+// Firefox does not play FLAC files with a tag (e.g. ID3) in front of the FLAC data
+$bad = [];
+foreach (glob("$audio/*.flac") ?: [] as $f) {
+    if (file_get_contents($f, false, null, 0, 4) !== 'fLaC') $bad[] = basename($f);
+    elseif ((fileperms($f) & 0004) === 0) $bad[] = basename($f) . ' (not readable by the web server: chmod 644)';
+}
+if ($bad) line('WARN', 'audio files that browsers may not play: ' . implode(', ', $bad)
+    . ' (upload again with scripts/upload_server_files.sh)');
 
 // 5. mark / unmark sessions
 $i = array_search('--exclude', $argv, true);

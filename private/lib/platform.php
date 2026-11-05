@@ -1,0 +1,270 @@
+<?php
+// Platform layer: module manifests, settings that can be changed online (stored in the database and
+// overriding config.ini), editable interface texts and PAQ terms, audio file helpers.
+//
+// Order of precedence for a setting:  [group.NAME] in config.ini  >  admin area (database)  >  config.ini
+// Settings that must stay outside the web (database access, file paths) are not editable online.
+
+declare(strict_types=1);
+
+// ------------------------------------------------------------------ module manifests
+
+/** All modules: id => manifest (private/modules/<id>/module.json). */
+function platform_modules(string $privateDir): array {
+    $mods = [];
+    foreach (glob($privateDir . '/modules/*/module.json') ?: [] as $f) {
+        $m = json_decode((string)file_get_contents($f), true);
+        if (!is_array($m) || empty($m['id'])) { error_log("[paq] invalid module manifest $f"); continue; }
+        $m += ['settings' => [], 'content' => [], 'status' => 'planned', 'default_enabled' => false, 'order' => 50];
+        $mods[$m['id']] = $m;
+    }
+    uasort($mods, fn($a, $b) => $a['order'] <=> $b['order']);
+    return $mods;
+}
+
+/** Definitions of all editable settings: key => definition (with the module id). */
+function platform_settings_defs(string $privateDir): array {
+    $defs = [];
+    foreach (platform_modules($privateDir) as $id => $m) {
+        foreach ($m['settings'] as $d) $defs[$d['key']] = $d + ['module' => $id];
+    }
+    return $defs;
+}
+
+/** Ids of the enabled modules (admin setting, else the manifests' default). Only "ready" modules can run. */
+function platform_enabled_modules(array $cfg): array {
+    $mods = platform_modules($cfg['_private_dir']);
+    $on = $cfg['modules']['enabled'] ?? null;
+    if (!is_array($on)) $on = array_keys(array_filter($mods, fn($m) => $m['default_enabled']));
+    return array_values(array_filter($on, fn($id) => isset($mods[$id]) && $mods[$id]['status'] === 'ready'));
+}
+
+function platform_module_enabled(array $cfg, string $id): bool {
+    return in_array($id, platform_enabled_modules($cfg), true);
+}
+
+// ------------------------------------------------------------------ settings store
+
+function platform_overrides(PDO $pdo): array {
+    try {
+        $rows = $pdo->query('SELECT skey, svalue FROM settings')->fetchAll();
+    } catch (Throwable $e) {
+        return [];                                  // table missing: setup.php has not been run yet
+    }
+    $out = [];
+    foreach ($rows as $r) $out[$r['skey']] = json_decode($r['svalue'], true);
+    return $out;
+}
+
+/** Apply overrides (key => value) to a configuration. Unknown keys are ignored. */
+function platform_apply_overrides(array $cfg, array $ov, array $defs): array {
+    foreach ($ov as $k => $v) {
+        if ($k === 'modules.enabled') { $cfg['modules']['enabled'] = array_values(array_filter((array)$v, 'is_string')); continue; }
+        if (!isset($defs[$k])) continue;
+        [$sec, $key] = explode('.', $k, 2);
+        $cfg[$sec][$key] = $v;
+    }
+    return $cfg;
+}
+
+function platform_db_terms(PDO $pdo): array {
+    try {
+        $rows = $pdo->query('SELECT item_key, lang, term, verified, source FROM paq_terms')->fetchAll();
+    } catch (Throwable $e) {
+        return [];
+    }
+    $t = [];
+    foreach ($rows as $r) $t[$r['item_key']][$r['lang']] = ['term' => $r['term'], 'verified' => (int)$r['verified'] === 1, 'source' => (string)$r['source']];
+    return $t;
+}
+
+function platform_text_overrides(PDO $pdo): array {
+    try {
+        $rows = $pdo->query('SELECT lang, tkey, tvalue FROM text_overrides')->fetchAll();
+    } catch (Throwable $e) {
+        return [];
+    }
+    $t = [];
+    foreach ($rows as $r) $t[$r['lang']][$r['tkey']] = $r['tvalue'];
+    return $t;
+}
+
+/**
+ * The effective configuration: config.ini + settings, terms and texts from the database.
+ * If the combination is invalid, the database settings are ignored (and logged), so that a bad value can
+ * never take the site down; the admin area validates before saving.
+ */
+function platform_apply_db(array $cfg, PDO $pdo): array {
+    $defs = platform_settings_defs($cfg['_private_dir']);
+    $base = $cfg;
+    $terms = platform_db_terms($pdo);
+    if ($terms) $base['_terms'] = $terms;
+    $base['_texts'] = platform_text_overrides($pdo);
+    $new = platform_apply_overrides($base, platform_overrides($pdo), $defs);
+    $errors = platform_validate($new);
+    if ($errors) {
+        error_log('[paq] settings from the admin area ignored: ' . implode('; ', $errors));
+        return $base;
+    }
+    return $new;
+}
+
+/** Problems of an effective configuration (empty list = valid). */
+function platform_validate(array $cfg): array {
+    try {
+        paq_validate_config($cfg, false);
+    } catch (ConfigError $e) {
+        return [$e->getMessage()];
+    }
+    $e = [];
+    $terms = paq_terms($cfg);
+    foreach ($cfg['study']['languages'] as $l) {
+        foreach (PAQ_KEYS as $k) {
+            if (($terms[$k][$l]['term'] ?? '') === '') $e[] = "PAQ term for $k in language $l is missing";
+        }
+    }
+    if (!$e && $cfg['paq']['require_verified_terms'] && !in_array($cfg['study']['default_language'], paq_verified_languages($cfg), true))
+        $e[] = 'the default language has unverified PAQ terms, but "offer only languages with verified terms" is on';
+    return $e;
+}
+
+/** Parse and check one submitted value: [value, error or null]. */
+function platform_parse_value(array $d, $raw): array {
+    switch ($d['type']) {
+        case 'bool':
+            return [$raw === '1' || $raw === 1 || $raw === true, null];
+        case 'int':
+            if (!is_scalar($raw) || !preg_match('/^-?\d+$/', trim((string)$raw))) return [null, 'must be a whole number'];
+            $v = (int)trim((string)$raw);
+            break;
+        case 'float':
+            if (!is_scalar($raw) || !is_numeric(trim((string)$raw))) return [null, 'must be a number'];
+            $v = (float)trim((string)$raw);
+            break;
+        case 'string':
+            if (!is_scalar($raw)) return [null, 'invalid'];
+            $v = trim((string)$raw);
+            if (mb_strlen($v) > ($d['max'] ?? 200)) return [null, 'too long'];
+            return [$v, null];
+        case 'enum':
+            if (!is_scalar($raw) || !in_array((string)$raw, $d['options'], true)) return [null, 'not an allowed value'];
+            return [(string)$raw, null];
+        case 'enum_multi':
+            $a = is_array($raw) ? array_values($raw) : [];
+            if (!$a) return [null, 'choose at least one'];
+            foreach ($a as $x) if (!is_string($x) || !in_array($x, $d['options'], true)) return [null, 'not an allowed value'];
+            return [array_values(array_unique($a)), null];
+        case 'angles':
+            $parts = paq_split_list((string)(is_scalar($raw) ? $raw : ''));
+            if (count($parts) !== 8 || count(array_filter($parts, 'is_numeric')) !== 8) return [null, 'needs 8 numbers separated by |'];
+            return [array_map('floatval', $parts), null];
+        default:
+            return [null, 'unknown setting type'];
+    }
+    if (isset($d['min']) && $v < $d['min']) return [null, "must be at least {$d['min']}"];
+    if (isset($d['max']) && $v > $d['max']) return [null, "must be at most {$d['max']}"];
+    return [$v, null];
+}
+
+/** Write overrides (key => value) for the given keys; keys not in $overrides are removed (back to config.ini). */
+function platform_store_overrides(PDO $pdo, array $keys, array $overrides): void {
+    paq_begin($pdo);
+    try {
+        $del = $pdo->prepare('DELETE FROM settings WHERE skey = ?');
+        $ins = $pdo->prepare('INSERT INTO settings (skey, svalue, updated_at) VALUES (?,?,?)');
+        foreach ($keys as $k) {
+            $del->execute([$k]);
+            if (array_key_exists($k, $overrides)) $ins->execute([$k, json_encode($overrides[$k], JSON_UNESCAPED_UNICODE), paq_now()]);
+        }
+        paq_commit($pdo);
+    } catch (Throwable $e) {
+        paq_rollback($pdo);
+        throw $e;
+    }
+}
+
+// ------------------------------------------------------------------ interface texts
+
+/** Default texts: {lang: {key: text}} from public/static/texts.json. */
+function platform_default_texts(string $publicDir): array {
+    $f = $publicDir . '/static/texts.json';
+    $t = is_file($f) ? json_decode((string)file_get_contents($f), true) : null;
+    return is_array($t) ? $t : [];
+}
+
+/** Placeholders like {n} that a text must keep. */
+function platform_placeholders(string $s): array {
+    preg_match_all('/\{(\w+)\}/', $s, $m);
+    return array_values(array_unique($m[1]));
+}
+
+// ------------------------------------------------------------------ audio files
+
+/** ['kind' => 'flac'|'wav', 'duration' => seconds, 'rate' => Hz] or null if the file cannot be read. */
+function platform_audio_info(string $file): ?array {
+    $h = @fopen($file, 'rb');
+    if (!$h) return null;
+    try {
+        $head = fread($h, 64);
+        if (strlen($head) >= 42 && substr($head, 0, 4) === 'fLaC') {
+            $b = array_values(unpack('C*', substr($head, 18, 8)));
+            $rate = ($b[0] << 12) | ($b[1] << 4) | ($b[2] >> 4);
+            $total = (($b[3] & 0x0F) << 32) | ($b[4] << 24) | ($b[5] << 16) | ($b[6] << 8) | $b[7];
+            return ['kind' => 'flac', 'rate' => $rate, 'duration' => $rate > 0 ? $total / $rate : 0.0];
+        }
+        if (strlen($head) >= 12 && substr($head, 0, 4) === 'RIFF' && substr($head, 8, 4) === 'WAVE') {
+            fseek($h, 12);
+            $byteRate = 0; $rate = 0;
+            while (($ch = fread($h, 8)) !== false && strlen($ch) === 8) {
+                $id = substr($ch, 0, 4);
+                $size = unpack('V', substr($ch, 4, 4))[1];
+                if ($id === 'fmt ') {
+                    $fmt = fread($h, min($size, 16));
+                    $u = unpack('Vrate/VbyteRate', substr($fmt, 4, 8));
+                    $rate = $u['rate']; $byteRate = $u['byteRate'];
+                    fseek($h, $size - strlen($fmt), SEEK_CUR);
+                } elseif ($id === 'data') {
+                    if ($byteRate <= 0) return null;
+                    $bytes = ($size === 0 || $size === 0xFFFFFFFF) ? max(0, filesize($file) - ftell($h)) : $size;
+                    return ['kind' => 'wav', 'rate' => $rate, 'duration' => $bytes / $byteRate];
+                } else {
+                    fseek($h, $size + ($size & 1), SEEK_CUR);
+                }
+            }
+        }
+        return null;
+    } finally {
+        fclose($h);
+    }
+}
+
+/**
+ * Check an uploaded audio file and move it to the audio folder.
+ * FLAC files with a tag (e.g. ID3) in front of the data are cleaned. Returns [stored file name, error or null].
+ */
+function platform_store_audio(string $tmp, string $origName, string $audioDir, bool $isUpload = true): array {
+    $name = preg_replace('/[^A-Za-z0-9._-]+/', '_', basename($origName));
+    $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+    if ($name === '' || $name[0] === '.' || !in_array($ext, ['flac', 'wav'], true)) return [null, "$origName: only .flac and .wav files are accepted"];
+    if (strlen($name) > 100) return [null, "$origName: file name too long"];
+    if ($isUpload && !is_uploaded_file($tmp)) return [null, "$origName: not an uploaded file"];
+    $dest = $audioDir . '/' . $name;
+    if (file_exists($dest)) return [null, "$name: a file with this name exists already"];
+    $head = (string)file_get_contents($tmp, false, null, 0, 4096);
+    $offset = 0;
+    if ($ext === 'flac') {
+        $offset = strpos($head, 'fLaC');
+        if ($offset === false) return [null, "$name: not a FLAC file"];
+    } elseif (substr($head, 0, 4) !== 'RIFF' || substr($head, 8, 4) !== 'WAVE') {
+        return [null, "$name: not a WAV file"];
+    }
+    if (!is_dir($audioDir) && !@mkdir($audioDir, 0755, true)) return [null, 'the audio folder cannot be created'];
+    if ($offset > 0) {
+        if (file_put_contents($dest, (string)file_get_contents($tmp, false, null, $offset)) === false) return [null, "$name: cannot be written"];
+    } elseif (!($isUpload ? @move_uploaded_file($tmp, $dest) : @copy($tmp, $dest))) {
+        return [null, "$name: cannot be saved (is the audio folder writable?)"];
+    }
+    @chmod($dest, 0644);
+    if (platform_audio_info($dest) === null) { @unlink($dest); return [null, "$name: the audio header cannot be read"]; }
+    return [$name, null];
+}

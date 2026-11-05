@@ -84,3 +84,28 @@ CREATE TABLE IF NOT EXISTS session_starts (
     started_unix INT NOT NULL,
     KEY idx_session_starts (ip_hash, started_unix)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Settings changed in the admin area (override config.ini); value is JSON
+CREATE TABLE IF NOT EXISTS settings (
+    skey        VARCHAR(100) NOT NULL PRIMARY KEY,
+    svalue      TEXT NOT NULL,
+    updated_at  VARCHAR(40) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Interface texts changed in the admin area (override static/texts.json)
+CREATE TABLE IF NOT EXISTS text_overrides (
+    lang        VARCHAR(10) NOT NULL,
+    tkey        VARCHAR(100) NOT NULL,
+    tvalue      TEXT NOT NULL,
+    PRIMARY KEY (lang, tkey)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Wording of the eight PAQ items per language (seeded from data/paq_terms.csv, then edited in the admin area)
+CREATE TABLE IF NOT EXISTS paq_terms (
+    item_key    VARCHAR(30) NOT NULL,
+    lang        VARCHAR(10) NOT NULL,
+    term        VARCHAR(100) NOT NULL,
+    verified    TINYINT NOT NULL DEFAULT 0,
+    source      VARCHAR(200) NULL,
+    PRIMARY KEY (item_key, lang)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

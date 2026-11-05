@@ -76,3 +76,28 @@ CREATE TABLE IF NOT EXISTS session_starts (
     started_unix INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_session_starts ON session_starts (ip_hash, started_unix);
+
+-- Settings changed in the admin area (override config.ini); value is JSON
+CREATE TABLE IF NOT EXISTS settings (
+    skey        TEXT NOT NULL PRIMARY KEY,
+    svalue      TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+-- Interface texts changed in the admin area (override static/texts.json)
+CREATE TABLE IF NOT EXISTS text_overrides (
+    lang        TEXT NOT NULL,
+    tkey        TEXT NOT NULL,
+    tvalue      TEXT NOT NULL,
+    PRIMARY KEY (lang, tkey)
+);
+
+-- Wording of the eight PAQ items per language (seeded from data/paq_terms.csv, then edited in the admin area)
+CREATE TABLE IF NOT EXISTS paq_terms (
+    item_key    TEXT NOT NULL,
+    lang        TEXT NOT NULL,
+    term        TEXT NOT NULL,
+    verified    INTEGER NOT NULL DEFAULT 0,
+    source      TEXT,
+    PRIMARY KEY (item_key, lang)
+);

@@ -73,43 +73,18 @@ function paq_init_db(array $cfg): void {
     foreach (array_filter(array_map('trim', explode(';', $schema))) as $stmt) {
         $pdo->exec($stmt);
     }
+    // clips and PAQ terms are managed in the admin area; the CSV files only seed empty tables
     paq_begin($pdo);
     try {
-        // the clip set may still change while no session has been started
-        $started = (int)$pdo->query('SELECT COUNT(*) FROM participants')->fetchColumn() > 0;
-        $get = $pdo->prepare('SELECT filename FROM clips WHERE clip_id = ?');
-        $clips = paq_clips($cfg);
-        foreach ($clips as $c) {
-            $get->execute([$c['clip_id']]);
-            $row = $get->fetch();
-            $get->closeCursor();
-            if ($row === false) {
-                $pdo->prepare('INSERT INTO clips (clip_id, filename, label) VALUES (?,?,?)')
-                    ->execute([$c['clip_id'], $c['filename'], $c['label']]);
-            } elseif ($row['filename'] !== $c['filename']) {
-                if ($started) {
-                    throw new RuntimeException("clip {$c['clip_id']} is '{$row['filename']}' in the database but "
-                        . "'{$c['filename']}' in the clips file, and sessions already exist. "
-                        . 'Use a new (empty) database for a new clip set (setup.php --reset-data).');
-                }
-                $pdo->prepare('UPDATE clips SET filename = ?, label = ? WHERE clip_id = ?')
-                    ->execute([$c['filename'], $c['label'], $c['clip_id']]);
-            } else {
-                $pdo->prepare('UPDATE clips SET label = ? WHERE clip_id = ?')->execute([$c['label'], $c['clip_id']]);
-            }
+        if ((int)$pdo->query('SELECT COUNT(*) FROM clips')->fetchColumn() === 0) {
+            $ins = $pdo->prepare('INSERT INTO clips (clip_id, filename, label) VALUES (?,?,?)');
+            foreach (paq_clips($cfg) as $c) $ins->execute([$c['clip_id'], $c['filename'], $c['label']]);
         }
-        $ids = array_map(fn($c) => (int)$c['clip_id'], $clips);
-        $stale = array_values(array_filter(
-            array_map('intval', $pdo->query('SELECT clip_id FROM clips')->fetchAll(PDO::FETCH_COLUMN)),
-            fn($id) => !in_array($id, $ids, true)));
-        if ($stale) {
-            if ($started) {
-                throw new RuntimeException('the database contains clips (clip_id ' . implode(', ', $stale)
-                    . ') that are not in the clips file, and sessions already exist. '
-                    . 'Use a new (empty) database for a new clip set (setup.php --reset-data).');
+        if ((int)$pdo->query('SELECT COUNT(*) FROM paq_terms')->fetchColumn() === 0) {
+            $ins = $pdo->prepare('INSERT INTO paq_terms (item_key, lang, term, verified, source) VALUES (?,?,?,?,?)');
+            foreach (paq_terms($cfg) as $key => $byLang) {
+                foreach ($byLang as $lang => $t) $ins->execute([$key, $lang, $t['term'], (int)$t['verified'], $t['source']]);
             }
-            $pdo->prepare('DELETE FROM clips WHERE clip_id IN (' . implode(',', array_fill(0, count($stale), '?')) . ')')
-                ->execute($stale);
         }
         paq_commit($pdo);
     } catch (Throwable $e) {

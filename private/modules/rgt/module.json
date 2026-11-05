@@ -1,0 +1,10 @@
+{
+  "id": "rgt",
+  "name": "Repertory grid (triadic comparison)",
+  "description": "Participants compare triads of recordings and name what two have in common and how the third differs. Not yet ported: the standalone rtg_create_labels site is used meanwhile.",
+  "status": "planned",
+  "default_enabled": false,
+  "order": 20,
+  "content": [],
+  "settings": []
+}

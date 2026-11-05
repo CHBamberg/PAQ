@@ -87,6 +87,7 @@ function paq_clips(array $cfg): array {
 
 /** Wording of the PAQ items: [key][lang] => ['term' => string, 'verified' => bool, 'source' => string]. */
 function paq_terms(array $cfg): array {
+    if (isset($cfg['_terms'])) return $cfg['_terms'];        // loaded from the database (admin area)
     $terms = [];
     foreach (paq_read_csv(paq_path($cfg, $cfg['paq']['terms_file'])) as $r) {
         $terms[$r['key']][$r['lang']] = ['term' => $r['term'], 'verified' => (string)$r['verified'] === '1',
@@ -117,7 +118,7 @@ function paq_angles(array $cfg, ?string $lang): array {
 function paq_validate_config(array $c, bool $checkFiles): void {
     $required = [
         'study' => ['config_version', 'languages', 'default_language'],
-        'stimuli' => ['clips_file', 'n_clips', 'clip_duration_s', 'clips_per_participant',
+        'stimuli' => ['clips_file', 'clip_duration_s', 'clips_per_participant',
                       'randomise_order', 'require_full_play'],
         'device' => ['block_mobile'],
         'server' => ['db_driver'],
@@ -134,11 +135,10 @@ function paq_validate_config(array $c, bool $checkFiles): void {
     if (!$c['study']['languages']) $e[] = '[study] languages is empty';
     if (!in_array($c['study']['default_language'], $c['study']['languages'], true))
         $e[] = 'default_language must be one of languages';
-    if (!is_int($c['stimuli']['n_clips']) || $c['stimuli']['n_clips'] < 1) $e[] = '[stimuli] n_clips must be a positive whole number';
     if (!is_numeric($c['stimuli']['clip_duration_s']) || $c['stimuli']['clip_duration_s'] <= 0) $e[] = '[stimuli] clip_duration_s must be positive';
     if (!is_numeric($c['stimuli']['volume_seconds']) || $c['stimuli']['volume_seconds'] <= 0) $e[] = '[stimuli] volume_seconds must be positive';
     $cpp = $c['stimuli']['clips_per_participant'];
-    if (!is_int($cpp) || $cpp < 0 || $cpp > $c['stimuli']['n_clips']) $e[] = '[stimuli] clips_per_participant must be 0 (all) or between 1 and n_clips';
+    if (!is_int($cpp) || $cpp < 0) $e[] = '[stimuli] clips_per_participant must be 0 (all) or a positive whole number';
     if (!in_array($c['paq']['item_order'], ['participant', 'clip', 'none'], true))
         $e[] = '[paq] item_order must be "participant", "clip" or "none"';
     foreach ($c['iso_angles'] as $lang => $angles) {
@@ -166,11 +166,10 @@ function paq_validate_config(array $c, bool $checkFiles): void {
             if (!is_file(paq_path($c, $p))) $e[] = "file not found: $p";
         }
         if (!$e) {
+            // the clips file only seeds an empty database; the clips themselves are managed in the admin area
             $clips = paq_clips($c);
-            if (count($clips) !== (int)$c['stimuli']['n_clips'])
-                $e[] = 'clips_file has ' . count($clips) . ' clips, n_clips is ' . $c['stimuli']['n_clips'];
             $ids = array_column($clips, 'clip_id');
-            if (count(array_unique($ids)) !== count($ids) || min($ids ?: [1]) < 1 || max($ids ?: [1]) >= 1000)
+            if (count(array_unique($ids)) !== count($ids) || ($ids && (min($ids) < 1 || max($ids) >= 1000)))
                 $e[] = 'clip_id values must be unique whole numbers between 1 and 999';
             if (count(array_unique(array_column($clips, 'filename'))) !== count($clips)) $e[] = 'clips_file lists a file name twice';
             $terms = paq_terms($c);
@@ -209,6 +208,8 @@ function paq_public_config(array $c): array {
                         'listening_situation' => (bool)$c['interface']['listening_situation'],
                         'show_credits' => (bool)$c['interface']['show_credits']],
         'group' => $c['_group'] ?? null,
+        'module_enabled' => platform_module_enabled($c, 'paq'),
+        'texts' => $c['_texts'] ?? new stdClass(),
         'volume_seconds' => (float)$c['stimuli']['volume_seconds'],
     ];
 }

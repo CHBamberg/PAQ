@@ -1,7 +1,8 @@
 // Participant interface of the PAQ rating study (ISO/TS 12913-2, Method A).
 // Plain JavaScript, no build step. Talks to api.php.
 
-import { TEXT } from "./i18n.js";
+// Interface texts: static/texts.json (defaults), changed texts come with the configuration (admin area).
+let TEXT = { en: {}, de: {} };
 
 const app = document.getElementById("app");
 const params = new URLSearchParams(window.location.search);
@@ -18,7 +19,7 @@ const S = {
 // ------------------------------------------------------------------ helpers
 
 const t = (key, vars = {}) =>
-  (TEXT[S.lang][key] ?? TEXT.en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+  ((TEXT[S.lang] || {})[key] ?? TEXT.en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -131,13 +132,23 @@ function isMobile() {
 
 // ------------------------------------------------------------------ start
 
+async function loadTexts(overrides) {
+  try {
+    const r = await fetch("static/texts.json", { cache: "no-cache" });
+    if (r.ok) TEXT = await r.json();
+  } catch { /* defaults stay empty; keys are shown */ }
+  for (const l of Object.keys(overrides || {})) TEXT[l] = { ...(TEXT[l] || {}), ...overrides[l] };
+}
+
 async function init() {
+  await loadTexts();
   try {
     // the group code is read first: some settings can differ per group ([group.NAME] in config.ini)
     S.code = params.get("c") || store.get("paq_code");
     if (params.get("c")) store.set("paq_code", params.get("c"));
     S.cfg = await api("config", { query: S.code ? { c: S.code } : {} });
   } catch (e) { return showError(e); }
+  await loadTexts(S.cfg.texts);
   installPauseOnLeave();
   S.lang = initialLanguage();
   const sw = document.getElementById("lang-switch");
@@ -147,6 +158,9 @@ async function init() {
   sw.hidden = S.cfg.languages.length < 2;
   applyLanguage();
 
+  if (!S.cfg.module_enabled) {
+    return render(`<div class="panel"><h1>${tx("module_off_title")}</h1><p>${tx("module_off_text")}</p></div>`);
+  }
   if (S.cfg.block_mobile && isMobile()) {
     return render(`<div class="panel"><h1>${tx("mobile_title")}</h1><p>${tx("mobile_text")}</p></div>`);
   }

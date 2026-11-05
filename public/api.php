@@ -12,6 +12,7 @@ $privateDir = is_file(__DIR__ . '/private_path.php') ? require __DIR__ . '/priva
 
 require $privateDir . '/lib/config.php';
 require $privateDir . '/lib/core.php';
+require $privateDir . '/lib/platform.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -44,6 +45,7 @@ try {
     $cfg = paq_load_config($privateDir);
     $pdo = paq_db($cfg);
     $pdo->query('SELECT 1 FROM participants LIMIT 1');   // fails if setup.php has not been run
+    $cfg = platform_apply_db($cfg, $pdo);                // settings, terms and texts changed in the admin area
 } catch (ConfigError $e) {
     error_log('[paq] configuration error: ' . $e->getMessage());
     fail(500, 'configuration error');
@@ -140,6 +142,9 @@ if ($groupCode === null) {
     }
 }
 $cfg = paq_apply_group($cfg, $groupCode);
+
+// a module that is switched off in the admin area serves nothing but its config (the page then says so)
+if (!platform_module_enabled($cfg, 'paq') && !in_array($route, ['config', 'health'], true)) fail(503, 'module_disabled');
 
 switch ("$method $route") {
 
