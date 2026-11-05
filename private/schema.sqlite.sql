@@ -87,6 +87,16 @@ CREATE TABLE IF NOT EXISTS interview_steps (
 );
 CREATE INDEX IF NOT EXISTS idx_interview_steps_presentation ON interview_steps (presentation_id);
 
+CREATE TABLE IF NOT EXISTS scale_answers (
+    answer_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    presentation_id INTEGER NOT NULL REFERENCES presentations(presentation_id),
+    module_id       TEXT NOT NULL,
+    item_key        TEXT NOT NULL,
+    value           INTEGER NOT NULL,
+    submitted_at    TEXT NOT NULL,
+    UNIQUE (presentation_id, module_id, item_key)
+);
+
 CREATE TABLE IF NOT EXISTS session_starts (
     ip_hash      TEXT NOT NULL,
     started_unix INTEGER NOT NULL

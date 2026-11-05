@@ -118,7 +118,11 @@ The repertory grid has its own tests: `pytest tests/test_rgt.py tests/test_rgt_b
 Under Modules (whole study) and Groups > Modules (per group) every ticked module has a position number; smaller numbers run first. The cards can be dragged (or moved with the arrows) and the numbers follow. The **Interview** module is a step on the page of each PAQ clip:
 the participant sees the sentence "Now please take part in the interview with the researcher…" and a button; the player stays on the page. If the interview has a smaller position than the PAQ, the rating
 appears after the click; if it has a larger one, the interview follows the rating. The text can be edited under Texts (`interview_text`, `interview_button`). The ratings CSV has the column `interview_s`.
-After updating run `php private/setup.php` once (new table `interview_steps`). Details: ARCHITECTURE.md.
+Two rating scales work the same way on the clip page: **PRSS-SF** (5 items, 7-point scale, after Uebel et al., 2021; Fascination = items 1 and 5, Being-Away = 2, Compatibility = 3, Extent = 4, total = mean of all five)
+and **ROS** (6 items, 7-point scale; Relaxation and Calmness = items 1, 3, 6, Attention Restoration = 2, Clearing One's Thoughts = 4 and 5, total = mean of all six). The scoring categories are not shown to participants;
+the ratings CSV has the items and the scores (`prss_fascination`, `prss_total`, `ros_total`, …). The German wording of both scales is my own translation and not validated: check it under Texts (keys `prss_*`, `ros_*`) before use.
+The steps run in the order of the position numbers; the answers of all steps of a clip are saved together when the last step is done.
+After updating run `php private/setup.php` once (new tables `interview_steps` and `scale_answers`). Details: ARCHITECTURE.md.
 
 ### Repertory grid module
 

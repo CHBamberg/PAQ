@@ -85,6 +85,12 @@ input[type=text] {
 .paq input[type=radio] { width: 1.3rem; height: 1.3rem; accent-color: var(--accent); cursor: pointer; }
 .paq tbody tr:hover { background: var(--accent-soft); }
 .paq.locked { opacity: .5; pointer-events: none; }
+.anchors { display: flex; justify-content: space-between; gap: 1rem; font-size: .8rem; color: var(--muted); margin-top: .5rem; }
+.paq.scale7 { table-layout: fixed; }
+.paq.scale7 thead th { width: 9%; }
+.paq.scale7 thead th:first-child { width: 37%; }
+.paq.scale7 th.term { white-space: normal; font-weight: 500; }
+@media (max-width: 560px) { .paq.scale7 thead th { width: 9.5%; font-size: .7rem; } .paq.scale7 thead th:first-child { width: 33%; } .paq.scale7 th.term { font-size: .8rem; } }
 .prompt { font-weight: 500; }
 
 .spinner { display: inline-block; width: 1rem; height: 1rem; border: 2px solid var(--line); border-top-color: var(--accent);

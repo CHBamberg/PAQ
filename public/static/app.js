@@ -463,13 +463,41 @@ const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 
 function showRating(item) {
   const full = S.cfg.require_full_play;
-  // the steps on the page of this clip, in the order set for the group, e.g. ["interview", "paq"]: the interview before the rating
+  // The steps on the page of this clip, in the order set for the group, e.g. ["interview", "paq", "prss"]. The player stays on
+  // the page. Everything is sent together with the last step, so a reload never leaves a half-finished clip.
   const steps = item.steps && item.steps.length ? item.steps : ["paq"];
+  const scales = item.scales || {};
   setProgress("rate_label", { n: item.n_done + 1, total: item.n_total });
   const rows = item.item_order.map((k) => `<tr data-key="${k}">
       <th scope="row" class="term" data-term="${k}">${esc(termOf(k))}</th>
       ${[1, 2, 3, 4, 5].map((n) => `<td><input type="radio" name="${k}" value="${n}" aria-label="${n}"></td>`).join("")}
     </tr>`).join("");
+  const stepHtml = (id) => {
+    if (id === "paq") return `<div class="step" id="step-paq" hidden>
+      <p class="prompt">${tx("rate_prompt")}</p>
+      <table class="paq ${full ? "locked" : ""}" id="paq">
+        <thead><tr><th></th>${[1, 2, 3, 4, 5].map((n) => `<th scope="col">${tx(`scale_${n}`)}</th>`).join("")}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p class="note" id="msg" hidden></p>
+      <div class="actions"><span class="spacer"></span><button class="primary" id="submit" ${full ? "disabled" : ""}>${tx(steps[steps.length - 1] === "paq" ? "rate_submit" : "rate_next")}</button></div></div>`;
+    if (id === "interview") return `<div class="step interview" id="step-interview" hidden>
+      <h2>${tx("interview_title")}</h2><p>${tx("interview_text")}</p>
+      <div class="actions"><button class="primary" id="interview-done">${tx("interview_button")}</button></div></div>`;
+    const sc = scales[id];
+    if (!sc) return "";
+    const pts = Array.from({ length: sc.points }, (_, i) => i + 1);
+    return `<div class="step scale" id="step-${id}" data-scale="${id}" hidden>
+      <p class="prompt">${tx(`${id}_instr`)}</p>
+      <div class="anchors"><span>${tx(`${id}_low`)}</span><span>${tx(`${id}_high`)}</span></div>
+      <table class="paq scale7" id="tbl-${id}">
+        <thead><tr><th></th>${pts.map((n) => `<th scope="col">${n}</th>`).join("")}</tr></thead>
+        <tbody>${sc.items.map((k, i) => `<tr data-key="${k}"><th scope="row" class="term">${tx(`${id}_item_${i + 1}`)}</th>
+          ${pts.map((n) => `<td><input type="radio" name="${id}_${k}" value="${n}" aria-label="${n}"></td>`).join("")}</tr>`).join("")}</tbody>
+      </table>
+      <p class="note" id="msg-${id}" hidden></p>
+      <div class="actions"><span class="spacer"></span><button class="primary" id="go-${id}">${tx(steps[steps.length - 1] === id ? "rate_submit" : "rate_next")}</button></div></div>`;
+  };
   render(`<div class="panel"><h1>${tx("rate_label", { n: item.n_done + 1, total: item.n_total })}</h1>
     <div class="player">
       <button class="primary" id="play">${tx("play")}</button>
@@ -477,17 +505,7 @@ function showRating(item) {
       <div class="status" id="status"></div>
     </div>
     <p class="note" id="leftnote" hidden></p>
-    ${steps.includes("interview") ? `<div class="step interview" id="step-interview" hidden>
-      <h2>${tx("interview_title")}</h2><p>${tx("interview_text")}</p>
-      <div class="actions"><button class="primary" id="interview-done">${tx("interview_button")}</button></div></div>` : ""}
-    <div class="step" id="step-paq"${steps[0] === "paq" ? "" : " hidden"}>
-    <p class="prompt">${tx("rate_prompt")}</p>
-    <table class="paq ${full ? "locked" : ""}" id="paq">
-      <thead><tr><th></th>${[1, 2, 3, 4, 5].map((n) => `<th scope="col">${tx(`scale_${n}`)}</th>`).join("")}</tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    <p class="note" id="msg" hidden></p>
-    <div class="actions"><span class="spacer"></span><button class="primary" id="submit" ${full ? "disabled" : ""}>${tx("rate_submit")}</button></div></div></div>`);
+    ${steps.map(stepHtml).join("")}</div>`);
 
   const audio = new Audio(item.url);
   active.clear(); active.add(audio);
@@ -496,34 +514,84 @@ function showRating(item) {
   const fill = document.getElementById("fill");
   const table = document.getElementById("paq");
   const submit = document.getElementById("submit");
-  let unlockedAt = full ? null : performance.now();
   if (full) setText(status, "rate_listen");
 
-  // interview step (same page, the player stays): shown once the clip was heard, or at once if listening is not enforced
+  // steps: with listening enforced only the rating (locked) is visible before the clip was heard; the other steps appear afterwards
   let heard = !full;
-  let current = steps[0];
-  const stepPaq = document.getElementById("step-paq");
-  const stepIv = document.getElementById("step-interview");
+  let idx = 0;
+  let ratings = null, paqMs = null, paqSince = null;
+  const answers = {};
   let ivShown = false;
   const logStep = (event) => api("interview", { method: "POST", body: {
     participant_id: S.pid, presentation_id: item.presentation_id, event } }).catch(() => {});
   const showSteps = () => {
-    stepPaq.hidden = current !== "paq";
-    if (stepIv) {
-      stepIv.hidden = !(current === "interview" && heard);
-      if (!stepIv.hidden && !ivShown) { ivShown = true; logStep("shown"); }
+    steps.forEach((id, i) => {
+      const el = document.getElementById(`step-${id}`);
+      if (el) el.hidden = !(i === idx && (id === "paq" || heard));
+    });
+    if (steps[idx] === "paq" && heard && paqSince === null) paqSince = performance.now();
+    if (steps[idx] === "interview" && heard && !ivShown) { ivShown = true; logStep("shown"); }
+  };
+  const showMsg = (id, text) => {
+    const m = document.getElementById(id);
+    if (typeof text === "string") m.textContent = text; else setText(m, text);
+    m.hidden = false;
+  };
+  const finishClip = async () => {
+    try {
+      const res = await api("response", { method: "POST", body: {
+        participant_id: S.pid, presentation_id: item.presentation_id, ratings, scales: answers, language: S.lang, rt_ms: paqMs } });
+      audio.pause(); active.clear();
+      if (res.done) showEnd(); else loadNext();
+    } catch (e) {
+      document.querySelectorAll(".step button.primary").forEach((b) => { b.disabled = false; });
+      if (e.status === 400 || e.status === 409) { const id = steps[idx] === "paq" ? "msg" : `msg-${steps[idx]}`; const m = document.getElementById(id) || document.getElementById("leftnote"); m.textContent = e.message; m.hidden = false; }
+      else showError(e);
     }
   };
-  let afterInterview = null;                  // what the interview button does when the interview comes after the rating
-  if (stepIv) {
-    document.getElementById("interview-done").onclick = async () => {
-      document.getElementById("interview-done").disabled = true;
-      await logStep("done");
-      if (afterInterview) return afterInterview();
-      current = "paq"; showSteps();
-      stepPaq.scrollIntoView({ block: "nearest" });
+  const nextStep = () => {
+    idx += 1;
+    if (idx >= steps.length) return finishClip();
+    showSteps();
+    document.getElementById(`step-${steps[idx]}`).scrollIntoView({ block: "nearest" });
+  };
+  const ivBtn = document.getElementById("interview-done");
+  if (ivBtn) ivBtn.onclick = async () => { ivBtn.disabled = true; await logStep("done"); nextStep(); };
+  for (const id of steps) {
+    const sc = scales[id];
+    if (!sc) continue;
+    document.getElementById(`go-${id}`).onclick = () => {
+      const got = {};
+      for (const k of sc.items) {
+        const c = document.querySelector(`#tbl-${id} input[name=${id}_${k}]:checked`);
+        if (!c) {
+          showMsg(`msg-${id}`, tx("rate_incomplete"));
+          document.querySelector(`#tbl-${id} tr[data-key=${k}]`).scrollIntoView({ block: "center" });
+          return;
+        }
+        got[k] = Number(c.value);
+      }
+      answers[id] = got;
+      document.getElementById(`go-${id}`).disabled = true;
+      nextStep();
     };
   }
+  submit.onclick = () => {
+    const r = {};
+    for (const k of item.item_order) {
+      const c = table.querySelector(`input[name=${k}]:checked`);
+      if (!c) {
+        showMsg("msg", tx("rate_incomplete"));
+        table.querySelector(`tr[data-key=${k}]`).scrollIntoView({ block: "center" });
+        return;
+      }
+      r[k] = Number(c.value);
+    }
+    ratings = r;
+    paqMs = paqSince === null ? null : Math.round(performance.now() - paqSince);
+    submit.disabled = true;
+    nextStep();
+  };
   showSteps();
 
   const log = (event) => api("play", { method: "POST", body: {
@@ -548,51 +616,15 @@ function showRating(item) {
     setText(status, "rate_heard");
     setText(play, "replay");
     play.disabled = !S.cfg.allow_replay;
-    table.classList.remove("locked");
-    submit.disabled = false;
+    if (table) table.classList.remove("locked");
+    if (submit && ratings === null) submit.disabled = false;
     heard = true;
     showSteps();
-    if (unlockedAt === null) unlockedAt = performance.now();
   };
   play.onclick = () => {
     document.getElementById("leftnote").hidden = true;
     if (audio.paused) audio.play().catch(() => { status.className = "status err"; setText(status, "audio_error"); });
     else audio.pause();
-  };
-
-  submit.onclick = async () => {
-    const ratings = {};
-    for (const k of item.item_order) {
-      const c = table.querySelector(`input[name=${k}]:checked`);
-      if (!c) {
-        const m = document.getElementById("msg");
-        setText(m, "rate_incomplete"); m.hidden = false;
-        table.querySelector(`tr[data-key=${k}]`).scrollIntoView({ block: "center" });
-        return;
-      }
-      ratings[k] = Number(c.value);
-    }
-    submit.disabled = true;
-    try {
-      const res = await api("response", { method: "POST", body: {
-        participant_id: S.pid, presentation_id: item.presentation_id, ratings, language: S.lang,
-        rt_ms: unlockedAt === null ? null : Math.round(performance.now() - unlockedAt),
-      } });
-      const proceed = () => { audio.pause(); active.clear(); if (res.done) showEnd(); else loadNext(); };
-      if (stepIv && steps.indexOf("interview") > steps.indexOf("paq")) {      // the interview follows the rating, on the same page
-        afterInterview = proceed;
-        current = "interview"; showSteps();
-        stepIv.scrollIntoView({ block: "nearest" });
-        return;
-      }
-      proceed();
-    } catch (e) {
-      submit.disabled = false;
-      if (e.status === 400 || e.status === 409) {
-        const m = document.getElementById("msg");
-        m.textContent = e.message; m.hidden = false;
-      } else showError(e);
-    }
   };
 }
 

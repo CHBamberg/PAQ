@@ -109,6 +109,7 @@ function next_item(PDO $pdo, array $p, array $cfg = []): array {
         'item_order' => json_decode($it['item_order'], true),
         // steps on the page of this clip (the player stays); the interview is not repeated for attention-check repeats
         'steps' => array_values(array_filter($cfg ? platform_clip_steps($cfg) : ['paq'], fn($s) => $s === 'paq' || !(int)$it['is_repeat'])),
+        'scales' => (int)$it['is_repeat'] || !$cfg ? new stdClass : (object)array_map(fn($s) => ['points' => (int)$s['points'], 'items' => $s['items']], platform_clip_scales($cfg)),
     ]];
 }
 
@@ -327,10 +328,25 @@ case 'POST response':
             if (!is_int($v) || $v < 1 || $v > 5) throw new DomainException("400|rating for $k must be a whole number from 1 to 5");
             $vals[] = $v;
         }
+        // rating scales of the other modules on this clip page (e.g. PRSS-SF): all items are required; not asked for repeated recordings
+        $scaleRows = [];
+        if (!(int)$it['is_repeat']) {
+            $given = is_array($b['scales'] ?? null) ? $b['scales'] : [];
+            foreach (platform_clip_scales($cfg) as $mid => $sc) {
+                $a = is_array($given[$mid] ?? null) ? $given[$mid] : [];
+                foreach ($sc['items'] as $k) {
+                    $v = $a[$k] ?? null;
+                    if (!is_int($v) || $v < 1 || $v > (int)$sc['points']) throw new DomainException("400|answer for $k must be a whole number from 1 to {$sc['points']}");
+                    $scaleRows[] = [$mid, $k, $v];
+                }
+            }
+        }
         $lang = in_array($b['language'] ?? null, paq_offered_languages($cfg), true) ? $b['language'] : null;
         $pdo->prepare('INSERT INTO ratings (presentation_id, ' . implode(', ', PAQ_KEYS) . ', rt_ms, language, submitted_at)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], ...$vals,
             isset($b['rt_ms']) ? (int)$b['rt_ms'] : null, $lang, paq_now()]);
+        foreach ($scaleRows as [$mid, $k, $v])
+            $pdo->prepare('INSERT INTO scale_answers (presentation_id, module_id, item_key, value, submitted_at) VALUES (?,?,?,?,?)')->execute([$it['presentation_id'], $mid, $k, $v, paq_now()]);
         $done = count_remaining($pdo, $pid) === 0;
         if ($done) finish($pdo, $pid, 'completed');
         paq_commit($pdo);

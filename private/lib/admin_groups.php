@@ -37,7 +37,7 @@ function adm_group_action(array $cfg0, string $audioDir, PDO $pdo, array $post, 
         $mods = platform_modules($cfg0['_private_dir']);
         $on = adm_posted_modules($mods, $post);
         if (!$on) return [false, 'Choose at least one module (or use the study-wide modules).'];
-        if (in_array('interview', $on, true) && !in_array('paq', $on, true)) return [false, 'The interview runs on the PAQ clip pages: tick the PAQ module as well.'];
+        if ($e = adm_clip_step_error($mods, $on)) return [false, $e];
         platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on], $g);
         $msg = 'Modules of the group: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.');
         return [true, $msg];

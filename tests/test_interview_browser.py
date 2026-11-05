@@ -83,10 +83,10 @@ def test_interview_after_rating(site, pw):
         page.click("#submit")
         page.wait_for_selector("#step-interview", state="visible", timeout=15000)
         assert not page.is_visible("#step-paq") and page.is_visible(".player")
-        n = db(site, "SELECT COUNT(*) FROM ratings")[0][0]
+        n = db(site, "SELECT COUNT(*) FROM ratings")[0][0]                              # sent only after the last step
         page.click("#interview-done")
         page.wait_for_selector("#step-paq", state="visible", timeout=15000)            # next clip, rating first
-        assert db(site, "SELECT COUNT(*) FROM ratings")[0][0] == n
+        assert db(site, "SELECT COUNT(*) FROM ratings")[0][0] == n + 1
     finally:
         ctx.close()
 
@@ -139,5 +139,37 @@ def test_report_plot_shows_eight_attributes_and_iso(site, pw):
         page.locator("#plot-legend input").first.uncheck()
         assert page.locator("#plot polygon").count() == n - 1
         assert not errors
+    finally:
+        ctx.close()
+
+
+def test_scales_and_interview_in_the_saved_order(site, pw):
+    """paq, PRSS-SF, ROS, interview on one clip page: each step in turn, everything saved with the last one."""
+    set_setting(site, "modules.enabled", '["paq","prss","ros","interview"]')
+    ctx, page = new_page(pw, "desktop")
+    try:
+        to_first_clip(page, site)
+        before = db(site, "SELECT COUNT(*) FROM ratings")[0][0]
+        rate(page); page.click("#submit")
+        page.wait_for_selector("#step-prss", state="visible")
+        assert not page.is_visible("#step-paq") and page.is_visible(".player")
+        text = page.inner_text("#step-prss")
+        assert "fascinating qualities" in text and "Fascination" not in text and "Being-Away" not in text   # subscale names are not shown
+        page.click("#go-prss")                                              # incomplete: stays
+        assert page.is_visible("#msg-prss")
+        for k in range(1, 6):
+            page.check(f"input[name=prss_prss{k}][value='5']")
+        page.click("#go-prss")
+        page.wait_for_selector("#step-ros", state="visible")
+        assert "I feel relaxed." in page.inner_text("#step-ros") and "Relaxation" not in page.inner_text("#step-ros")
+        for k in range(1, 7):
+            page.check(f"input[name=ros_ros{k}][value='6']")
+        page.click("#go-ros")
+        page.wait_for_selector("#step-interview", state="visible")
+        assert db(site, "SELECT COUNT(*) FROM ratings")[0][0] == before      # nothing saved before the last step
+        page.click("#interview-done")
+        page.wait_for_selector("#step-paq", state="visible", timeout=15000)   # next clip
+        assert db(site, "SELECT COUNT(*) FROM ratings")[0][0] == before + 1
+        assert db(site, "SELECT COUNT(*) FROM scale_answers WHERE value IN (5, 6)")[0][0] >= 11
     finally:
         ctx.close()

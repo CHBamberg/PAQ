@@ -96,15 +96,22 @@ function adm_module_cards(array $mods, array $on, bool $withHelp): string {
     return '<div class="mods">' . $html . '</div><p class="help">Drag the cards (or use the arrows) to change the order; the position numbers follow.</p>';
 }
 
+/** Error text if a clip-step module (interview, PRSS-SF, ROS) is ticked without the PAQ module, else null. */
+function adm_clip_step_error(array $mods, array $on): ?string {
+    $steps = array_filter($on, fn($id) => ($mods[$id]['kind'] ?? '') === 'clip_step');
+    if ($steps && !in_array('paq', $on, true)) return 'Interview, PRSS-SF and ROS run on the PAQ clip pages: tick the PAQ module as well.';
+    return null;
+}
+
 /** Note shown when the interview is ticked without the PAQ module (the interview runs on the PAQ clip pages). */
 function adm_modules_help(): string {
-    return '<p class="help">If several modules are ticked, participants do them one after the other in the order of the position numbers (smaller first). The <b>interview</b> is no block of its own: it appears on the page of each PAQ clip, before the rating if its position is smaller than the PAQ\'s, after the rating if it is larger. It needs the PAQ module. Consent, questions about the person, listening situation and volume are asked once.</p>';
+    return '<p class="help">If several modules are ticked, participants do them one after the other in the order of the position numbers (smaller first). The <b>interview</b>, <b>PRSS-SF</b> and <b>ROS</b> are no blocks of their own: they appear on the page of each PAQ clip (the player stays), in the order of the position numbers, relative to the PAQ rating and to each other. They need the PAQ module. Consent, questions about the person, listening situation and volume are asked once.</p>';
 }
 
 function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
     $mods = platform_modules($cfg0['_private_dir']);
     $on = adm_posted_modules($mods, $post);
-    if (in_array('interview', $on, true) && !in_array('paq', $on, true)) return [false, 'The interview runs on the PAQ clip pages: tick the PAQ module as well.'];
+    if ($e = adm_clip_step_error($mods, $on)) return [false, $e];
     platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on]);
     $msg = $on ? 'Modules saved: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.') : 'All modules are off now: participants see a notice.';
     return [true, $msg];

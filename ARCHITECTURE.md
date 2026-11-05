@@ -81,12 +81,16 @@ configuration of that module (`api.php?r=config&module=rgt`); the next session i
 - **Interviewer mode** (`&mode=interviewer`) applies to the repertory grid part; the password is checked at the welcome page (`interviewer_check`), so a wrong password is noticed before the PAQ part.
 - Texts of a module can replace shared texts with the key `<module>_<key>` (e.g. `rgt_welcome_text`, `rgt_part_text`); they apply while that module runs.
 - **Order**: the Modules page (study-wide) and Groups > Modules (per group) have a position number for each ticked module; smaller runs first. `platform_run_modules()` returns the block modules in that order.
-- **Interview** (`private/modules/interview`, `"kind": "clip_step"`): not a block of its own but a step on the page of each PAQ clip, with the player staying on the page.
-  `platform_clip_steps()` gives the steps in the saved order (`["interview","paq"]`: the interview first, the rating appears after the participant clicks the button; `["paq","interview"]`: the
-  rating is submitted first, then the interview step is shown, and the button leads to the next clip). With listening enforced the interview step appears after the clip was heard.
-  `GET next` returns `steps` for each item (attention-check repeats get no interview step). `POST interview` logs `shown` / `done` in `interview_steps`; the ratings CSV has `interview_s`
-  (first shown to last done). The interview needs the PAQ module (saving without it is refused). Other clip-based modules (PRSS, grid rating) can use the same mechanism later; a plain
-  interview page between blocks, and different clips for different methods, are not built.
+- **Clip steps** (`"kind": "clip_step"` in `module.json`: `interview`, `prss`, `ros`): not blocks of their own but steps on the page of each PAQ clip; the player stays on the page.
+  `platform_clip_steps()` gives the steps in the saved order, e.g. `["interview","paq","prss"]`; the browser shows one step after the other. With listening enforced only the (locked) rating is visible
+  until the clip was heard; the other steps appear afterwards. **Nothing is saved until the last step is done**: the PAQ ratings, the scale answers and the language go in one `POST response`, so a reload
+  never leaves a half-finished clip (the clip is shown again). The clip-step modules need the PAQ module (saving without it is refused).
+  `GET next` returns `steps` and `scales` for each item; attention-check repeats get only the PAQ step.
+  - *Interview*: `POST interview` logs `shown` / `done` in `interview_steps`; the ratings CSV has `interview_s` (first shown to last done).
+  - *Rating scales* (`prss`, `ros`) are defined by the manifest key `scale` (`points`, `items`, `subscales`, `total`); texts `<id>_instr`, `<id>_low`, `<id>_high`, `<id>_item_<n>` (de/en, editable under Texts).
+    The answers go to `scale_answers` (one row per item); the ratings CSV gets one column per item, per subscale and for the total (mean of the items, empty if not answered).
+    A further scale of this kind needs only a manifest and texts.
+  - Not built: other clip-based modules (grid rating stage), a plain interview page between blocks, different clips for different methods.
 - **Test groups** (column `test` of access_codes.csv): the "play to the end" rule is switched off for PAQ and RGT, and a bar "TEST GROUP" is shown. Other groups still enforce it.
 
 ## Repertory grid module

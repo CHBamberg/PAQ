@@ -1,0 +1,25 @@
+{
+ "id": "prss",
+ "name": "Perceived Restorativeness Soundscape Scale, short form (PRSS-SF)",
+ "short_name": "PRSS-SF",
+ "description": "Five statements per recording on a 7-point agreement scale (after Uebel et al., 2021), shown on the page of each PAQ clip, before or after the PAQ rating as set in the order of the modules. Scores: Fascination (items 1 and 5), Being-Away (2), Compatibility (3), Extent (4) and the total (mean of all five). Needs the PAQ module.",
+ "kind": "clip_step",
+ "status": "ready",
+ "default_enabled": false,
+ "order": 16,
+ "content": [
+  "texts"
+ ],
+ "scale": {
+  "points": 7,
+  "items": ["prss1", "prss2", "prss3", "prss4", "prss5"],
+  "subscales": {
+   "fascination": ["prss1", "prss5"],
+   "being_away": ["prss2"],
+   "compatibility": ["prss3"],
+   "extent": ["prss4"]
+  },
+  "total": true
+ },
+ "settings": []
+}

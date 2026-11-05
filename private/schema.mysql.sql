@@ -96,6 +96,18 @@ CREATE TABLE IF NOT EXISTS interview_steps (
     FOREIGN KEY (presentation_id) REFERENCES presentations(presentation_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Answers of rating scales on the clip page (PRSS-SF, ...): one row per item
+CREATE TABLE IF NOT EXISTS scale_answers (
+    answer_id       INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    presentation_id INT NOT NULL,
+    module_id       VARCHAR(30) NOT NULL,
+    item_key        VARCHAR(30) NOT NULL,
+    value           TINYINT NOT NULL,
+    submitted_at    VARCHAR(40) NOT NULL,
+    UNIQUE KEY uq_scale_answer (presentation_id, module_id, item_key),
+    FOREIGN KEY (presentation_id) REFERENCES presentations(presentation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Rate limit for new sessions: salted IP hashes, kept for one hour only
 CREATE TABLE IF NOT EXISTS session_starts (
     ip_hash      CHAR(64) NOT NULL,

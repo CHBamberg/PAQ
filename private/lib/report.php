@@ -266,6 +266,45 @@ function paq_report_html(array $cfg, PDO $pdo, array $opt): string {
 function paq_csv_row($out, array $row): void { fputcsv($out, $row, ',', '"', ''); }
 
 /** One row per rated presentation, with ISO coordinates. Includes all sessions; flags are given per row. */
+/** Columns of the rating scales (manifest "scale"): the items, then the subscale means and the total mean. */
+function paq_scale_columns(array $cfg): array {
+    $cols = [];
+    foreach (platform_modules($cfg['_private_dir']) as $id => $m) {
+        if (empty($m['scale']) || ($m['status'] ?? '') !== 'ready') continue;
+        foreach ($m['scale']['items'] as $k) $cols[] = $k;
+        foreach (array_keys($m['scale']['subscales'] ?? []) as $sub) $cols[] = "{$id}_$sub";
+        if (!empty($m['scale']['total'])) $cols[] = "{$id}_total";
+    }
+    return $cols;
+}
+
+/** presentation_id => module_id => item_key => value. */
+function paq_scale_answers(PDO $pdo): array {
+    $res = [];
+    try {
+        foreach ($pdo->query('SELECT presentation_id, module_id, item_key, value FROM scale_answers') as $r)
+            $res[(int)$r['presentation_id']][$r['module_id']][$r['item_key']] = (int)$r['value'];
+    } catch (Throwable $e) {}
+    return $res;
+}
+
+/** The cells for paq_scale_columns of one rating; empty if the scale was not answered. Subscale and total = mean of their items. */
+function paq_scale_cells(array $cfg, array $answers): array {
+    $cells = [];
+    foreach (platform_modules($cfg['_private_dir']) as $id => $m) {
+        if (empty($m['scale']) || ($m['status'] ?? '') !== 'ready') continue;
+        $a = $answers[$id] ?? [];
+        $mean = function (array $keys) use ($a) {
+            $v = array_filter(array_map(fn($k) => $a[$k] ?? null, $keys), fn($x) => $x !== null);
+            return count($v) === count($keys) && $keys ? round(array_sum($v) / count($v), 3) : '';
+        };
+        foreach ($m['scale']['items'] as $k) $cells[] = $a[$k] ?? '';
+        foreach ($m['scale']['subscales'] ?? [] as $keys) $cells[] = $mean($keys);
+        if (!empty($m['scale']['total'])) $cells[] = $mean($m['scale']['items']);
+    }
+    return $cells;
+}
+
 /** Seconds from the first time the interview step was shown to the last click on "done", per presentation (empty if no interview). */
 function paq_interview_seconds(PDO $pdo): array {
     $res = [];
@@ -286,8 +325,9 @@ function paq_export_ratings($out, PDO $pdo, array $cfg): void {
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
     paq_csv_row($out, array_merge(['participant_id', 'person_id', 'group', 'language', 'excluded', 'finished', 'order_index', 'clip_id',
-        'filename', 'is_repeat'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s', 'session_flags']));
+        'filename', 'is_repeat'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s'], paq_scale_columns($cfg), ['session_flags']));
     $iv = paq_interview_seconds($pdo);
+    $sc = paq_scale_answers($pdo);
     foreach ($all['presentations'] as $r) {
         if (!$r['rated']) continue;
         $p = $all['participants'][$r['participant_id']];
@@ -296,7 +336,7 @@ function paq_export_ratings($out, PDO $pdo, array $cfg): void {
             $p['stop_reason'] === 'completed' ? 1 : 0, $r['order_index'], $r['clip_id'],
             $all['clips'][$r['clip_id']]['filename'] ?? '', (int)$r['is_repeat']],
             array_map(fn($k) => $r[$k], PAQ_KEYS),
-            [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $iv[$r['presentation_id']] ?? '', $flags]));
+            [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $iv[$r['presentation_id']] ?? ''], paq_scale_cells($cfg, $sc[$r['presentation_id']] ?? []), [$flags]));
     }
 }
 

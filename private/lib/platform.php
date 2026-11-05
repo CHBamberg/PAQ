@@ -55,6 +55,14 @@ function platform_clip_steps(array $cfg, string $module = 'paq'): array {
     return array_values(array_filter($on, fn($id) => $id === 'paq' || (($mods[$id]['kind'] ?? '') === 'clip_step')));
 }
 
+/** Rating scales shown as steps on the clip page (manifest key "scale"): module id => ['points' => n, 'items' => [keys], 'subscales' => ..., 'total' => bool]. */
+function platform_clip_scales(array $cfg): array {
+    $mods = platform_modules($cfg['_private_dir']);
+    $res = [];
+    foreach (platform_clip_steps($cfg) as $id) if (!empty($mods[$id]['scale'])) $res[$id] = $mods[$id]['scale'];
+    return $res;
+}
+
 /** The first module a link runs (the one with the consent and the questions about the participant). Null if none is enabled. */
 function platform_active_module(array $cfg): ?string {
     $on = platform_enabled_modules($cfg);

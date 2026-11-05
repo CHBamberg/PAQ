@@ -96,3 +96,48 @@ def test_other_clip_pages_unchanged_without_interview(env):
     set_modules(env, ["paq"])
     pid = start(env)
     assert call(env, "next", pid=pid)[1]["item"]["steps"] == ["paq"]
+
+
+# ------------------------------------------------------------------ rating scales on the clip page (PRSS-SF, ROS)
+
+PAQ_ALL = {k: 3 for k in ["pleasant", "vibrant", "eventful", "chaotic", "annoying", "monotonous", "uneventful", "calm"]}
+
+
+def test_scales_are_listed_in_the_saved_order(env):
+    set_modules(env, ["prss", "paq", "ros"])
+    pid = start(env)
+    it = call(env, "next", pid=pid)[1]["item"]
+    assert it["steps"] == ["prss", "paq", "ros"]
+    assert it["scales"]["prss"]["points"] == 7 and it["scales"]["prss"]["items"] == ["prss1", "prss2", "prss3", "prss4", "prss5"]
+    assert len(it["scales"]["ros"]["items"]) == 6
+    assert "interview" not in it["scales"]
+
+
+def test_scale_answers_are_required_validated_and_stored(env):
+    set_modules(env, ["paq", "prss", "ros"])
+    pid = start(env)
+    it = call(env, "next", pid=pid)[1]["item"]
+    body = {"participant_id": pid, "presentation_id": it["presentation_id"], "ratings": PAQ_ALL, "language": "en", "rt_ms": 1000}
+    assert call(env, "response", "POST", body)[0] == 400                                            # scales missing
+    bad = {"prss": {f"prss{i}": 4 for i in range(1, 6)}, "ros": {f"ros{i}": 8 for i in range(1, 7)}}   # 8 is out of range
+    assert call(env, "response", "POST", {**body, "scales": bad})[0] == 400
+    assert sql(env, "SELECT COUNT(*) FROM ratings WHERE presentation_id = ?", it["presentation_id"])[0][0] == 0   # nothing half-saved
+    ok = {"prss": {"prss1": 7, "prss2": 3, "prss3": 4, "prss4": 5, "prss5": 3}, "ros": {f"ros{i}": i for i in range(1, 7)}}
+    assert call(env, "response", "POST", {**body, "scales": ok})[0] == 200
+    rows = dict(((m, k), v) for m, k, v in sql(env, "SELECT module_id, item_key, value FROM scale_answers WHERE presentation_id = ?", it["presentation_id"]))
+    assert rows[("prss", "prss1")] == 7 and rows[("ros", "ros6")] == 6 and len(rows) == 11
+
+
+def test_scale_scores_in_the_ratings_csv(env):
+    import http.cookiejar
+    o = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    o.open(f"{env['url']}/report.php", data=urllib.parse.urlencode({"password": "secret-pw"}).encode()).read()
+    text = o.open(f"{env['url']}/report.php?download=ratings&include_test=1").read().decode("utf-8-sig")
+    import csv, io
+    rows = list(csv.DictReader(io.StringIO(text)))
+    row = [r for r in rows if r["prss1"] == "7"][0]
+    assert row["prss_fascination"] == "5" and row["prss_being_away"] == "3" and row["prss_compatibility"] == "4" and row["prss_extent"] == "5"
+    assert row["prss_total"] == "4.4"                                                              # (7+3+4+5+3)/5
+    assert row["ros_relaxation_calmness"] == "3.333" and row["ros_attention_restoration"] == "2" and row["ros_clearing_thoughts"] == "4.5"
+    assert row["ros_total"] == "3.5"
+
