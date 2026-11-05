@@ -286,10 +286,26 @@ function paq_update_access_code(array $cfg, string $code, string $note, int $max
 }
 
 /** Remove a code. Refused if sessions were started with it (they would lose their group); end such a group with "valid until" instead. */
-function paq_delete_access_code(array $cfg, PDO $pdo, string $code): void {
+function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSessions = false): void {
     $want = paq_normalise_code($code);
     $n = paq_code_uses($pdo)[$want]['n'] ?? 0;
-    if ($n > 0) throw new InvalidArgumentException("$n session(s) were started with this code; deleting it would remove their group name. Set an end date in the past instead");
+    if ($n > 0 && !$withSessions) throw new InvalidArgumentException("$n session(s) were started with this code; deleting it would remove their group name. Set an end date in the past instead, or delete the group together with its sessions");
+    if ($n > 0) {                                           // permanent: the sessions of this group with all their data
+        paq_begin($pdo);
+        try {
+            $pids = "SELECT participant_id FROM participants WHERE access_code = " . $pdo->quote($want);
+            $pres = "SELECT presentation_id FROM presentations WHERE participant_id IN ($pids)";
+            $pdo->exec("DELETE FROM play_events WHERE presentation_id IN ($pres)");
+            $pdo->exec("DELETE FROM ratings WHERE presentation_id IN ($pres)");
+            $pdo->exec("UPDATE presentations SET repeat_of = NULL WHERE participant_id IN ($pids)");
+            $pdo->exec("DELETE FROM presentations WHERE participant_id IN ($pids)");
+            $pdo->exec("DELETE FROM participants WHERE access_code = " . $pdo->quote($want));
+            paq_commit($pdo);
+        } catch (Throwable $e) {
+            paq_rollback($pdo);
+            throw $e;
+        }
+    }
     foreach (['group_settings', 'group_texts', 'group_clips'] as $t) {
         try { $pdo->prepare("DELETE FROM $t WHERE gcode = ?")->execute([$want]); } catch (Throwable $e) { /* table missing */ }
     }

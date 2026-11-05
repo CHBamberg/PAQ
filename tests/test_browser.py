@@ -208,6 +208,6 @@ def test_admin_groups_tab_in_browser(site, pw):
         # a group with sessions: the confirmation page explains why it cannot be deleted
         if db(site, "SELECT COUNT(*) FROM participants WHERE access_code = ?", CODE.replace("-", ""))[0][0]:
             page.goto(f"{site['url']}/admin.php?tab=groups&delete={CODE.replace('-', '')}")
-            page.wait_for_selector("text=cannot be deleted")
+            page.wait_for_selector("text=Delete group and sessions")
     finally:
         ctx.close()

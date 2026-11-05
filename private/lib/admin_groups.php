@@ -93,8 +93,9 @@ function adm_group_admin_action(array $cfg0, PDO $pdo, array $post, string $act)
                 paq_update_access_code($cfg0, (string)($post['code'] ?? ''), $name, (int)($post['max'] ?? 0), $until, $test);
                 return [true, 'Group “' . trim($name) . '” saved.'];
             default:
-                paq_delete_access_code($cfg0, $pdo, (string)($post['code'] ?? ''));
-                return [true, 'Group deleted.'];
+                if (!empty($post['with_sessions']) && empty($post['understood'])) return [false, 'Not done: please tick the box to confirm.'];
+                paq_delete_access_code($cfg0, $pdo, (string)($post['code'] ?? ''), !empty($post['with_sessions']));
+                return [true, !empty($post['with_sessions']) ? 'Group and its sessions deleted.' : 'Group deleted.'];
         }
     } catch (Throwable $e) {
         return [false, 'Not done: ' . $e->getMessage()];
@@ -110,11 +111,19 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
     if ($del !== '' && isset($codes[$del])) {                       // confirmation page (no pop-up dialog, works in every browser)
         $n = (int)(paq_code_uses($pdo)[$del]['n'] ?? 0);
         $name = adm_h($codes[$del]['note'] ?? '');
-        if ($n > 0) return '<p><a href="admin.php?tab=groups">← all groups</a></p><div class="card"><b>' . $name . '</b> cannot be deleted: ' . $n . ' session(s) were started with its code. Set an end date in the past instead (the link then stops working and the data stays complete).</div>';
+        if ($n > 0) {
+            return '<p><a href="admin.php?tab=groups">← all groups</a></p><div class="card"><form method="post" action="admin.php?tab=groups">'
+                . '<input type="hidden" name="csrf" value="' . adm_h($csrf) . '"><input type="hidden" name="code" value="' . adm_h($del) . '"><input type="hidden" name="with_sessions" value="1">'
+                . '<p><b>' . $name . '</b> has ' . $n . ' session' . ($n > 1 ? 's' : '') . '. The usual way to retire a group is an end date in the past: the link stops working and the data stays.</p>'
+                . '<p>If these are test sessions, you can delete the group <b>together with its ' . $n . ' session' . ($n > 1 ? 's' : '') . '</b>: participants, ratings and play events are removed permanently and cannot be recovered. '
+                . 'Download the data first if you may need it (<a href="report.php?download=ratings">ratings</a>, <a href="report.php?download=participants">participants</a>).</p>'
+                . '<label class="chk"><input type="checkbox" name="understood" value="1" required> I understand that this cannot be undone</label><br>'
+                . '<button class="danger" name="action" value="delete_group">Delete group and sessions</button> <a class="btn sec" href="admin.php?tab=groups">Cancel</a></form></div>';
+        }
         return '<p><a href="admin.php?tab=groups">← all groups</a></p><div class="card"><form method="post" action="admin.php?tab=groups">'
             . '<input type="hidden" name="csrf" value="' . adm_h($csrf) . '"><input type="hidden" name="code" value="' . adm_h($del) . '">'
             . '<p>Delete the group <b>' . $name . '</b> (code ' . adm_h(substr($del, 0, 4) . '-' . substr($del, 4)) . ')? Its link stops working and its own settings, recordings and texts are removed.</p>'
-            . '<button name="action" value="delete_group">Yes, delete</button> <a href="admin.php?tab=groups" style="margin-left:10px">Cancel</a></form></div>';
+            . '<button name="action" value="delete_group">Yes, delete</button> <a class="btn sec" href="admin.php?tab=groups">Cancel</a></form></div>';
     }
     $mods = platform_modules($cfg0['_private_dir']);
     $site = paq_site_url($cfg0);
@@ -141,9 +150,9 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
             . '<td><input form="' . $f . '" name="test" type="checkbox" value="1"' . (paq_code_is_test($r) ? ' checked' : '') . '></td>'
             . '<td>' . $sessions . '</td>'
             . '<td>' . adm_h(implode(', ', $names) ?: '–') . ($own ? '' : ' <span class="mut">(study-wide)</span>') . '<br><span class="mut" style="font-size:12px">' . ($n ? $n . ' own value(s)' : 'no own values') . '</span></td>'
-            . '<td style="white-space:nowrap"><a href="admin.php?tab=groups&code=' . adm_h($c) . '">Configure</a> '
+            . '<td style="white-space:nowrap"><a class="btn" href="admin.php?tab=groups&code=' . adm_h($c) . '">Configure</a> '
             . '<button form="' . $f . '" name="action" value="edit_group">Save</button> '
-            . '<a href="admin.php?tab=groups&delete=' . adm_h($c) . '" style="margin-left:6px">Delete</a>'
+            . '<a class="btn danger" href="admin.php?tab=groups&delete=' . adm_h($c) . '">Delete</a>'
             . ($sessions > 0 ? '<br><span class="mut" style="font-size:12px">has ' . $sessions . ' session' . ($sessions > 1 ? 's' : '') . ': cannot be deleted</span>' : '') . '</td></tr>';
     }
     $untils = array_filter(array_map(fn($r) => trim((string)($r['valid_until'] ?? '')), $codes));

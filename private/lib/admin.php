@@ -257,6 +257,9 @@ input[type=text],input[type=number],input[type=file],select,textarea{font:inheri
 input[type=number]{width:140px}
 button{font:inherit;padding:8px 16px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer;margin-top:12px}
 button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
+button.danger,a.btn.danger{background:var(--err)}
+a.btn{display:inline-block;font:inherit;padding:8px 16px;border-radius:8px;background:var(--acc);color:#fff;text-decoration:none;margin-top:12px;box-sizing:border-box}
+a.btn.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
 .notice{background:var(--card);border-left:4px solid var(--acc);padding:8px 12px;border-radius:6px}.notice.err{border-color:var(--err);color:var(--err)}
 table{border-collapse:collapse;width:100%}td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .chk{display:inline-flex;gap:6px;align-items:center;font-weight:400;margin-right:14px}.warn{color:var(--err)}.mut{color:var(--mut)}

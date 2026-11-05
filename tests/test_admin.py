@@ -246,6 +246,17 @@ def test_group_add_edit_delete(env, adm):
     # a group with sessions cannot be deleted
     out = group_post(adm, [("action", "delete_group"), ("code", "LIMTCODE")])
     assert "Not done" in out and any(r["code"] == "LIMTCODE" for r in codes_csv(env))
+    # ... unless explicitly deleted together with its sessions (needs the confirmation box); other groups keep their data
+    n_other = db(env, "SELECT COUNT(*) FROM participants WHERE access_code <> 'LIMTCODE'")[0][0]
+    n_lim = db(env, "SELECT COUNT(*) FROM participants WHERE access_code = 'LIMTCODE'")[0][0]
+    assert n_lim > 0
+    out = group_post(adm, [("action", "delete_group"), ("code", "LIMTCODE"), ("with_sessions", "1")])
+    assert "Not done" in out and db(env, "SELECT COUNT(*) FROM participants WHERE access_code = 'LIMTCODE'")[0][0] == n_lim
+    out = group_post(adm, [("action", "delete_group"), ("code", "LIMTCODE"), ("with_sessions", "1"), ("understood", "1")])
+    assert "its sessions deleted" in out and not any(r["code"] == "LIMTCODE" for r in codes_csv(env))
+    assert db(env, "SELECT COUNT(*) FROM participants WHERE access_code = 'LIMTCODE'") == [(0,)]
+    assert db(env, "SELECT COUNT(*) FROM participants WHERE access_code <> 'LIMTCODE'")[0][0] == n_other
+    assert db(env, "SELECT COUNT(*) FROM presentations p LEFT JOIN participants q ON q.participant_id=p.participant_id WHERE q.participant_id IS NULL") == [(0,)]
     out = group_post(adm, [("action", "delete_group"), ("code", row["code"])])
     assert "deleted" in out and not any(r["code"] == row["code"] for r in codes_csv(env))
     # legacy: a group named "test" in a file without the column still counts as a test group
