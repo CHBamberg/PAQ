@@ -68,6 +68,7 @@ try {
     foreach (['include_test', 'include_marked', 'include_unfinished', 'include_repeats'] as $k) $opt[$k] = !empty($_GET[$k]);
     $isRgt = ($_GET['module'] ?? '') === 'rgt';
     if ($isRgt) $opt = array_intersect_key($opt, array_flip(['include_test', 'include_marked', 'include_unfinished']));
+    $opt['groups'] = isset($_GET['gsel']) ? array_values(array_map('strval', (array)($_GET['g'] ?? []))) : null;   // groups switched on (null = all)
     $page = $isRgt ? rgt_report_html($cfg, $pdo, $opt) : paq_report_html($cfg, $pdo, $opt);
     if (isset($_GET['embed'])) {                                               // shown inside the admin area (Report tab)
         $page = preg_replace('#<div style="float:right;font-size:13px">.*?</div>#s', '', $page, 1);

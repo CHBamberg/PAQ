@@ -141,3 +141,27 @@ def test_scale_scores_in_the_ratings_csv(env):
     assert row["ros_relaxation_calmness"] == "3.333" and row["ros_attention_restoration"] == "2" and row["ros_clearing_thoughts"] == "4.5"
     assert row["ros_total"] == "3.5"
 
+
+
+def test_report_groups_can_be_switched_off(env):
+    import http.cookiejar
+    import re
+    o = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    o.open(f"{env['url']}/report.php", data=urllib.parse.urlencode({"password": "secret-pw"}).encode()).read()
+
+    def data(query):
+        html = o.open(f"{env['url']}/report.php?include_test=1&include_unfinished=1&{query}").read().decode()
+        return json.loads(re.search(r"const D = (\{.*?\});\n", html, re.S).group(1))
+
+    d = data("")
+    assert "test" in d["all_groups"] and d["groups_on"] is None
+    assert any(s["included"] for s in d["sessions"])                          # all groups on by default
+    d = data("gsel=1")                                                        # every group switched off
+    assert d["groups_on"] == [] and not any(s["included"] for s in d["sessions"]) and not d["results"]
+    assert "test" in d["all_groups"]                                          # the list stays complete, so a group can be switched on again
+    d = data("gsel=1&g[]=test")
+    assert d["groups_on"] == ["test"] and any(s["included"] for s in d["sessions"])
+    d = data("gsel=1&g[]=nonexistent")
+    assert not any(s["included"] for s in d["sessions"])
+    html = o.open(f"{env['url']}/report.php?module=rgt&include_test=1&include_unfinished=1&gsel=1&g[]=nonexistent").read().decode()
+    assert "<b>0</b><span>sessions in the results" in html                    # the grid report accepts the same filter

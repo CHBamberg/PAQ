@@ -534,7 +534,7 @@ function showRating(item) {
   };
   const showMsg = (id, text) => {
     const m = document.getElementById(id);
-    if (typeof text === "string") m.textContent = text; else setText(m, text);
+    m.innerHTML = text;                                   // text comes from tx(): a span that follows language changes
     m.hidden = false;
   };
   const finishClip = async () => {
@@ -565,7 +565,7 @@ function showRating(item) {
       for (const k of sc.items) {
         const c = document.querySelector(`#tbl-${id} input[name=${id}_${k}]:checked`);
         if (!c) {
-          showMsg(`msg-${id}`, tx("rate_incomplete"));
+          showMsg(`msg-${id}`, tx("rate_incomplete_all"));
           document.querySelector(`#tbl-${id} tr[data-key=${k}]`).scrollIntoView({ block: "center" });
           return;
         }

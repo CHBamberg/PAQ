@@ -168,7 +168,8 @@
     "ros_item_3": "Ich fühle mich weniger gestresst.",
     "ros_item_4": "Ich fühle mich geistig erfrischt.",
     "ros_item_5": "Meine Gedanken sind klarer.",
-    "ros_item_6": "Ich empfinde ein Gefühl von Frieden."
+    "ros_item_6": "Ich empfinde ein Gefühl von Frieden.",
+    "rate_incomplete_all": "Bitte beantworten Sie jede Zeile."
   },
   "en": {
     "title": "Rating sound environments",
@@ -339,6 +340,7 @@
     "ros_item_3": "I feel less stressed.",
     "ros_item_4": "I feel mentally refreshed.",
     "ros_item_5": "My thoughts are clearer.",
-    "ros_item_6": "I feel a sense of peace."
+    "ros_item_6": "I feel a sense of peace.",
+    "rate_incomplete_all": "Please answer every row."
   }
 }

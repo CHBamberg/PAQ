@@ -150,6 +150,8 @@ def test_scales_and_interview_in_the_saved_order(site, pw):
     try:
         to_first_clip(page, site)
         before = db(site, "SELECT COUNT(*) FROM ratings")[0][0]
+        page.click("#submit")                                               # nothing answered yet
+        assert page.is_visible("#msg") and page.inner_text("#msg") == "Please answer all eight rows."
         rate(page); page.click("#submit")
         page.wait_for_selector("#step-prss", state="visible")
         assert not page.is_visible("#step-paq") and page.is_visible(".player")
@@ -157,6 +159,7 @@ def test_scales_and_interview_in_the_saved_order(site, pw):
         assert "fascinating qualities" in text and "Fascination" not in text and "Being-Away" not in text   # subscale names are not shown
         page.click("#go-prss")                                              # incomplete: stays
         assert page.is_visible("#msg-prss")
+        assert page.inner_text("#msg-prss") == "Please answer every row."        # plain text, no markup
         for k in range(1, 6):
             page.check(f"input[name=prss_prss{k}][value='5']")
         page.click("#go-prss")

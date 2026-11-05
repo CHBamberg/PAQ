@@ -95,6 +95,11 @@ const f = (x, d = 2) => (x == null ? "–" : Number(x).toFixed(d));
 $("#ver").textContent = D.study.config_version;
 $("#made").textContent = D.generated_at;
 for (const [k, v] of Object.entries(D.options)) { const el = document.querySelector(`input[name="${k}"]`); if (el) el.checked = v; }
+// groups: each one can be switched on or off (affects all sections of the report)
+if (D.all_groups.length) {
+  $("#opts").insertAdjacentHTML("beforeend", `<input type="hidden" name="gsel" value="1"><span class="muted">Groups:</span>`
+    + D.all_groups.slice().sort().map((g) => `<label><input type="checkbox" name="g[]" value="${esc(g)}"${D.groups_on === null || D.groups_on.includes(g) ? " checked" : ""}> ${esc(g)}</label>`).join(""));
+}
 document.querySelectorAll("#opts input").forEach((el) => el.addEventListener("change", () => $("#opts").submit()));
 
 // warnings

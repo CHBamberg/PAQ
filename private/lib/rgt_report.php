@@ -62,7 +62,8 @@ function rgt_report_html(array $cfg, PDO $pdo, array $opt): string {
     $d = rgt_report_load($pdo, $cfg);
     $all = $d['participants'];
     $in = array_filter($all, fn($p) => ($opt['include_test'] || !$p['is_test']) && ($opt['include_marked'] || !$p['excluded'])
-        && ($opt['include_unfinished'] || $p['finished_at']));
+        && ($opt['include_unfinished'] || $p['finished_at'])
+        && (($opt['groups'] ?? null) === null || in_array($p['group'], $opt['groups'], true)));
     $nCons = 0; $nNew = 0; $groups = []; $stop = [];
     foreach ($in as $p) {
         $c = array_filter($p['rows'], fn($r) => $r['construct_id']);
@@ -77,6 +78,13 @@ function rgt_report_html(array $cfg, PDO $pdo, array $opt): string {
     $tpl = (string)file_get_contents($cfg['_private_dir'] . '/report_template.html');
     $head = substr($tpl, 0, (int)strpos($tpl, '<body>') + 6);
     $head = str_replace('<title>PAQ analysis</title>', '<title>Repertory grid analysis</title>', $head);
+    $grpBoxes = '';
+    $names = array_values(array_unique(array_map(fn($p) => (string)$p['group'], $all)));
+    sort($names);
+    if ($names) {
+        $grpBoxes = '<input type="hidden" name="gsel" value="1"><span class="muted">Groups:</span>';
+        foreach ($names as $g) $grpBoxes .= '<label><input type="checkbox" name="g[]" value="' . rgt_h($g) . '"' . (($opt['groups'] ?? null) === null || in_array($g, $opt['groups'], true) ? ' checked' : '') . '> ' . rgt_h($g) . '</label>';
+    }
     $chk = fn($k, $label) => '<label><input type="checkbox" name="' . $k . '" value="1"' . (!empty($opt[$k]) ? ' checked' : '') . '> ' . $label . '</label>';
     $h = $head . '<header><div style="float:right;font-size:13px"><a href="admin.php">admin</a> · <a href="report.php?module=rgt">reload</a> · <a href="report.php?logout">log out</a></div>
 <h1>Repertory grid – analysis</h1>
@@ -84,6 +92,7 @@ function rgt_report_html(array $cfg, PDO $pdo, array $opt): string {
 <form class="controls" method="get" id="opts"><input type="hidden" name="module" value="rgt">'
         . $chk('include_test', 'include test groups') . $chk('include_marked', 'include sessions marked as excluded')
         . $chk('include_unfinished', 'include unfinished sessions')
+        . $grpBoxes
         . '<script>document.querySelectorAll("#opts input[type=checkbox]").forEach(function(c){c.onchange=function(){c.form.submit()}})</script></form><main>';
 
     $h .= '<h2>1 Participation</h2><div class="kpis">'

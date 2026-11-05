@@ -145,6 +145,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
         if ($isTest && empty($opt['include_test'])) $use = false;
         if ((int)$p['excluded'] === 1 && empty($opt['include_marked'])) $use = false;
         if (!$done && empty($opt['include_unfinished'])) $use = false;
+        if (($opt['groups'] ?? null) !== null && !in_array($p['group'], $opt['groups'], true)) $use = false;   // group switched off
         $rated = count(array_filter($rows, fn($r) => $r['rated']));
         $sessions[] = [
             'id' => $id, 'group' => $p['group'], 'language' => $p['language'], 'started_at' => $p['started_at'],
@@ -233,7 +234,9 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
         'generated_at' => paq_now(),
         'study' => ['config_version' => $cfg['study']['config_version'], 'n_clips' => (int)$pdo->query('SELECT COUNT(*) FROM clip_use WHERE module_id = \'paq\'')->fetchColumn(),
                     'attention' => (bool)$cfg['attention']['enabled'], 'max_mean_abs_diff' => (float)$cfg['attention']['max_mean_abs_diff']],
-        'options' => array_map('boolval', $opt),
+        'options' => array_map('boolval', array_diff_key($opt, ['groups' => 1])),
+        'all_groups' => array_values(array_unique(array_map(fn($p) => (string)$p['group'], $all['participants']))),
+        'groups_on' => $opt['groups'] ?? null,
         'kpi' => [
             'started' => count($sessions),
             'finished' => count(array_filter($sessions, fn($s) => $s['status'] === 'completed')),
