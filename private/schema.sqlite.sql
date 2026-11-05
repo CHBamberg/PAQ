@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS participants (
     config_snapshot    TEXT NOT NULL,
     user_agent         TEXT,
     access_code        TEXT,
+    person_id          TEXT,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
     excluded           INTEGER NOT NULL DEFAULT 0,
     exclusion_reason   TEXT
 );
@@ -160,6 +161,7 @@ CREATE TABLE IF NOT EXISTS rgt_participants (
     clip_mapping       TEXT NOT NULL,      -- JSON: set number -> clip_id
     user_agent         TEXT,
     access_code        TEXT,
+    person_id          TEXT,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
     excluded           INTEGER NOT NULL DEFAULT 0,
     exclusion_reason   TEXT
 );

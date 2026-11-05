@@ -29,6 +29,7 @@ KEYS = ["pleasant", "vibrant", "eventful", "chaotic", "annoying", "monotonous", 
 CODE = "TEST-CODE"      # group "pilot"
 LIMITED = "LIMT-CODE"    # group "limited" (2 sessions per IP and hour)
 TESTGRP = "TSTG-CODE"    # group "test"
+OPEN = "OPEN-CODE"       # group "open": no maximum, listening is enforced
 PASSWORD = "secret-pw"
 
 
@@ -188,6 +189,25 @@ def test_group_overrides_and_ip_limit(env):
     item = call(env, "next", pid=pid)[1]["item"]
     assert rate(env, pid, item, wait=False)[0] == 200
     assert call(env, "config", c=TESTGRP)[1]["group"] == "test"
+
+
+def test_test_group_can_answer_without_listening(env):
+    # a test group (column test of access_codes.csv): no play events at all, the answer is accepted and the page is told
+    cfg = call(env, "config", c=TESTGRP)[1]
+    assert cfg["test_group"] is True and cfg["require_full_play"] is False
+    pid = start(env, code=TESTGRP)[1]["participant_id"]
+    item = call(env, "next", pid=pid)[1]["item"]
+    s, _ = call(env, "response", "POST", {"participant_id": pid, "presentation_id": item["presentation_id"],
+                                          "ratings": {k: 3 for k in KEYS}, "language": "en", "rt_ms": 100})
+    assert s == 200
+    # a normal group still has to listen
+    cfg = call(env, "config", c=OPEN)[1]
+    assert cfg["test_group"] is False and cfg["require_full_play"] is True
+    pid = start(env, code=OPEN)[1]["participant_id"]
+    item = call(env, "next", pid=pid)[1]["item"]
+    s, d = call(env, "response", "POST", {"participant_id": pid, "presentation_id": item["presentation_id"],
+                                          "ratings": {k: 3 for k in KEYS}, "language": "en", "rt_ms": 100})
+    assert s == 400 and "played" in d["detail"]
 
 
 def test_no_session_for_unknown_participant(env):

@@ -45,7 +45,7 @@ def env(tmp_path_factory):
         (base / "public" / "audio" / f"clip_{i:02d}.flac").write_bytes(b"fLaC")
     (priv / "access_codes.csv").write_text(
         "code,max_uses,valid_until,note\n"
-        f"TESTCODE,3,,pilot\nLIMTCODE,0,,limited\nTSTGCODE,0,,test\nOLDCODE1,0,2000-01-01,old\n")
+        f"TESTCODE,3,,pilot\nLIMTCODE,0,,limited\nTSTGCODE,0,,test\nOLDCODE1,0,2000-01-01,old\nOPENCODE,0,,open\n")
     pw_hash = subprocess.run(["php", "-r", f"echo password_hash('{PASSWORD}', PASSWORD_DEFAULT);"],
                              capture_output=True, text=True, check=True).stdout
     (priv / "admin_token.hash").write_text(pw_hash)

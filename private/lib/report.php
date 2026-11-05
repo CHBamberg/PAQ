@@ -268,13 +268,13 @@ function paq_export_ratings($out, PDO $pdo, array $cfg): void {
     $all = paq_load_all($pdo, $cfg);
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
-    paq_csv_row($out, array_merge(['participant_id', 'group', 'language', 'excluded', 'finished', 'order_index', 'clip_id',
+    paq_csv_row($out, array_merge(['participant_id', 'person_id', 'group', 'language', 'excluded', 'finished', 'order_index', 'clip_id',
         'filename', 'is_repeat'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'session_flags']));
     foreach ($all['presentations'] as $r) {
         if (!$r['rated']) continue;
         $p = $all['participants'][$r['participant_id']];
         $flags = implode(' ', paq_flags($cfg, $p, $byPart[$r['participant_id']]));
-        paq_csv_row($out, array_merge([$p['participant_id'], $p['group'], $r['rating_language'] ?: $p['language'], $p['excluded'],
+        paq_csv_row($out, array_merge([$p['participant_id'], $p['person_id'], $p['group'], $r['rating_language'] ?: $p['language'], $p['excluded'],
             $p['stop_reason'] === 'completed' ? 1 : 0, $r['order_index'], $r['clip_id'],
             $all['clips'][$r['clip_id']]['filename'] ?? '', (int)$r['is_repeat']],
             array_map(fn($k) => $r[$k], PAQ_KEYS),
@@ -287,7 +287,7 @@ function paq_export_participants($out, PDO $pdo, array $cfg): void {
     $all = paq_load_all($pdo, $cfg);
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
-    $cols = ['participant_id', 'group', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason',
+    $cols = ['participant_id', 'person_id', 'group', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason',
         'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
         'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_rated', 'repeat_diff', 'flags']));

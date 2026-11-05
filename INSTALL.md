@@ -43,7 +43,7 @@ the git-ignored server files (`db_credentials.ini`, `admin_token.hash`, `access_
 
 ## 3. Before real data collection
 
-Work through "Open points" in `README.md` (German wording, scale direction, thresholds, consent text).
+Work through "Open points" in `README.md` (German wording, scale direction, thresholds, consent text). For the repertory grid, see "Settings to decide before real data collection" at the end of `README.md`.
 After the test phase delete the test sessions: `php private/backup.php`, then `php private/setup.php --reset-data`.
 Use `config_version` in `config.ini` to mark every change of settings.
 

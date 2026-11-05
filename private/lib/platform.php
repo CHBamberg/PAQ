@@ -39,7 +39,13 @@ function platform_enabled_modules(array $cfg): array {
     return array_values(array_filter($on, fn($id) => isset($mods[$id]) && $mods[$id]['status'] === 'ready'));
 }
 
-/** The module a link runs: the first enabled module (by manifest order). Null if none is enabled. */
+/** The modules a link runs, one after the other: the enabled modules in manifest order (PAQ before RGT). */
+function platform_run_modules(array $cfg): array {
+    $on = platform_enabled_modules($cfg);
+    return array_values(array_filter(array_keys(platform_modules($cfg['_private_dir'])), fn($id) => $id !== 'core' && in_array($id, $on, true)));
+}
+
+/** The first module a link runs (the one with the consent and the questions about the participant). Null if none is enabled. */
 function platform_active_module(array $cfg): ?string {
     $on = platform_enabled_modules($cfg);
     foreach (array_keys(platform_modules($cfg['_private_dir'])) as $id) if (in_array($id, $on, true)) return $id;

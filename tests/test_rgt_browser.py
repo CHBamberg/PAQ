@@ -57,7 +57,7 @@ def run_grid(page, url, interviewer=False):
         if page.query_selector("#credits"):
             break
         no_overflow(page, f"triad {n}", screens)
-        assert page.is_disabled(".clip[data-pos=A] .selbtn")              # nothing can be chosen before listening
+        assert not page.is_disabled(".clip[data-pos=A] .selbtn")          # test group: a clip can be chosen without listening
         for pos in "ABC":
             page.click(f".clip[data-pos={pos}] .playbtn")
             page.wait_for_selector(f".clip[data-pos={pos}] .status.ok", timeout=15000)
@@ -115,14 +115,9 @@ def test_wrong_interviewer_password(site, pw):
     ctx, page = new_page(pw, "desktop")
     try:
         page.goto(f"{site['url']}/?c={CODE}&mode=interviewer&lang=en")
+        page.wait_for_selector("#consent")
+        assert "TEST GROUP" in page.inner_text(".testbar")                # the group is a test group
         page.check("#consent"); page.fill("#pw", "nope"); page.click("#go")
-        page.wait_for_selector("input[name=age_group]")
-        for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
-            page.check(f"input[name={name}][value='{val}']")
-        page.click("#go")
-        page.wait_for_selector("input[name=device]")
-        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
-        page.click("#go")
         page.wait_for_selector("#again")                                  # "the password is not correct"
         page.click("#again")
         page.wait_for_selector("#pw")

@@ -39,7 +39,8 @@ function adm_group_action(array $cfg0, string $audioDir, PDO $pdo, array $post, 
         foreach ((array)($post['modules'] ?? []) as $id) if (is_string($id) && isset($mods[$id]) && $mods[$id]['status'] === 'ready') $on[] = $id;
         if (!$on) return [false, 'Choose at least one module (or use the study-wide modules).'];
         platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on], $g);
-        return [true, 'Modules of the group: ' . implode(', ', $on) . '.'];
+        $msg = 'Modules of the group: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.');
+        return [true, $msg];
     }
     if ($act === 'group_settings') return adm_save_settings($cfg0, $pdo, $post, $g);
     if ($act === 'group_texts') {
@@ -192,7 +193,7 @@ function adm_page_group(array $cfg0, array $study, PDO $pdo, string $audioDir, s
                 . ($m['status'] === 'ready' ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
                 . ($m['status'] === 'ready' ? '' : ' <span class="mut">not available yet</span>') . '</div>';
         }
-        return $h . adm_form($csrf, $inner . '<p class="help">A link runs one module. If several are ticked, the first in this list is used (PAQ before the repertory grid), so tick only the one this group should do. Modules that are not available yet cannot be ticked.</p><button>Save modules</button>', 'group_modules');
+        return $h . adm_form($csrf, $inner . '<p class="help">If several modules are ticked, participants do them one after the other in the order of this list (PAQ, then repertory grid). Consent, questions about the person, listening situation and volume are asked once. Modules that are not available yet cannot be ticked.</p><button>Save modules</button>', 'group_modules');
     }
     if ($part === 'settings') {
         return $h . adm_page_settings($cfgG, $csrf, ['defs' => platform_group_defs($cfg0['_private_dir']), 'action' => 'group_settings', 'hidden' => $hidden,

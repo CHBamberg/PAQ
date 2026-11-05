@@ -111,9 +111,17 @@ See [LICENSE](LICENSE).
 Settings, modules, recordings, PAQ terms and texts can be edited online at `admin.php` (same password as `report.php`). See ARCHITECTURE.md.
 
 Tests: install PHP 8.1+ (macOS: `brew install php`), then `pip install pytest playwright && playwright install chromium`, then `pytest tests/`. Without PHP the tests are skipped. The browser test plays the questionnaire from start to end on desktop and phone profiles (see ARCHITECTURE.md).
+The repertory grid has its own tests: `pytest tests/test_rgt.py tests/test_rgt_browser.py` (API, report, interviewer mode; a full session in Chromium). One test checks the embedding model in the browser and is skipped unless the model files are in `public/` (`python3 scripts/fetch_assets.py`, about 160 MB, gitignored). The whole suite takes about 2 minutes.
 
 ### Repertory grid module
 
-The repertory grid (triadic elicitation of constructs, interviewer mode, repetition check) is a second module. Tick it for a group under Groups > Modules
-(a link runs one module). For the repetition check with the embedding model, download the model files once with `python3 scripts/fetch_assets.py --out <web folder>`
+The repertory grid (triadic elicitation of constructs, interviewer mode, repetition check) is a second module. Tick it for a group under Groups > Modules;
+if PAQ and the grid are both ticked, participants do them one after the other (PAQ first). For the repetition check with the embedding model, download the model files once with `python3 scripts/fetch_assets.py --out <web folder>`
 (about 160 MB; not in git). Without them the check compares the text. Details: ARCHITECTURE.md.
+
+**Settings to decide before real data collection (repertory grid).** The values in `[rgt]` marked TEST were copied from the standalone site and are not validated:
+`threshold_embedding` and `threshold_text` (similarity at or above which a construct counts as a repetition; higher = fewer repetitions flagged, longer sessions),
+`min_triads` (no saturation stop before this many triads), `consecutive_not_new` (stop after this many triads in a row without a new construct) and
+`time_limit_min` (minutes from the first triad; match the duration told to participants). Calibrate with a pilot in interviewer mode: compare `auto_is_new`
+with the interviewer's `judged_new` and the `similarity_score` in the constructs CSV, then raise the threshold if too many different constructs are flagged as
+repetitions, lower it if repetitions are missed. Change the values in admin > Settings (per group in admin > Groups).

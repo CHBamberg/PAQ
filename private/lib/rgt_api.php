@@ -120,15 +120,20 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
             $mode = 'interviewer';
         }
         $code = null;
+        $person = null;                                          // set if this is the second module of a person
         if ($mode === 'online') {
-            if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
-            if ($cfg['access']['require_code']) {
-                $code = paq_normalise_code((string)($b['access_code'] ?? ''));
-                $status = paq_code_status($pdo, $cfg, $code);
-                if ($status !== 'ok') fail(403, "access_code_$status");
+            if ($cfg['access']['require_code']) $code = paq_normalise_code((string)($b['access_code'] ?? ''));
+            $person = follow_up_person($pdo, $b, $code);
+            if ($person === null) {
+                if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
+                if ($cfg['access']['require_code']) {
+                    $status = paq_code_status($pdo, $cfg, $code);
+                    if ($status !== 'ok') fail(403, "access_code_$status");
+                }
             }
         } else {
             $code = paq_normalise_code((string)($b['access_code'] ?? '')) ?: null;
+            $person = follow_up_person($pdo, $b, $code);
         }
         $ids = platform_clip_ids($pdo, $cfg, 'rgt', $audioDir);
         if (count($ids) < 3) fail(503, 'no_clips');
@@ -142,18 +147,18 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
             $pdo->prepare('INSERT INTO rgt_participants (participant_id, mode, invited_mode, language, started_at, headphones_model,
                 hearing_problems, config_version, config_snapshot, clip_mapping, user_agent, access_code,
                 listening_device, listening_environment, age_group, gender, first_language, first_language_other,
-                sound_expertise, residence)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
+                sound_expertise, residence, person_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
                 $pid, $mode, $invited, $lang, paq_now(), str_or_null($b['headphones_model'] ?? null, 200),
                 str_or_null($b['hearing_problems'] ?? null, 200), (string)$cfg['study']['config_version'],
                 json_encode($snapshot, JSON_UNESCAPED_UNICODE), json_encode($mapping),
                 str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500), $code,
                 in_array($b['listening_device'] ?? null, ['headphones', 'speakers'], true) ? $b['listening_device'] : null,
                 in_array($b['listening_environment'] ?? null, ['quiet', 'some_noise', 'noisy'], true) ? $b['listening_environment'] : null,
-                ...demographics($b)]);
+                ...demographics($b), $person ?? $pid]);
             $ins = $pdo->prepare('INSERT INTO rgt_triads (participant_id, order_index, set_number, pos_a, pos_b, pos_c) VALUES (?,?,?,?,?,?)');
             foreach ($plan as $row) $ins->execute([$pid, $row['order_index'], $row['set_number'], ...$row['clips']]);
-            if ($mode === 'online') paq_ip_record($pdo, $cfg);
+            if ($mode === 'online' && $person === null) paq_ip_record($pdo, $cfg);
             paq_commit($pdo);
         } catch (Throwable $e) {
             paq_rollback($pdo);
@@ -166,7 +171,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
 
     case 'GET state':
         $p = rgt_participant($pdo, (string)($_GET['pid'] ?? ''));
-        out(['mode' => $p['mode'], 'language' => $p['language'], 'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']]);
+        out(['module' => 'rgt', 'mode' => $p['mode'], 'language' => $p['language'], 'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']]);
 
     case 'GET next':
         $p = rgt_participant($pdo, (string)($_GET['pid'] ?? ''));

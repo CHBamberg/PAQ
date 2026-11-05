@@ -8,11 +8,13 @@ import { preload, embedPoles } from "./embedder.js";
 const app = document.getElementById("app");
 const N_PROMPTS = 6;
 
-S.hooks.afterConsent = () => {
-  if (S.cfg.similarity.backend === "embedding") preload(S.cfg.similarity.model);   // load the model while the participant reads
+S.impl.rgt = {
+  afterConsent: () => {
+    if (S.cfg.similarity && S.cfg.similarity.backend === "embedding") preload(S.cfg.similarity.model);   // load the model while the participant reads
+  },
+  instructions: showInstructions,
+  next: loadNext,
 };
-S.hooks.instructions = showInstructions;
-S.hooks.next = loadNext;
 
 function showInstructions() {
   render(`<div class="panel"><h1>${tx("instr_title")}</h1><p>${tx("instr_text")}</p>

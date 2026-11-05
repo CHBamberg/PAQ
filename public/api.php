@@ -125,6 +125,25 @@ function demographics(array $b): array {
     return [$v['age_group'], $v['gender'], $v['first_language'], $other, $v['sound_expertise'], $v['residence']];
 }
 
+/**
+ * A later module of a person who has already finished an earlier one: the browser sends the person_id of that session.
+ * Returns the person id, or null for a new person. The earlier session must be finished and have the same group code.
+ */
+function follow_up_person(PDO $pdo, array $b, ?string $code): ?string {
+    $first = (string)($b['person_id'] ?? '');
+    if ($first === '') return null;
+    foreach (['participants', 'rgt_participants'] as $table) {
+        $st = $pdo->prepare("SELECT participant_id, person_id, access_code, finished_at FROM $table WHERE participant_id = ?");
+        $st->execute([$first]);
+        $r = $st->fetch();
+        if (!$r) continue;
+        if ($r['finished_at'] === null) fail(409, 'the earlier part is not finished');
+        if (paq_normalise_code((string)($r['access_code'] ?? '')) !== paq_normalise_code((string)($code ?? ''))) fail(403, 'invalid follow-up');
+        return $r['person_id'] ?: $r['participant_id'];
+    }
+    fail(404, 'unknown person');
+}
+
 // ------------------------------------------------------------------ routes
 
 $route = $_GET['r'] ?? '';
@@ -132,27 +151,50 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 // group settings ([group.NAME] in config.ini): by the code in the link, or by the participant's code
 $groupCode = isset($_GET['c']) ? (string)$_GET['c'] : null;
-if ($groupCode === null) {
-    $raw = $method === 'POST' ? (json_decode(file_get_contents('php://input') ?: '{}', true) ?: []) : [];
-    $pidForGroup = (string)($_GET['pid'] ?? ($raw['participant_id'] ?? ''));
-    if (isset($raw['access_code']) && is_string($raw['access_code'])) $groupCode = $raw['access_code'];
-    elseif ($pidForGroup !== '') {
-        foreach (['participants', 'rgt_participants'] as $table) {       // the participant belongs to the PAQ or the RGT module
-            try {
-                $st = $pdo->prepare("SELECT access_code FROM $table WHERE participant_id = ?");
-                $st->execute([$pidForGroup]);
-                $groupCode = $st->fetchColumn() ?: null;
-            } catch (Throwable $e) { $groupCode = null; }
-            if ($groupCode !== null) break;
-        }
+$raw = $method === 'POST' ? (json_decode(file_get_contents('php://input') ?: '{}', true) ?: []) : [];
+$pidForGroup = (string)($_GET['pid'] ?? ($raw['participant_id'] ?? ''));
+$pidModule = null;                                   // module of the session a request is about
+if ($pidForGroup !== '') {
+    foreach (['participants' => 'paq', 'rgt_participants' => 'rgt'] as $table => $mod) {
+        try {
+            $st = $pdo->prepare("SELECT access_code FROM $table WHERE participant_id = ?");
+            $st->execute([$pidForGroup]);
+            $row = $st->fetch();
+        } catch (Throwable $e) { $row = false; }
+        if ($row) { $pidModule = $mod; if ($groupCode === null) $groupCode = $row['access_code'] ?: null; break; }
     }
 }
+if ($groupCode === null && isset($raw['access_code']) && is_string($raw['access_code'])) $groupCode = $raw['access_code'];
 $cfg = platform_apply_group_db($cfg, $pdo, $groupCode);       // group settings from the admin area
 $cfg = paq_apply_group($cfg, $groupCode);                    // then [group.NAME] from config.ini
 
+// Test groups (access_codes.csv, column test): listening is not enforced, so a tester can answer without waiting for the recordings.
+$cfg['_test_group'] = false;
+if ($groupCode !== null && $groupCode !== '') {
+    $codeRow = paq_access_codes($cfg)[paq_normalise_code($groupCode)] ?? null;
+    if ($codeRow && paq_code_is_test($codeRow)) {
+        $cfg['_test_group'] = true;
+        $cfg['stimuli']['require_full_play'] = false;
+        $cfg['rgt']['require_full_play'] = false;
+        $cfg['access']['min_play_fraction'] = 0.0;
+    }
+}
+
 // a link runs one module: the first enabled one (PAQ before RGT)
-if (platform_active_module($cfg) === 'rgt') {
-    require $privateDir . '/lib/rgt_api.php';
+// a link runs all its modules one after the other; a request goes to the module it is about
+$runModules = platform_run_modules($cfg);
+$cfg['_run_modules'] = $runModules;
+$module = $runModules[0] ?? 'paq';
+if ($pidModule !== null) $module = $pidModule;
+elseif ($route === 'config' && isset($_GET['module'])) $module = (string)$_GET['module'];
+elseif ($method === 'POST' && $route === 'session' && isset($raw['module'])) $module = (string)$raw['module'];
+if ($runModules && !in_array($module, $runModules, true)) fail(400, 'module not available');
+if ($route === 'interviewer_check') {                 // the interviewer password is checked before anything is asked
+    require_once $privateDir . '/lib/rgt_api.php';
+    out(['ok' => in_array('rgt', $runModules, true) && (bool)$cfg['rgt']['interviewer_enabled'] && rgt_interviewer_ok($cfg)]);
+}
+if ($module === 'rgt') {
+    require_once $privateDir . '/lib/rgt_api.php';
     rgt_serve($cfg, $pdo, $route, $method, __DIR__ . '/audio');
 }
 
@@ -176,13 +218,15 @@ case 'POST session':
     $lang = (string)($b['language'] ?? '');
     if (!in_array($lang, paq_offered_languages($cfg), true)) fail(400, 'unsupported language');
     $invited = in_array($b['invited_mode'] ?? null, ['online', 'in_person'], true) ? $b['invited_mode'] : null;
-    // rate limit per IP and group code from the invitation link
-    if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
-    $code = null;
-    if ($cfg['access']['require_code']) {
-        $code = paq_normalise_code((string)($b['access_code'] ?? ''));
-        $status = paq_code_status($pdo, $cfg, $code);
-        if ($status !== 'ok') fail(403, "access_code_$status");
+    $code = $cfg['access']['require_code'] ? paq_normalise_code((string)($b['access_code'] ?? '')) : null;
+    $person = follow_up_person($pdo, $b, $code);                // set if this is the second module of a person
+    if ($person === null) {
+        // rate limit per IP and group code from the invitation link
+        if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
+        if ($cfg['access']['require_code']) {
+            $status = paq_code_status($pdo, $cfg, $code);
+            if ($status !== 'ok') fail(403, "access_code_$status");
+        }
     }
     paq_begin($pdo);
     try {
@@ -207,15 +251,15 @@ case 'POST session':
         $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,
             headphones_model, hearing_problems, config_version, config_snapshot, user_agent, access_code,
             listening_device, listening_environment, age_group, gender, first_language, first_language_other,
-            sound_expertise, residence)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
+            sound_expertise, residence, person_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
             $pid, $invited, $lang, paq_now(),
             str_or_null($b['headphones_model'] ?? null, 200), str_or_null($b['hearing_problems'] ?? null, 200),
             (string)$cfg['study']['config_version'], json_encode($snapshot, JSON_UNESCAPED_UNICODE),
             str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500), $code,
             in_array($b['listening_device'] ?? null, ['headphones', 'speakers'], true) ? $b['listening_device'] : null,
             in_array($b['listening_environment'] ?? null, ['quiet', 'some_noise', 'noisy'], true) ? $b['listening_environment'] : null,
-            ...demographics($b)]);
+            ...demographics($b), $person ?? $pid]);
         $ins = $pdo->prepare('INSERT INTO presentations (participant_id, order_index, clip_id, is_repeat, repeat_of, item_order)
             VALUES (?,?,?,?,?,?)');
         $ids = [];                                   // order_index => presentation_id
@@ -224,7 +268,7 @@ case 'POST session':
                 $row['repeat_of'] !== null ? $ids[$row['repeat_of']] : null, json_encode($row['item_order'])]);
             $ids[$row['order_index']] = (int)$pdo->lastInsertId();
         }
-        paq_ip_record($pdo, $cfg);
+        if ($person === null) paq_ip_record($pdo, $cfg);
         paq_commit($pdo);
     } catch (Throwable $e) {
         paq_rollback($pdo);
@@ -235,7 +279,7 @@ case 'POST session':
 
 case 'GET state':
     $p = participant($pdo, (string)($_GET['pid'] ?? ''));
-    out(['language' => $p['language'],
+    out(['module' => 'paq', 'language' => $p['language'],
          'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']]);
 
 case 'GET next':

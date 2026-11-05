@@ -144,7 +144,10 @@
     "rgt_prompt": "Wählen Sie die zwei Aufnahmen, die sich am meisten ähneln.",
     "iv_q_1": "Was meinen Sie damit genau?",
     "iv_q_2": "Können Sie ein Beispiel nennen?",
-    "iv_q_3": "Woran hören Sie das?"
+    "iv_q_3": "Woran hören Sie das?",
+    "part_title": "Teil {n} von {total}",
+    "part_text": "Der vorherige Teil ist abgeschlossen. Es folgt der nächste Teil der Studie.",
+    "rgt_part_text": "Der vorherige Teil ist abgeschlossen. Im nächsten Teil hören Sie jeweils drei Aufnahmen und vergleichen sie miteinander."
   },
   "en": {
     "title": "Rating sound environments",
@@ -291,6 +294,9 @@
     "rgt_prompt": "Choose the two recordings that are most alike.",
     "iv_q_1": "What exactly do you mean by that?",
     "iv_q_2": "Can you give an example?",
-    "iv_q_3": "What do you hear that makes you say so?"
+    "iv_q_3": "What do you hear that makes you say so?",
+    "part_title": "Part {n} of {total}",
+    "part_text": "The previous part is finished. The next part of the study follows.",
+    "rgt_part_text": "The previous part is finished. In the next part you will hear three recordings at a time and compare them."
   }
 }

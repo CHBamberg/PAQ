@@ -78,7 +78,8 @@ function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
         if (is_string($id) && isset($mods[$id]) && $mods[$id]['status'] === 'ready') $on[] = $id;
     }
     platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on]);
-    return [true, $on ? 'Modules saved: ' . implode(', ', $on) . '.' : 'All modules are off now: participants see a notice.'];
+    $msg = $on ? 'Modules saved: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.') : 'All modules are off now: participants see a notice.';
+    return [true, $msg];
 }
 
 /** Registered clips with the modules that offer them: clip_id, filename, label, used (ratings), modules (list). */
@@ -357,7 +358,7 @@ function adm_page_modules(array $cfg, string $csrf): string {
         $inner .= '<div class="card"><label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . (in_array($id, $on, true) ? ' checked' : '') . ($ready ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
             . ($ready ? '' : ' <span class="mut">not available yet</span>') . '<p class="help">' . adm_h($m['description'] ?? '') . '</p></div>';
     }
-    return adm_form($csrf, $inner . '<p class="help">A link runs one module. If several are ticked, the first in this list is used (PAQ before the repertory grid), so tick only the one this group should do. Groups can have their own modules (tab Groups).</p><button>Save modules</button>', 'save_modules');
+    return adm_form($csrf, $inner . '<p class="help">If several modules are ticked, participants do them one after the other in the order of this list (PAQ, then repertory grid). Consent, questions about the person, listening situation and volume are asked once. Groups can have their own modules (tab Groups).</p><button>Save modules</button>', 'save_modules');
 }
 
 function adm_page_clips(array $cfg, PDO $pdo, string $audioDir, string $csrf): string {

@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS participants (
     config_snapshot    MEDIUMTEXT NOT NULL,
     user_agent         VARCHAR(500) NULL,
     access_code        VARCHAR(50) NULL,           -- group code from the invitation link
+    person_id          VARCHAR(32) NULL,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
     excluded           TINYINT NOT NULL DEFAULT 0,
     exclusion_reason   VARCHAR(500) NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -168,6 +169,7 @@ CREATE TABLE IF NOT EXISTS rgt_participants (
     clip_mapping       TEXT NOT NULL,              -- JSON: set number -> clip_id
     user_agent         VARCHAR(500) NULL,
     access_code        VARCHAR(50) NULL,
+    person_id          VARCHAR(32) NULL,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
     excluded           TINYINT NOT NULL DEFAULT 0,
     exclusion_reason   VARCHAR(500) NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

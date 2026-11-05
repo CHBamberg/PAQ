@@ -1,7 +1,7 @@
 # Modular soundscape survey tool – architecture (branch `modular-tool`)
 
 Status: two modules run on a small platform layer: the PAQ rating study and the repertory grid (RGT) elicitation, ported from
-the standalone `rtg_create_labels` site. A link runs one module (see "Modules in a group").
+the standalone `rtg_create_labels` site. A link can run both, one after the other (see "Modules in a group").
 
 ## Layers
 
@@ -69,11 +69,19 @@ the same module with different recordings, texts and settings, or different modu
 Deleting a group deletes its configuration; renaming keeps it (the key is the code). PAQ terms and the clip registry stay study-wide.
 ## Modules in a group
 
-A link (group) runs **one** module: the first enabled one in manifest order (`order` in `module.json`: PAQ before RGT). To run RGT in a group, tick only
-RGT under Groups > Modules (or switch PAQ off for the whole study). Running several modules one after another in one link is not built.
-Participants of both modules count against a group's maximum number of sessions. `public/api.php` hands the requests of an RGT link to
-`private/lib/rgt_api.php`; the browser loads `static/rgt.js` after reading the configuration (`module: "rgt"`), which replaces the steps after the volume page.
-Texts of a module can replace shared texts with the key `<module>_<key>` (e.g. `rgt_welcome_text`).
+A link (group) runs **all its enabled modules one after the other**, in manifest order (`order` in `module.json`: PAQ, then RGT). Consent, the questions about the person,
+the listening situation and the volume page come once, at the start. When a module is finished the browser shows "Part 2 of 2" and starts the next module with the
+configuration of that module (`api.php?r=config&module=rgt`); the next session is created at that moment, so a reload continues in the new part.
+
+- **Linking**: the sessions of one person share `person_id` (= `participant_id` of the first session) in `participants` and `rgt_participants`; the CSV exports contain it.
+  The demographic and listening answers are stored in both sessions.
+- **Code uses**: one person counts once against a group's maximum, however many modules they do. A later module may only start if the earlier session is finished and has
+  the same group code (`follow_up_person()` in `public/api.php`); it is not counted again by the IP limit.
+- **Routing**: `public/api.php` sends a request to the module of its session (`state` returns it); `config` takes `module=`, `POST session` takes `module` in the body.
+- **Interviewer mode** (`&mode=interviewer`) applies to the repertory grid part; the password is checked at the welcome page (`interviewer_check`), so a wrong password is noticed before the PAQ part.
+- Texts of a module can replace shared texts with the key `<module>_<key>` (e.g. `rgt_welcome_text`, `rgt_part_text`); they apply while that module runs.
+- The order of the modules is fixed by the manifests; choosing the order per group is not built.
+- **Test groups** (column `test` of access_codes.csv): the "play to the end" rule is switched off for PAQ and RGT, and a bar "TEST GROUP" is shown. Other groups still enforce it.
 
 ## Repertory grid module
 
@@ -110,7 +118,7 @@ report, deleting a group), `test_rgt_browser.py` (grid sessions in Chromium; the
 
 ## Not done yet / open decisions
 
-1. **RGT module**: elicitation is ported (see above). Open: the rating stage (rating the constructs on the recordings), several modules in sequence in one link.
+1. **RGT module**: elicitation is ported (see above). Open: the rating stage (rating the constructs on the recordings).
 2. **Per-group settings** (`[group.NAME]`) are still edited in `config.ini`; the admin shows only the study-wide values.
 3. **Group codes** are still `private/access_codes.csv` (the report page creates them); moving them to the database would allow editing in the admin.
 4. **Several studies on one installation** (separate databases/settings per study) is not planned yet; today one installation = one study.

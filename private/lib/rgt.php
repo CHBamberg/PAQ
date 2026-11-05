@@ -209,6 +209,8 @@ function rgt_public_config(array $c): array {
                         'thinking_prompts' => (bool)$r['thinking_prompts'],
                         'no_difference_delay_s' => (int)$r['no_difference_delay_s']],
         'group' => $c['_group'] ?? null,
+        'test_group' => !empty($c['_test_group']),
+        'modules' => $c['_run_modules'] ?? [],
         'module_enabled' => true,
         'texts' => $c['_texts'] ?? new stdClass(),
         'similarity' => ['backend' => $r['similarity_backend'], 'model' => $r['embedding_model'], 'wait_s' => (float)$r['embedding_wait_s']],

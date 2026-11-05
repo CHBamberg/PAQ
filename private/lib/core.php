@@ -85,6 +85,11 @@ function paq_init_db(array $cfg): void {
     foreach (array_filter(array_map('trim', explode(';', $schema))) as $stmt) {
         $pdo->exec($stmt);
     }
+    // databases from before modules could run one after the other: person_id links the sessions of one person
+    foreach (['participants', 'rgt_participants'] as $table) {
+        try { $pdo->query("SELECT person_id FROM $table LIMIT 1"); }
+        catch (Throwable $e) { $pdo->exec("ALTER TABLE $table ADD COLUMN person_id " . (paq_is_sqlite($pdo) ? 'TEXT' : 'VARCHAR(32) NULL')); }
+    }
     // clips and PAQ terms are managed in the admin area; the CSV files only seed empty tables
     paq_begin($pdo);
     try {
@@ -344,16 +349,21 @@ function paq_code_status(PDO $pdo, array $cfg, string $code): string {
 }
 
 function paq_code_uses(PDO $pdo): array {
-    $out = [];
-    foreach (['participants', 'rgt_participants'] as $table) {          // a group runs the PAQ or the RGT module
+    // one use = one person; the sessions of the modules a person went through (PAQ, then RGT) share a person_id
+    $persons = [];                                                      // person key => [code, all sessions finished]
+    foreach (['participants', 'rgt_participants'] as $table) {
         try {
-            $rows = $pdo->query("SELECT access_code, COUNT(*) AS n, SUM(CASE WHEN finished_at IS NOT NULL THEN 1 ELSE 0 END) AS done
-                FROM $table WHERE access_code IS NOT NULL GROUP BY access_code")->fetchAll();
+            $rows = $pdo->query("SELECT COALESCE(person_id, participant_id) AS person, access_code, finished_at FROM $table WHERE access_code IS NOT NULL")->fetchAll();
         } catch (Throwable $e) { continue; }                           // table missing before setup.php has run
         foreach ($rows as $r) {
-            $out[$r['access_code']]['n'] = ($out[$r['access_code']]['n'] ?? 0) + (int)$r['n'];
-            $out[$r['access_code']]['done'] = ($out[$r['access_code']]['done'] ?? 0) + (int)$r['done'];
+            $k = $r['person'];
+            $persons[$k] = ['code' => $r['access_code'], 'done' => ($persons[$k]['done'] ?? true) && $r['finished_at'] !== null];
         }
+    }
+    $out = [];
+    foreach ($persons as $p) {
+        $out[$p['code']]['n'] = ($out[$p['code']]['n'] ?? 0) + 1;
+        $out[$p['code']]['done'] = ($out[$p['code']]['done'] ?? 0) + ($p['done'] ? 1 : 0);
     }
     return $out;
 }

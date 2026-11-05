@@ -10,6 +10,7 @@ import urllib.request
 import pytest
 
 TESTGRP = "TSTG-CODE"        # group "test": min_play_fraction = 0
+OPEN = "OPEN-CODE"          # normal group, no maximum: listening is enforced
 PASSWORD = "secret-pw"
 
 
@@ -79,12 +80,27 @@ def test_session_builds_triads_that_cover_all_pairs(env):
     assert len(pairs) == 21 and {c for r in rows for c in r} == {1, 2, 3, 4, 5, 6, 7}
 
 
-def test_listening_is_required_and_answers_are_checked(env):
+def test_test_group_skips_the_listening_check(env):
+    assert call(env, "config", c=TESTGRP)[1]["test_group"] is True
+    pid = session(env)[1]["participant_id"]
+    triad = call(env, "next", pid=pid)[1]["triad"]
+    assert answer(env, pid, triad)[0] == 200                       # no clip played
+    pid = session(env, code=OPEN)[1]["participant_id"]             # a normal group
+    triad = call(env, "next", pid=pid)[1]["triad"]
+    assert answer(env, pid, triad)[0] == 400
+
+
+def test_listening_is_required_in_normal_groups(env):
+    pid = session(env, code=OPEN)[1]["participant_id"]
+    triad = call(env, "next", pid=pid)[1]["triad"]
+    s, r = answer(env, pid, triad)
+    assert s == 400 and "played" in r["detail"]                    # no clip was played
+
+
+def test_answers_are_checked(env):
     pid = session(env)[1]["participant_id"]
     triad = call(env, "next", pid=pid)[1]["triad"]
     assert triad["n_done"] == 0 and [c["position"] for c in triad["clips"]] == ["A", "B", "C"]
-    s, r = answer(env, pid, triad)
-    assert s == 400 and "played" in r["detail"]                    # no clip was played
     hear(env, pid, triad)
     assert answer(env, pid, triad, sim="", con="loud")[0] == 400   # empty pole
     assert answer(env, pid, triad, sim="x" * 61)[0] == 400         # longer than max_chars
@@ -206,7 +222,7 @@ def test_report_and_downloads(env):
     assert "No sessions yet" in html
     s, csv_text = a.get("/report.php?download=rgt_constructs")
     lines = csv_text.lstrip("﻿").splitlines()
-    assert lines[0].startswith("participant_id,group,mode") and len(lines) > 10
+    assert lines[0].startswith("participant_id,person_id,group,mode") and len(lines) > 10
     assert "interviewer" in csv_text and "ok" in csv_text                # the interviewer's judgement and note
     s, csv_text = a.get("/report.php?download=rgt_participants")
     assert "user_agent" not in csv_text and "config_snapshot" not in csv_text

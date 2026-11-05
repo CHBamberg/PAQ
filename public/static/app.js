@@ -17,8 +17,19 @@ const S = {
   module: "paq",        // the module this link runs (from the configuration)
   mode: "online",       // RGT only: "interviewer" with ?mode=interviewer
   token: null,          // interviewer password (header of every request)
-  hooks: {},            // set by a module script (static/rgt.js) to replace the PAQ steps after the volume page
+  modules: ["paq"],     // the modules of this link, run one after the other
+  impl: { paq: {} },    // per module: afterConsent(), instructions(), next() (a module script, e.g. static/rgt.js, registers itself here)
+  hooks: {},            // impl of the current module
+  personId: null,       // id of the first session of this person; links the sessions of the modules
+  profile: null,        // answers about the person and the listening situation, sent again when the next module starts
 };
+
+/** Switch to a module: its steps and its configuration. */
+async function useModule(id, fetchConfig = true) {
+  if (fetchConfig) S.cfg = await api("config", { query: { ...(S.code ? { c: S.code } : {}), module: id } });
+  S.module = id;
+  S.hooks = S.impl[id] || {};
+}
 
 // ------------------------------------------------------------------ helpers
 
@@ -160,12 +171,20 @@ async function init() {
     S.cfg = await api("config", { query: S.code ? { c: S.code } : {} });
   } catch (e) { return showError(e); }
   S.module = S.cfg.module || "paq";
-  if (S.module !== "paq") {
-    // the module's own steps (static/rgt.js); texts keep working through the "<module>_<key>" rule in t()
-    S.mode = params.get("mode") === "interviewer" && S.cfg.interviewer_enabled ? "interviewer" : "online";
-    try { await import(`./${S.module}.js`); } catch (e) { return showError(e); }
-  }
+  S.modules = S.cfg.modules && S.cfg.modules.length ? S.cfg.modules : [S.module];
+  S.mode = params.get("mode") === "interviewer" && S.cfg.interviewer_enabled ? "interviewer" : "online";
+  try {
+    // the steps of the other modules (static/rgt.js); texts keep working through the "<module>_<key>" rule in t()
+    for (const m of S.modules) if (m !== "paq") await import(`./${m}.js`);
+  } catch (e) { return showError(e); }
+  S.hooks = S.impl[S.module] || {};
   await loadTexts(S.cfg.texts);
+  if (S.cfg.test_group) {                   // a tester must not forget that listening is not enforced
+    const bar = document.createElement("div");
+    bar.className = "testbar";
+    bar.textContent = "TEST GROUP – recordings need not be played to the end. Test sessions are left out of the results by default.";
+    document.body.prepend(bar);
+  }
   installPauseOnLeave();
   S.lang = initialLanguage();
   const sw = document.getElementById("lang-switch");
@@ -186,9 +205,14 @@ async function init() {
   if (saved && S.mode === "online") {
     try {
       const st = await api("state", { query: { pid: saved } });
-      if (!st.finished) return showResume(saved);
+      if (!st.finished) {
+        S.personId = store.get("paq_person");
+        try { S.profile = JSON.parse(store.get("paq_profile") || "null"); } catch { S.profile = null; }
+        if (st.module && st.module !== S.module) await useModule(st.module);   // the person was in a later module
+        return showResume(saved);
+      }
     } catch { /* unknown participant: start again */ }
-    store.del("paq_pid");
+    store.del("paq_pid"); store.del("paq_person"); store.del("paq_profile");
   }
   if (S.cfg.require_code && S.mode === "online") {
     try {
@@ -234,7 +258,12 @@ function showResume(pid) {
     if (S.hooks.afterConsent) S.hooks.afterConsent();
     (S.hooks.next || loadNext)();
   };
-  document.getElementById("no").onclick = () => { store.del("paq_pid"); showWelcome(); };
+  document.getElementById("no").onclick = async () => {
+    store.del("paq_pid"); store.del("paq_person"); store.del("paq_profile");
+    S.personId = null; S.profile = null;
+    if (S.module !== S.modules[0]) await useModule(S.modules[0]);
+    showWelcome();
+  };
 }
 
 function showWelcome() {
@@ -250,10 +279,15 @@ function showWelcome() {
   const consent = document.getElementById("consent");
   const go = document.getElementById("go");
   consent.onchange = () => { go.disabled = !consent.checked; };
-  go.onclick = () => {
+  go.onclick = async () => {
     if (S.mode === "interviewer") {
       S.token = document.getElementById("pw").value.trim();
       if (!S.token) return;
+      go.disabled = true;
+      try {
+        const ok = (await api("interviewer_check", { query: { c: S.code || "" } })).ok;      // before anything is asked
+        if (!ok) { S.token = null; return showWrongPassword(); }
+      } catch (e) { return showError(e); }
     }
     if (S.hooks.afterConsent) S.hooks.afterConsent();
     if (S.cfg.interface.demographics) showDemographics(); else showAbout();
@@ -339,22 +373,31 @@ function showAbout() {
   };
 }
 
-async function createSession(extra) {
+function showWrongPassword() {
+  render(`<div class="panel"><h1>${tx("interviewer_title")}</h1><p class="note">${tx("interviewer_wrong")}</p>
+    <div class="actions"><button class="primary" id="again">${tx("next")}</button></div></div>`);
+  document.getElementById("again").onclick = showWelcome;
+}
+
+/** Start the session of the current module. Later modules send the person_id of the first session and the saved answers. */
+async function createSession(extra, followUp = false) {
   try {
+    if (!followUp) S.profile = { ...(S.demographics || {}), ...extra };
     const res = await api("session", { method: "POST", body: {
-      language: S.lang, invited_mode: S.invited, access_code: S.code, ...(S.demographics || {}), ...extra,
+      language: S.lang, invited_mode: S.invited, access_code: S.code, module: S.module, ...S.profile,
+      ...(followUp ? { person_id: S.personId } : {}),
     } });
     S.pid = res.participant_id;
     S.volumeUrl = res.volume_url;
-    if (S.mode === "online") store.set("paq_pid", S.pid);
+    if (!followUp) S.personId = S.pid;
+    if (S.mode === "online") {
+      store.set("paq_pid", S.pid); store.set("paq_person", S.personId);
+      store.set("paq_profile", JSON.stringify(S.profile));
+    }
+    if (followUp) return;
     showVolume();
   } catch (e) {
-    if (e.status === 403 && S.mode === "interviewer" && !e.message.startsWith("access_code_")) {
-      S.token = null;
-      return render(`<div class="panel"><h1>${tx("interviewer_title")}</h1><p class="note">${tx("interviewer_wrong")}</p>
-        <div class="actions"><button class="primary" id="again">${tx("next")}</button></div></div>`),
-        (document.getElementById("again").onclick = showWelcome);
-    }
+    if (followUp) throw e;
     if (e.status === 403 && e.message.startsWith("access_code_")) return showInactive(e.message.slice(12));
     if (e.status === 429) return showInactive("too_many_sessions");
     showError(e);
@@ -510,8 +553,25 @@ function showRating(item) {
   };
 }
 
-function showEnd() {
-  store.del("paq_pid");
+async function showNextPart(next) {
+  setProgress(null);
+  render(`<p class="muted"><span class="spinner"></span>${tx("loading")}</p>`);
+  try {
+    await useModule(next);                                  // configuration of the next module
+    if (S.hooks.afterConsent) S.hooks.afterConsent();       // e.g. start loading the embedding model while the page is read
+    await createSession({}, true);                          // the next session now, so that a reload continues in the new part
+  } catch (e) { return showError(e); }
+  const n = S.modules.indexOf(next) + 1;
+  render(`<div class="panel part"><h1>${tx("part_title", { n, total: S.modules.length })}</h1><p>${tx("part_text")}</p>
+    <div class="actions"><button class="primary" id="go">${tx("start")}</button></div></div>`);
+  document.getElementById("go").onclick = () => (S.hooks.instructions || showInstructions)();
+}
+
+/** The module is finished: if another module follows, start it after a short page; otherwise the end page. */
+async function showEnd() {
+  const next = S.modules[S.modules.indexOf(S.module) + 1];
+  if (next) return showNextPart(next);
+  store.del("paq_pid"); store.del("paq_person"); store.del("paq_profile");
   setProgress(null);
   render(`<div class="panel"><h1>${tx("end_title")}</h1><p>${tx("end_text")}</p>
     <div id="credits" class="credits" hidden><h2>${tx("credits")}</h2><div id="credits-body"></div></div></div>`);
@@ -539,6 +599,6 @@ function showEnd() {
     .catch(() => {});
 }
 
-export { S, t, tx, esc, setText, render, showError, setProgress, api, store, active, showInactive, audioFailed, relabel, showEnd };
+export { S, useModule, t, tx, esc, setText, render, showError, setProgress, api, store, active, showInactive, audioFailed, relabel, showEnd };
 
 init();
