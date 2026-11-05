@@ -19,7 +19,7 @@ require $privateDir . '/lib/adminauth.php';
 
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
-header('X-Frame-Options: DENY');
+header('X-Frame-Options: SAMEORIGIN');
 header('Referrer-Policy: no-referrer');
 
 admin_session();
@@ -54,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_g
             $_SESSION['flash'] = ['err', 'No group created: ' . $e->getMessage()];
         }
     }
-    header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?') . '#t-codes', true, 303);
+    header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?') . (isset($_GET['embed']) ? '?embed=1' : '') . '#t-codes', true, 303);
     exit;
 }
 
@@ -84,6 +84,10 @@ try {
     $opt = [];
     foreach (['include_test', 'include_marked', 'include_unfinished', 'include_repeats'] as $k) $opt[$k] = !empty($_GET[$k]);
     $page = paq_report_html($cfg, $pdo, $opt);
+    if (isset($_GET['embed'])) {                                               // shown inside the admin area (Report tab)
+        $page = preg_replace('#<div style="float:right;font-size:13px">.*?</div>#s', '', $page, 1);
+        $page = str_replace('<form class="controls" method="get" id="opts">', '<form class="controls" method="get" id="opts"><input type="hidden" name="embed" value="1">', $page);
+    }
 } catch (Throwable $e) {
     error_log('[paq] report: ' . $e->getMessage());
     http_response_code(500);

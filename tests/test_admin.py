@@ -139,18 +139,33 @@ def wav_bytes(seconds=1):
     return buf.getvalue()
 
 
-def test_clip_upload_label_delete(env, adm):
-    n0 = db(env, "SELECT COUNT(*) FROM clips")[0][0]
+def test_clip_list_and_use_flag(env, adm):
+    audio = env["base"] / "public/audio"
+    audio.mkdir(exist_ok=True)
+    (audio / "extra.wav").write_bytes(wav_bytes())                    # file copied by hand, not registered
+    _, html = adm.get("/admin.php?tab=clips")
+    assert 'value="extra.wav"' in html and 'value="clip_01.flac"' not in html     # only existing files are listed
+    assert 'name="use[paq][]"' in html and 'name="use[rgt][]"' in html           # one column per module
+    assert re.search(r'name="use\[rgt\]\[\]"[^>]*disabled', html)               # RGT is not available yet
     out = act(adm, "clips", "clip_upload", [], files=[("audio[]", "new clip.wav", wav_bytes())])
-    assert "new_clip.wav added" in out
-    assert db(env, "SELECT COUNT(*) FROM clips")[0][0] == n0 + 1
-    assert (env["base"] / "public/audio/new_clip.wav").is_file()
-    bad = act(adm, "clips", "clip_upload", [], files=[("audio[]", "x.wav", b"not audio at all")])
-    assert "not a WAV" in bad
-    new_id = db(env, "SELECT clip_id FROM clips WHERE filename='new_clip.wav'")[0][0]
-    out = act(adm, "clips", "clip_delete", [("clip_id", str(new_id)), ("delete_file", "1")])
-    assert "removed" in out
-    assert not (env["base"] / "public/audio/new_clip.wav").exists()
+    assert "new_clip.wav added (used by paq)" in out
+    assert db(env, "SELECT module_id FROM clip_use u JOIN clips c ON c.clip_id=u.clip_id WHERE c.filename='new_clip.wav'") == [("paq",)]
+    assert "not a WAV" in act(adm, "clips", "clip_upload", [], files=[("audio[]", "x.wav", b"not audio at all")])
+    # tick extra.wav for paq, untick new_clip.wav
+    out = act(adm, "clips", "clip_save", [("use[paq][]", "extra.wav"), ("label[extra.wav]", "my label")])
+    assert "Saved" in out
+    assert db(env, "SELECT c.label FROM clip_use u JOIN clips c ON c.clip_id=u.clip_id WHERE c.filename='extra.wav' AND u.module_id='paq'") == [("my label",)]
+    assert db(env, "SELECT COUNT(*) FROM clip_use u JOIN clips c ON c.clip_id=u.clip_id WHERE c.filename='new_clip.wav'") == [(0,)]
+    # nothing ticked: sessions cannot start
+    act(adm, "clips", "clip_save", [])
+    body = json.dumps({"language": "en", "access_code": "LIMT-CODE", "listening_device": "headphones", "listening_environment": "quiet",
+                       "age_group": "25-34", "gender": "na", "first_language": "other", "first_language_other": "Italian",
+                       "sound_expertise": "hobby", "residence": "city"}).encode()
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(urllib.request.Request(env["url"] + "/api.php?r=session", data=body, headers={"Content-Type": "application/json"}))
+    assert e.value.code == 503
+    act(adm, "clips", "clip_save", [("use[paq][]", "extra.wav"), ("use[paq][]", "new_clip.wav")])
+    assert db(env, "SELECT COUNT(*) FROM clip_use WHERE module_id='paq'")[0][0] == 2
 
 
 def test_module_off(env, adm):
@@ -165,6 +180,20 @@ def test_module_off(env, adm):
     assert api(env, "config")["module_enabled"] is True
 
 
-def test_report_shares_login(env, adm):
-    s, html = adm.get("/report.php")
-    assert "admin.php" in html
+def test_report_is_a_tab(env, adm):
+    _, html = adm.get("/admin.php?tab=report")
+    assert 'src="report.php?embed=1"' in html and 'href="admin.php?tab=clips"' in html
+    _, rep = adm.get("/report.php?embed=1")
+    assert 'name="embed" value="1"' in rep and 'href="admin.php"' not in rep
+    _, plain = adm.get("/report.php")
+    assert 'href="admin.php"' in plain
+
+
+def test_session_starts_with_used_clip(env, adm):
+    # the previous test left two clips in use
+    body = json.dumps({"language": "en", "access_code": "LIMT-CODE", "listening_device": "headphones", "listening_environment": "quiet",
+                       "age_group": "25-34", "gender": "na", "first_language": "other", "first_language_other": "Italian",
+                       "sound_expertise": "hobby", "residence": "city"}).encode()
+    r = urllib.request.urlopen(urllib.request.Request(env["url"] + "/api.php?r=session", data=body, headers={"Content-Type": "application/json"}))
+    d = json.loads(r.read())
+    assert d["volume_url"] in ("audio/extra.wav", "audio/new_clip.wav")

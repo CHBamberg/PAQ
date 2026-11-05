@@ -90,7 +90,7 @@ try {
 
 // effective configuration (config.ini + settings, terms and texts changed in the admin area)
 $cfg = platform_apply_db($cfg, paq_db($cfg));
-$pdoClips = paq_db($cfg)->query('SELECT filename FROM clips ORDER BY clip_id')->fetchAll(PDO::FETCH_COLUMN);
+$pdoClips = paq_db($cfg)->query('SELECT c.filename FROM clips c JOIN clip_use u ON u.clip_id = c.clip_id AND u.module_id = \'paq\' ORDER BY c.clip_id')->fetchAll(PDO::FETCH_COLUMN);
 $unverified = array_values(array_diff($cfg['study']['languages'], paq_verified_languages($cfg)));
 if ($unverified) {
     line('WARN', 'PAQ terms not verified for: ' . implode(', ', $unverified)

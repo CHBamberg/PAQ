@@ -174,14 +174,15 @@ case 'POST session':
     paq_begin($pdo);
     try {
         $pid = 'P-' . rtrim(strtr(base64_encode(random_bytes(9)), '+/', '-_'), '=');
-        $ids = array_map('intval', $pdo->query('SELECT clip_id FROM clips ORDER BY clip_id')->fetchAll(PDO::FETCH_COLUMN));
+        $ids = array_map('intval', $pdo->query('SELECT clip_id FROM clip_use WHERE module_id = \'paq\' ORDER BY clip_id')->fetchAll(PDO::FETCH_COLUMN));
         $at = $cfg['attention'];
         $plan = paq_plan_presentations($ids, (int)$cfg['stimuli']['clips_per_participant'],
             (bool)$cfg['stimuli']['randomise_order'], (bool)$at['enabled'], (int)$at['n_repeats'], (int)$at['min_gap'],
             (string)$cfg['paq']['item_order']);
 
         // clip for the volume-setting page: a random study clip (the page plays its first seconds)
-        $names = $pdo->query('SELECT filename FROM clips')->fetchAll(PDO::FETCH_COLUMN);
+        $names = $pdo->query('SELECT c.filename FROM clips c JOIN clip_use u ON u.clip_id = c.clip_id AND u.module_id = \'paq\'')->fetchAll(PDO::FETCH_COLUMN);
+        if (!$names) { paq_rollback($pdo); fail(503, 'no_clips'); }
         $volumeUrl = 'audio/' . rawurlencode($names[random_int(0, count($names) - 1)]);
         $snapshot = $cfg; unset($snapshot['_private_dir']);
         $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,

@@ -61,63 +61,101 @@ function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
     return [true, $on ? 'Modules saved: ' . implode(', ', $on) . '.' : 'All modules are off now: participants see a notice.'];
 }
 
+/** Registered clips with the modules that offer them: clip_id, filename, label, used (ratings), modules (list). */
 function adm_clips(PDO $pdo): array {
-    return $pdo->query('SELECT c.clip_id, c.filename, c.label, (SELECT COUNT(*) FROM presentations p WHERE p.clip_id = c.clip_id) AS used
-                        FROM clips c ORDER BY c.clip_id')->fetchAll();
+    $rows = $pdo->query('SELECT c.clip_id, c.filename, c.label, (SELECT COUNT(*) FROM presentations p WHERE p.clip_id = c.clip_id) AS used
+                         FROM clips c ORDER BY c.clip_id')->fetchAll();
+    $use = [];
+    foreach ($pdo->query('SELECT clip_id, module_id FROM clip_use')->fetchAll() as $r) $use[(int)$r['clip_id']][] = $r['module_id'];
+    foreach ($rows as &$r) $r['modules'] = $use[(int)$r['clip_id']] ?? [];
+    return $rows;
 }
 
-function adm_clip_action(string $audioDir, PDO $pdo, array $post, array $files): array {
+/** Modules that use recordings (manifest content contains "clips"): id => manifest. */
+function adm_clip_modules(array $cfg): array {
+    return array_filter(platform_modules($cfg['_private_dir']), fn($m) => in_array('clips', $m['content'], true));
+}
+
+/** Audio files in the audio folder (.flac / .wav), sorted by name. */
+function adm_audio_files(string $audioDir): array {
+    $out = [];
+    foreach (glob($audioDir . '/*') ?: [] as $p) {
+        $b = basename($p);
+        if (is_file($p) && preg_match('/^[A-Za-z0-9._-]+\.(flac|wav)$/i', $b)) $out[] = $b;
+    }
+    natcasesort($out);
+    return array_values($out);
+}
+
+function adm_clip_action(array $cfg, string $audioDir, PDO $pdo, array $post, array $files): array {
     $act = (string)($post['action'] ?? '');
-    $msgs = [];
-    $ok = true;
+    $mods = adm_clip_modules($cfg);
+    $ready = array_keys(array_filter($mods, fn($m) => $m['status'] === 'ready'));
     $nextId = fn() => (int)$pdo->query('SELECT COALESCE(MAX(clip_id),0)+1 FROM clips')->fetchColumn();
-    $add = function (string $name, string $label) use ($pdo, $nextId) {
-        $id = $nextId();
-        if ($id > 999) return 'at most 999 clips';
-        $pdo->prepare('INSERT INTO clips (clip_id, filename, label) VALUES (?,?,?)')->execute([$id, $name, $label !== '' ? $label : null]);
-        return null;
+    $setUse = function (int $id, array $moduleIds) use ($pdo, $ready) {   // only modules that are ready are changed
+        $del = $pdo->prepare('DELETE FROM clip_use WHERE clip_id = ? AND module_id = ?');
+        $ins = $pdo->prepare('INSERT INTO clip_use (clip_id, module_id) VALUES (?,?)');
+        foreach ($ready as $m) {
+            $del->execute([$id, $m]);
+            if (in_array($m, $moduleIds, true)) $ins->execute([$id, $m]);
+        }
     };
     if ($act === 'clip_upload') {
         $f = $files['audio'] ?? null;
         if (!$f || !is_array($f['name'])) return [false, 'No file chosen.'];
+        $on = array_values(array_intersect($ready, platform_enabled_modules($cfg)));
+        $ok = true; $msgs = [];
         foreach ($f['name'] as $i => $orig) {
             if ($f['error'][$i] === UPLOAD_ERR_NO_FILE) continue;
             if ($f['error'][$i] !== UPLOAD_ERR_OK) { $ok = false; $msgs[] = "$orig: upload failed (code {$f['error'][$i]}; the PHP upload limit may be too small)"; continue; }
             [$name, $err] = platform_store_audio($f['tmp_name'][$i], $orig, $audioDir, true);
             if ($err) { $ok = false; $msgs[] = $err; continue; }
-            $e2 = $add($name, '');
-            if ($e2) { @unlink("$audioDir/$name"); $ok = false; $msgs[] = $e2; } else $msgs[] = "$name added";
+            $id = $nextId();
+            if ($id > 999) { @unlink("$audioDir/$name"); $ok = false; $msgs[] = 'at most 999 clips'; continue; }
+            $pdo->prepare('INSERT INTO clips (clip_id, filename, label) VALUES (?,?,?)')->execute([$id, $name, null]);
+            $setUse($id, $on);
+            $msgs[] = "$name added" . ($on ? ' (used by ' . implode(', ', $on) . ')' : '');
         }
         return [$ok, $msgs ? implode('; ', $msgs) : 'No file chosen.'];
     }
-    if ($act === 'clip_register') {                         // files already in the audio folder (e.g. uploaded by rsync)
-        $have = $pdo->query('SELECT filename FROM clips')->fetchAll(PDO::FETCH_COLUMN);
-        $n = 0;
-        foreach (glob($audioDir . '/*') ?: [] as $p) {
-            $b = basename($p);
-            if (!preg_match('/^[A-Za-z0-9._-]+\.(flac|wav)$/i', $b) || in_array($b, $have, true) || platform_audio_info($p) === null) continue;
-            if (($e = $add($b, '')) !== null) { $msgs[] = $e; break; }
-            $n++;
+    if ($act === 'clip_save') {
+        $use = [];                                                     // filename => [module ids]
+        foreach ((array)($post['use'] ?? []) as $m => $names) {
+            if (!is_string($m) || !in_array($m, $ready, true)) continue;
+            foreach ((array)$names as $n) if (is_string($n)) $use[$n][] = $m;
         }
-        return [true, "$n file(s) registered." . ($msgs ? ' ' . implode('; ', $msgs) : '')];
-    }
-    if ($act === 'clip_label') {
-        $up = $pdo->prepare('UPDATE clips SET label = ? WHERE clip_id = ?');
-        foreach ((array)($post['label'] ?? []) as $id => $l) $up->execute([trim((string)$l) !== '' ? mb_substr(trim((string)$l), 0, 80) : null, (int)$id]);
-        return [true, 'Labels saved.'];
-    }
-    if ($act === 'clip_delete') {
-        $id = (int)($post['clip_id'] ?? 0);
-        $st = $pdo->prepare('SELECT filename FROM clips WHERE clip_id = ?');
-        $st->execute([$id]);
-        $name = $st->fetchColumn();
-        if ($name === false) return [false, 'Clip not found.'];
-        $u = $pdo->prepare('SELECT COUNT(*) FROM presentations WHERE clip_id = ?');
-        $u->execute([$id]);
-        if ((int)$u->fetchColumn() > 0) return [false, "Clip $id has been rated already and cannot be removed (its data would lose the clip)."];
-        $pdo->prepare('DELETE FROM clips WHERE clip_id = ?')->execute([$id]);
-        if (!empty($post['delete_file']) && preg_match('/^[A-Za-z0-9._-]+$/', (string)$name) && is_file("$audioDir/$name")) @unlink("$audioDir/$name");
-        return [true, "Clip $id removed" . (!empty($post['delete_file']) ? ' (file deleted)' : ' (file kept in the audio folder)') . '.'];
+        $labels = (array)($post['label'] ?? []);
+        $reg = [];
+        foreach ($pdo->query('SELECT clip_id, filename FROM clips')->fetchAll() as $r) $reg[$r['filename']] = (int)$r['clip_id'];
+        $setLabel = $pdo->prepare('UPDATE clips SET label = ? WHERE clip_id = ?');
+        $insert = $pdo->prepare('INSERT INTO clips (clip_id, filename, label) VALUES (?,?,?)');
+        paq_begin($pdo);
+        try {
+            foreach (adm_audio_files($audioDir) as $name) {
+                $label = trim((string)($labels[$name] ?? ''));
+                $label = $label !== '' ? mb_substr($label, 0, 80) : null;
+                $ids = $use[$name] ?? [];
+                if (isset($reg[$name])) {
+                    $setLabel->execute([$label, $reg[$name]]);
+                    $setUse($reg[$name], $ids);
+                } elseif ($ids) {
+                    $id = $nextId();
+                    if ($id > 999) throw new RuntimeException('at most 999 clips');
+                    $insert->execute([$id, $name, $label]);
+                    $setUse($id, $ids);
+                }
+            }
+            foreach ($reg as $name => $id) {                       // registered but the file is gone: cannot be used
+                if (!is_file($audioDir . '/' . $name)) $setUse($id, []);
+            }
+            paq_commit($pdo);
+        } catch (Throwable $e) {
+            paq_rollback($pdo);
+            return [false, 'Nothing saved: ' . $e->getMessage()];
+        }
+        $parts = [];
+        foreach ($ready as $m) $parts[] = $m . ': ' . (int)$pdo->query("SELECT COUNT(*) FROM clip_use WHERE module_id = " . $pdo->quote($m))->fetchColumn();
+        return [true, 'Saved. Clips in use – ' . implode(', ', $parts) . '.'];
     }
     return [false, 'Unknown action.'];
 }
@@ -169,10 +207,11 @@ function adm_save_texts(array $defaults, PDO $pdo, array $post, string $lang): a
 // ------------------------------------------------------------------ rendering
 
 function adm_layout(string $tab, string $body, ?array $flash, string $csrf): string {
-    $tabs = ['overview' => 'Overview', 'settings' => 'Settings', 'modules' => 'Modules', 'clips' => 'Clips', 'terms' => 'PAQ terms', 'texts' => 'Texts'];
+    $tabs = ['overview' => 'Overview', 'settings' => 'Settings', 'modules' => 'Modules', 'clips' => 'Clips', 'terms' => 'PAQ terms', 'texts' => 'Texts', 'report' => 'Report'];
     $nav = '';
     foreach ($tabs as $k => $label) $nav .= '<a href="admin.php?tab=' . $k . '"' . ($k === $tab ? ' class="on"' : '') . '>' . adm_h($label) . '</a>';
-    $nav .= '<a href="report.php">Report</a><a href="admin.php?logout=1" style="margin-left:auto">Log out</a>';
+    $nav .= '<a href="admin.php?logout=1" style="margin-left:auto">Log out</a>';
+    $maxw = $tab === 'report' ? '1300px' : '980px';
     $fl = $flash ? '<p class="notice' . ($flash[0] === 'err' ? ' err' : '') . '">' . adm_h($flash[1]) . '</p>' : '';
     return <<<HTML
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -181,7 +220,7 @@ function adm_layout(string $tab, string $body, ?array $flash, string $csrf): str
 :root{--bg:#f6f5f1;--fg:#1f2421;--card:#fff;--line:#d9d6cc;--acc:#2e6b4f;--err:#a33b2f;--mut:#6b716d}
 @media (prefers-color-scheme:dark){:root{--bg:#161917;--fg:#e6e8e5;--card:#1f2321;--line:#343a36;--acc:#5aa57f;--err:#e0776b;--mut:#9aa19c}}
 body{font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0}
-main{max-width:980px;margin:0 auto;padding:0 16px 60px}
+main{max-width:$maxw;margin:0 auto;padding:0 16px 60px}
 nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:16px 0}
 nav a{padding:8px 12px;color:var(--fg);text-decoration:none;border-bottom:3px solid transparent}
 nav a.on{border-color:var(--acc);font-weight:600}
@@ -209,15 +248,15 @@ function adm_page_overview(array $cfg, PDO $pdo, string $audioDir): string {
     $one = fn($sql) => (int)$pdo->query($sql)->fetchColumn();
     $started = $one('SELECT COUNT(*) FROM participants');
     $done = $one('SELECT COUNT(*) FROM participants WHERE finished_at IS NOT NULL');
-    $clips = adm_clips($pdo);
+    $clips = array_values(array_filter(adm_clips($pdo), fn($c) => in_array('paq', $c['modules'], true)));
     $miss = array_filter($clips, fn($c) => !is_file($audioDir . '/' . $c['filename']));
     $unver = array_diff($cfg['study']['languages'], paq_verified_languages($cfg));
     $h = '<div class="card"><b>Study</b><br>Languages: ' . adm_h(implode(', ', $cfg['study']['languages'])) . '<br>Sessions started: ' . $started . ', finished: ' . $done . '</div>';
     $h .= '<div class="card"><b>Modules</b><br>';
     foreach ($mods as $id => $m) $h .= adm_h($m['name']) . ': ' . (in_array($id, $on, true) ? '<b>on</b>' : 'off') . ($m['status'] !== 'ready' ? ' <span class="mut">(not available yet)</span>' : '') . '<br>';
     $h .= '</div><div class="card"><b>Checks</b><br>';
-    $h .= count($clips) . ' clip(s) registered.<br>';
-    if (!$clips) $h .= '<span class="warn">No clips: add recordings under Clips.</span><br>';
+    $h .= count($clips) . ' clip(s) used by the PAQ module.<br>';
+    if (!$clips) $h .= '<span class="warn">No clips for the PAQ module: tick recordings under Clips.</span><br>';
     if ($miss) $h .= '<span class="warn">Audio file missing: ' . adm_h(implode(', ', array_column($miss, 'filename'))) . '</span><br>';
     if ($unver) $h .= '<span class="warn">PAQ terms not verified for: ' . adm_h(implode(', ', $unver)) . ' (PAQ terms).</span><br>';
     if (!$miss && $clips && !$unver) $h .= 'No problems found.';
@@ -279,24 +318,39 @@ function adm_page_modules(array $cfg, string $csrf): string {
 }
 
 function adm_page_clips(array $cfg, PDO $pdo, string $audioDir, string $csrf): string {
+    $mods = adm_clip_modules($cfg);
+    $reg = [];
+    foreach (adm_clips($pdo) as $c) $reg[$c['filename']] = $c;
+    $head = '';
+    foreach ($mods as $id => $m) $head .= '<th>' . adm_h($m['short_name'] ?? $id) . ($m['status'] !== 'ready' ? '<br><span class="mut" style="font-weight:400">not available yet</span>' : '') . '</th>';
     $rows = '';
-    foreach (adm_clips($pdo) as $c) {
-        $p = $audioDir . '/' . $c['filename'];
-        $info = is_file($p) ? platform_audio_info($p) : null;
-        $rows .= '<tr><td>' . (int)$c['clip_id'] . '</td><td>' . adm_h($c['filename']) . '</td><td>'
-            . ($info ? number_format($info['duration'], 1) . ' s' : '<span class="warn">file missing</span>') . '</td><td>'
-            . '<input type="text" name="label[' . (int)$c['clip_id'] . ']" value="' . adm_h($c['label']) . '" maxlength="80"></td><td>'
-            . (int)$c['used'] . ' ratings</td><td>'
-            . ($c['used'] ? '' : '<button class="sec" style="margin:0" form="del' . (int)$c['clip_id'] . '">Remove</button>') . '</td></tr>';
+    $count = array_fill_keys(array_keys($mods), 0);
+    foreach (adm_audio_files($audioDir) as $name) {
+        $c = $reg[$name] ?? null;
+        $info = platform_audio_info($audioDir . '/' . $name);
+        $cells = '';
+        foreach ($mods as $id => $m) {
+            $on = $c && in_array($id, $c['modules'], true);
+            $count[$id] += $on ? 1 : 0;
+            $cells .= '<td style="text-align:center"><input type="checkbox" name="use[' . adm_h($id) . '][]" value="' . adm_h($name) . '"'
+                . ($on ? ' checked' : '') . ($m['status'] === 'ready' ? '' : ' disabled') . ' aria-label="' . adm_h($id) . ': ' . adm_h($name) . '"></td>';
+        }
+        $rows .= '<tr>' . $cells . '<td>' . adm_h($name) . '</td><td>' . ($info ? number_format($info['duration'], 1) . ' s' : '<span class="warn">unreadable</span>') . '</td>'
+            . '<td><input type="text" name="label[' . adm_h($name) . ']" value="' . adm_h($c['label'] ?? '') . '" maxlength="80"></td>'
+            . '<td class="mut">' . ($c ? (int)$c['used'] . ' ratings' : 'new') . '</td></tr>';
     }
-    $h = '<p class="mut">Clip length in Settings must match the real length. Accepted: .flac and .wav. Clips that have been rated cannot be removed.</p>';
-    $h .= adm_form($csrf, '<table><tr><th>ID</th><th>File</th><th>Length</th><th>Label (internal)</th><th>Used</th><th></th></tr>' . $rows . '</table><button>Save labels</button>', 'clip_label');
-    foreach (adm_clips($pdo) as $c) if (!$c['used'])
-        $h .= adm_form($csrf, '<input type="hidden" name="clip_id" value="' . (int)$c['clip_id'] . '"><input type="hidden" name="delete_file" value="1">', 'clip_delete', 'id="del' . (int)$c['clip_id'] . '" onsubmit="return confirm(\'Remove this clip and delete its file?\')"');
+    $missing = [];
+    foreach ($reg as $n => $c) if ($c['modules'] && !is_file($audioDir . '/' . $n)) $missing[] = $n;
+    $h = '<p class="mut">Files in the audio folder. Tick the modules that should use each recording. Clips that have been rated stay in the data when you untick them. Accepted: .flac and .wav. The clip length in Settings must match the real length.</p>';
+    if ($missing) $h .= '<p class="warn">In use but the file is missing: ' . adm_h(implode(', ', $missing)) . ' (saving switches them off)</p>';
+    $sum = [];
+    foreach ($mods as $id => $m) $sum[] = adm_h($m['short_name'] ?? $id) . ': ' . $count[$id];
+    $h .= $rows
+        ? adm_form($csrf, '<table><tr>' . $head . '<th>File</th><th>Length</th><th>Label (internal)</th><th>Status</th></tr>' . $rows . '</table><p>Files in use – ' . implode(', ', $sum) . '</p><button>Save</button>', 'clip_save')
+        : '<p>The audio folder has no .flac or .wav files yet.</p>';
     $h .= '<h2>Add recordings</h2><div class="card">'
         . adm_form($csrf, '<input type="file" name="audio[]" accept=".flac,.wav,audio/flac,audio/wav" multiple required><button>Upload</button>', 'clip_upload', 'enctype="multipart/form-data"')
-        . '<p class="help">Upload limit of this server: ' . adm_h(ini_get('upload_max_filesize')) . ' per file. For larger files use scripts/upload_server_files.sh, then press the button below.</p>'
-        . adm_form($csrf, '<button class="sec">Register files already in the audio folder</button>', 'clip_register') . '</div>';
+        . '<p class="help">Upload limit of this server: ' . adm_h(ini_get('upload_max_filesize')) . ' per file. Larger files can be copied into the audio folder (scripts/upload_server_files.sh); they then appear in the list above. Uploaded files are used by the modules that are switched on.</p></div>';
     return $h;
 }
 

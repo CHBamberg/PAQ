@@ -8,6 +8,13 @@ CREATE TABLE IF NOT EXISTS clips (
     label         VARCHAR(200) NULL           -- never sent to the browser
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- which module offers which clip (a clip without a row is not offered by any module)
+CREATE TABLE IF NOT EXISTS clip_use (
+    clip_id       INT NOT NULL,
+    module_id     VARCHAR(40) NOT NULL,
+    PRIMARY KEY (clip_id, module_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS participants (
     participant_id     VARCHAR(32) NOT NULL PRIMARY KEY,
     invited_mode       VARCHAR(20) NULL,           -- 'online' | 'in_person' (from ?invited= in the link)

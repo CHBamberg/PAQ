@@ -1,6 +1,7 @@
 {
   "id": "paq",
   "name": "PAQ rating (ISO/TS 12913-2, Method A)",
+  "short_name": "PAQ",
   "description": "Participants listen to recordings and rate each on the eight perceived affective quality attributes (5-point agreement scale).",
   "status": "ready",
   "default_enabled": true,

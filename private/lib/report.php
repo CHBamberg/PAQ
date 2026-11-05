@@ -230,7 +230,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
 
     return [
         'generated_at' => paq_now(),
-        'study' => ['config_version' => $cfg['study']['config_version'], 'n_clips' => (int)$pdo->query('SELECT COUNT(*) FROM clips')->fetchColumn(),
+        'study' => ['config_version' => $cfg['study']['config_version'], 'n_clips' => (int)$pdo->query('SELECT COUNT(*) FROM clip_use WHERE module_id = \'paq\'')->fetchColumn(),
                     'attention' => (bool)$cfg['attention']['enabled'], 'max_mean_abs_diff' => (float)$cfg['attention']['max_mean_abs_diff']],
         'options' => array_map('boolval', $opt),
         'kpi' => [

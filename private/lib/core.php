@@ -86,6 +86,13 @@ function paq_init_db(array $cfg): void {
                 foreach ($byLang as $lang => $t) $ins->execute([$key, $lang, $t['term'], (int)$t['verified'], $t['source']]);
             }
         }
+        // once: databases from before clip_use existed offer all their clips (or the ones flagged active) in the PAQ module
+        if ((int)$pdo->query("SELECT COUNT(*) FROM settings WHERE skey = 'clips.use_migrated'")->fetchColumn() === 0) {
+            $where = '';
+            try { $pdo->query('SELECT active FROM clips LIMIT 1'); $where = ' WHERE active = 1'; } catch (Throwable $e) {}
+            $pdo->exec("INSERT INTO clip_use (clip_id, module_id) SELECT clip_id, 'paq' FROM clips$where");
+            $pdo->prepare('INSERT INTO settings (skey, svalue, updated_at) VALUES (?,?,?)')->execute(['clips.use_migrated', '1', paq_now()]);
+        }
         paq_commit($pdo);
     } catch (Throwable $e) {
         paq_rollback($pdo);

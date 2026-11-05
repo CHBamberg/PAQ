@@ -35,13 +35,12 @@ if (!admin_logged_in()) admin_login_page();
 $audioDir = __DIR__ . '/audio';
 $pdo = paq_db($cfg0);
 paq_init_db($cfg0);                                    // creates missing tables after an update
-$tabs = ['overview', 'settings', 'modules', 'clips', 'terms', 'texts'];
+$tabs = ['overview', 'settings', 'modules', 'clips', 'terms', 'texts', 'report'];
 $tab = in_array($_GET['tab'] ?? '', $tabs, true) ? $_GET['tab'] : 'overview';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = (string)($_POST['action'] ?? '');
-    $map = ['save_settings' => 'settings', 'save_modules' => 'modules', 'clip_upload' => 'clips', 'clip_register' => 'clips',
-            'clip_label' => 'clips', 'clip_delete' => 'clips', 'save_terms' => 'terms', 'save_texts' => 'texts'];
+    $map = ['save_settings' => 'settings', 'save_modules' => 'modules', 'clip_upload' => 'clips', 'clip_save' => 'clips', 'save_terms' => 'terms', 'save_texts' => 'texts'];
     if (!isset($map[$act])) { http_response_code(400); exit('unknown action'); }
     if (!admin_csrf_ok()) {
         $_SESSION['flash'] = ['err', 'The form has expired. Please try again.'];
@@ -53,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 case 'save_modules':  $r = adm_save_modules($cfg0, $pdo, $_POST); break;
                 case 'save_terms':    $r = adm_save_terms($cfg0, $pdo, $_POST); break;
                 case 'save_texts':    $r = adm_save_texts(platform_default_texts(__DIR__), $pdo, $_POST, (string)($_POST['lang'] ?? '')); break;
-                default:              $r = adm_clip_action($audioDir, $pdo, $_POST, $_FILES);
+                default:              $r = adm_clip_action($cfg1, $audioDir, $pdo, $_POST, $_FILES);
             }
             $_SESSION['flash'] = [$r[0] ? 'ok' : 'err', $r[1]];
             if ($r[0]) error_log("[paq] admin: $act");
@@ -75,6 +74,7 @@ switch ($tab) {
     case 'settings': $body = adm_page_settings($cfg, $csrf); break;
     case 'modules':  $body = adm_page_modules($cfg, $csrf); break;
     case 'clips':    $body = adm_page_clips($cfg, $pdo, $audioDir, $csrf); break;
+    case 'report':   $body = '<iframe src="report.php?embed=1" title="Report" style="width:100%;border:0;min-height:80vh" onload="try{this.style.height=(this.contentDocument.documentElement.scrollHeight+40)+\'px\'}catch(e){}"></iframe>'; break;
     case 'terms':    $body = adm_page_terms($cfg, $csrf); break;
     case 'texts':    $body = adm_page_texts($cfg, platform_default_texts(__DIR__), (string)($_GET['lang'] ?? $cfg['study']['default_language']), $csrf); break;
     default:         $body = adm_page_overview($cfg, $pdo, $audioDir);

@@ -8,6 +8,13 @@ CREATE TABLE IF NOT EXISTS clips (
     label         TEXT
 );
 
+-- which module offers which clip (a clip without a row is not offered by any module)
+CREATE TABLE IF NOT EXISTS clip_use (
+    clip_id       INTEGER NOT NULL,
+    module_id     TEXT NOT NULL,
+    PRIMARY KEY (clip_id, module_id)
+);
+
 CREATE TABLE IF NOT EXISTS participants (
     participant_id     TEXT NOT NULL PRIMARY KEY,
     invited_mode       TEXT,
