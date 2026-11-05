@@ -116,3 +116,27 @@ CREATE TABLE IF NOT EXISTS paq_terms (
     source      VARCHAR(200) NULL,
     PRIMARY KEY (item_key, lang)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- settings, texts and clips that differ per group (gcode = normalised access code)
+CREATE TABLE IF NOT EXISTS group_settings (
+    gcode         VARCHAR(16) NOT NULL,
+    skey          VARCHAR(100) NOT NULL,
+    svalue        TEXT NOT NULL,
+    updated_at    VARCHAR(40) NOT NULL,
+    PRIMARY KEY (gcode, skey)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS group_texts (
+    gcode         VARCHAR(16) NOT NULL,
+    lang          VARCHAR(8) NOT NULL,
+    tkey          VARCHAR(100) NOT NULL,
+    tvalue        TEXT NOT NULL,
+    PRIMARY KEY (gcode, lang, tkey)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS group_clips (
+    gcode         VARCHAR(16) NOT NULL,
+    module_id     VARCHAR(40) NOT NULL,
+    clip_id       INT NOT NULL,
+    PRIMARY KEY (gcode, module_id, clip_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

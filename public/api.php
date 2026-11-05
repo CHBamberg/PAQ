@@ -141,7 +141,8 @@ if ($groupCode === null) {
         $groupCode = $st->fetchColumn() ?: null;
     }
 }
-$cfg = paq_apply_group($cfg, $groupCode);
+$cfg = platform_apply_group_db($cfg, $pdo, $groupCode);       // group settings from the admin area
+$cfg = paq_apply_group($cfg, $groupCode);                    // then [group.NAME] from config.ini
 
 // a module that is switched off in the admin area serves nothing but its config (the page then says so)
 if (!platform_module_enabled($cfg, 'paq') && !in_array($route, ['config', 'health'], true)) fail(503, 'module_disabled');
@@ -174,14 +175,20 @@ case 'POST session':
     paq_begin($pdo);
     try {
         $pid = 'P-' . rtrim(strtr(base64_encode(random_bytes(9)), '+/', '-_'), '=');
-        $ids = array_map('intval', $pdo->query('SELECT clip_id FROM clip_use WHERE module_id = \'paq\' ORDER BY clip_id')->fetchAll(PDO::FETCH_COLUMN));
+        $ids = platform_clip_ids($pdo, $cfg, 'paq');
         $at = $cfg['attention'];
         $plan = paq_plan_presentations($ids, (int)$cfg['stimuli']['clips_per_participant'],
             (bool)$cfg['stimuli']['randomise_order'], (bool)$at['enabled'], (int)$at['n_repeats'], (int)$at['min_gap'],
             (string)$cfg['paq']['item_order']);
 
         // clip for the volume-setting page: a random study clip (the page plays its first seconds)
-        $names = $pdo->query('SELECT c.filename FROM clips c JOIN clip_use u ON u.clip_id = c.clip_id AND u.module_id = \'paq\'')->fetchAll(PDO::FETCH_COLUMN);
+        $names = [];
+        if ($ids) {
+            $qs = implode(',', array_fill(0, count($ids), '?'));
+            $st = $pdo->prepare("SELECT filename FROM clips WHERE clip_id IN ($qs)");
+            $st->execute($ids);
+            $names = $st->fetchAll(PDO::FETCH_COLUMN);
+        }
         if (!$names) { paq_rollback($pdo); fail(503, 'no_clips'); }
         $volumeUrl = 'audio/' . rawurlencode($names[random_int(0, count($names) - 1)]);
         $snapshot = $cfg; unset($snapshot['_private_dir']);

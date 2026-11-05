@@ -45,9 +45,15 @@ function platform_module_enabled(array $cfg, string $id): bool {
 
 // ------------------------------------------------------------------ settings store
 
-function platform_overrides(PDO $pdo): array {
+function platform_overrides(PDO $pdo, ?string $gcode = null): array {
     try {
-        $rows = $pdo->query('SELECT skey, svalue FROM settings')->fetchAll();
+        if ($gcode === null) {
+            $rows = $pdo->query('SELECT skey, svalue FROM settings')->fetchAll();
+        } else {
+            $st = $pdo->prepare('SELECT skey, svalue FROM group_settings WHERE gcode = ?');
+            $st->execute([$gcode]);
+            $rows = $st->fetchAll();
+        }
     } catch (Throwable $e) {
         return [];                                  // table missing: setup.php has not been run yet
     }
@@ -109,6 +115,53 @@ function platform_apply_db(array $cfg, PDO $pdo): array {
     return $new;
 }
 
+/** Settings a group may change: all declared settings except those marked "per_group": false. */
+function platform_group_defs(string $privateDir): array {
+    return array_filter(platform_settings_defs($privateDir), fn($d) => ($d['per_group'] ?? true) !== false);
+}
+
+/**
+ * Settings, texts and modules of one group (stored in the database, edited under Groups in the admin area), on top of the
+ * study-wide configuration. Precedence: [group.NAME] in config.ini > group (database) > study (database) > config.ini.
+ * An invalid result is ignored and logged.
+ */
+function platform_apply_group_db(array $cfg, PDO $pdo, ?string $code): array {
+    $g = paq_normalise_code((string)$code);
+    if ($g === '') return $cfg;
+    $new = platform_apply_overrides($cfg, platform_overrides($pdo, $g), platform_group_defs($cfg['_private_dir']));
+    try {
+        $st = $pdo->prepare('SELECT lang, tkey, tvalue FROM group_texts WHERE gcode = ?');
+        $st->execute([$g]);
+        foreach ($st->fetchAll() as $r) $new['_texts'][$r['lang']][$r['tkey']] = $r['tvalue'];
+    } catch (Throwable $e) { /* table missing before setup.php was run */ }
+    $errors = platform_validate($new);
+    if ($errors) {
+        error_log("[paq] settings of group $g ignored: " . implode('; ', $errors));
+        $cfg['_gcode'] = $g;
+        return $cfg;
+    }
+    $new['_gcode'] = $g;
+    return $new;
+}
+
+/**
+ * Ids of the clips a module offers: the group's own selection if it has one, else the study-wide selection (clip_use).
+ */
+function platform_clip_ids(PDO $pdo, array $cfg, string $module): array {
+    $g = (string)($cfg['_gcode'] ?? '');
+    if ($g !== '') {
+        try {
+            $st = $pdo->prepare('SELECT clip_id FROM group_clips WHERE gcode = ? AND module_id = ? ORDER BY clip_id');
+            $st->execute([$g, $module]);
+            $own = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+            if ($own) return $own;
+        } catch (Throwable $e) { /* table missing */ }
+    }
+    $st = $pdo->prepare('SELECT clip_id FROM clip_use WHERE module_id = ? ORDER BY clip_id');
+    $st->execute([$module]);
+    return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+}
+
 /** Problems of an effective configuration (empty list = valid). */
 function platform_validate(array $cfg): array {
     try {
@@ -167,11 +220,16 @@ function platform_parse_value(array $d, $raw): array {
 }
 
 /** Write overrides (key => value) for the given keys; keys not in $overrides are removed (back to config.ini). */
-function platform_store_overrides(PDO $pdo, array $keys, array $overrides): void {
+function platform_store_overrides(PDO $pdo, array $keys, array $overrides, ?string $gcode = null): void {
     paq_begin($pdo);
     try {
-        $del = $pdo->prepare('DELETE FROM settings WHERE skey = ?');
-        $ins = $pdo->prepare('INSERT INTO settings (skey, svalue, updated_at) VALUES (?,?,?)');
+        if ($gcode === null) {
+            $del = $pdo->prepare('DELETE FROM settings WHERE skey = ?');
+            $ins = $pdo->prepare('INSERT INTO settings (skey, svalue, updated_at) VALUES (?,?,?)');
+        } else {
+            $del = $pdo->prepare('DELETE FROM group_settings WHERE skey = ? AND gcode = ' . $pdo->quote($gcode));
+            $ins = $pdo->prepare('INSERT INTO group_settings (skey, svalue, updated_at, gcode) VALUES (?,?,?,' . $pdo->quote($gcode) . ')');
+        }
         foreach ($keys as $k) {
             $del->execute([$k]);
             if (array_key_exists($k, $overrides)) $ins->execute([$k, json_encode($overrides[$k], JSON_UNESCAPED_UNICODE), paq_now()]);

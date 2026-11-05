@@ -5,15 +5,15 @@
   "status": "ready",
   "order": 0,
   "settings": [
-    {"key": "study.config_version", "type": "string", "max": 50, "group": "Study", "label": "Configuration version",
+    {"key": "study.config_version", "per_group": false, "type": "string", "max": 50, "group": "Study", "label": "Configuration version",
      "help": "Stored with every session. Change it whenever you change a setting that affects the data."},
     {"key": "study.languages", "type": "enum_multi", "options": ["de", "en"], "group": "Study", "label": "Offered languages",
      "help": "Every language needs the eight PAQ terms (Content > PAQ terms) and interface texts."},
     {"key": "study.default_language", "type": "enum", "options": ["de", "en"], "group": "Study", "label": "Default language"},
 
-    {"key": "access.require_code", "type": "bool", "group": "Access", "label": "Group code required",
+    {"key": "access.require_code", "per_group": false, "type": "bool", "group": "Access", "label": "Group code required",
      "help": "On: a session can only start from an invitation link with a valid group code."},
-    {"key": "access.site_url", "type": "string", "max": 200, "group": "Access", "label": "Site URL",
+    {"key": "access.site_url", "per_group": false, "type": "string", "max": 200, "group": "Access", "label": "Site URL",
      "help": "Used to print invitation links, e.g. https://example.org/paq/"},
     {"key": "access.max_sessions_per_ip_hour", "type": "int", "min": 0, "max": 1000, "group": "Access", "label": "New sessions per IP and hour",
      "help": "0 = no limit. IP addresses are stored only as salted hashes, for one hour."},

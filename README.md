@@ -108,4 +108,4 @@ See [LICENSE](LICENSE).
 
 Settings, modules, recordings, PAQ terms and texts can be edited online at `admin.php` (same password as `report.php`). See ARCHITECTURE.md.
 
-Tests: `pip install pytest playwright && playwright install chromium`, then `pytest tests/`. The browser test plays the questionnaire from start to end on desktop and phone profiles (see ARCHITECTURE.md).
+Tests: install PHP 8.1+ (macOS: `brew install php`), then `pip install pytest playwright && playwright install chromium`, then `pytest tests/`. Without PHP the tests are skipped. The browser test plays the questionnaire from start to end on desktop and phone profiles (see ARCHITECTURE.md).

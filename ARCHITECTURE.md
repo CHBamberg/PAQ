@@ -16,7 +16,7 @@ registered as a placeholder and still has to be ported from its own repository.
 `config.ini` stays the starting point. Settings declared in a module manifest can be changed in the admin area
 (Settings tab); they are written to the table `settings` (key, JSON value). Precedence:
 
-    [group.NAME] in config.ini  >  admin area (database)  >  config.ini
+    [group.NAME] in config.ini  >  group settings (admin, Groups tab)  >  study-wide settings (admin)  >  config.ini
 
 Not editable online (by design): database access, file paths, the admin password. Values are validated before
 they are saved; an invalid combination found at runtime is ignored and logged, so a bad value cannot stop the site.
@@ -53,7 +53,23 @@ shared with `report.php` (one password, `setup.php --set-token`). Every change i
 `static/texts.json` holds all texts (de/en); the configuration sent to the browser carries the changed ones.
 (`i18n.js` was removed.)
 
-## Groups
+## Groups with their own configuration
+
+Each group (access code = invitation link) can differ from the study in four respects (admin area, tab Groups > Configure):
+
+| What | Stored in | Rule |
+|---|---|---|
+| Modules | `group_settings` (`modules.enabled`) | own list, or the study-wide list |
+| Settings | `group_settings` | only values that differ from the study-wide settings; settings marked `"per_group": false` in a manifest (config version, code requirement, site URL) are study-wide only |
+| Recordings | `group_clips` (group, module, clip) | own selection per module, or the study-wide selection (`clip_use`) |
+| Texts | `group_texts` | only texts that differ from the study-wide texts |
+
+The API takes the group from the code in the link (or the participant's code) and applies the group layer after the study layer. Two groups can therefore run
+the same module with different recordings, texts and settings, or different modules, in parallel. Each session stores the configuration it ran with.
+Deleting a group deletes its configuration; renaming keeps it (the key is the code). PAQ terms and the clip registry stay study-wide.
+Only the PAQ module can run today; a group with several modules will run them one after another once a second module exists (not built).
+
+## Groups (codes)
 
 Group codes are in `private/access_codes.csv` (code, max_uses, valid_until, note, test). The report page creates, edits and deletes them. A group
 flagged `test` is left out of the results unless "include test groups" is ticked. A group with sessions cannot be deleted (it would lose its name).

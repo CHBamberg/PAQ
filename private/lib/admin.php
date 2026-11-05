@@ -21,13 +21,34 @@ function adm_get_path(array $cfg, string $key) {
 
 // ------------------------------------------------------------------ actions
 
-/** Save the settings of the submitted form. Returns [ok, message]. */
-function adm_save_settings(array $cfg0, PDO $pdo, array $post): array {
-    $defs = platform_settings_defs($cfg0['_private_dir']);
-    $ini = $cfg0;                                               // config.ini values (before any override)
+/** Setting definitions of the modules shown on the settings page: core and the modules that are switched on (for a group: its own, if set). */
+function adm_shown_defs(array $cfg, bool $forGroup): array {
+    $on = array_merge(['core'], platform_enabled_modules($cfg));
+    $defs = $forGroup ? platform_group_defs($cfg['_private_dir']) : platform_settings_defs($cfg['_private_dir']);
+    return array_filter($defs, fn($d) => in_array($d['module'], $on, true));
+}
+
+/**
+ * Save the settings of the submitted form. Study-wide ($gcode null): values that differ from config.ini are stored.
+ * For a group: values that differ from the study-wide settings are stored for that group. Returns [ok, message].
+ * Only the settings that are shown (core and switched-on modules) are touched.
+ */
+function adm_save_settings(array $cfg0, PDO $pdo, array $post, ?string $gcode = null): array {
+    if ($gcode === null) {
+        $base = $cfg0;                                              // config.ini values (before any override)
+        $shown = adm_shown_defs(platform_apply_db($cfg0, $pdo), false);
+        $current = adm_base_config($cfg0, $pdo);
+    } else {
+        $study = platform_apply_db($cfg0, $pdo);
+        $base = $study;
+        $current = $study;
+        $existing = platform_overrides($pdo, $gcode);
+        if (isset($existing['modules.enabled'])) $current['modules']['enabled'] = $existing['modules.enabled'];
+        $shown = adm_shown_defs($current, true);
+    }
     $new = [];
     $errors = [];
-    foreach ($defs as $key => $d) {
+    foreach ($shown as $key => $d) {
         $f = str_replace('.', '__', $key);
         if (!array_key_exists($f, $post) && $d['type'] !== 'enum_multi' && $d['type'] !== 'bool') continue;
         if ($d['type'] === 'enum_multi') $raw = $post[$f] ?? [];
@@ -38,17 +59,16 @@ function adm_save_settings(array $cfg0, PDO $pdo, array $post): array {
         $new[$key] = $v;
     }
     if ($errors) return [false, 'Nothing saved. ' . implode('; ', $errors)];
-    // only values that differ from config.ini are stored
     $store = [];
     foreach ($new as $k => $v) {
-        $base = adm_get_path($ini, $k);
-        if ($base != $v || gettype($base) !== gettype($v) && !is_numeric($base)) $store[$k] = $v;
+        $b = adm_get_path($base, $k);
+        if ($b != $v || gettype($b) !== gettype($v) && !is_numeric($b)) $store[$k] = $v;
     }
-    $test = platform_apply_overrides(adm_base_config($cfg0, $pdo), $store, $defs);
+    $test = platform_apply_overrides($current, $store, $shown);
     $problems = platform_validate($test);
     if ($problems) return [false, 'Nothing saved. ' . implode('; ', $problems)];
-    platform_store_overrides($pdo, array_keys($defs), $store);
-    return [true, 'Settings saved.'];
+    platform_store_overrides($pdo, array_keys($shown), $store, $gcode);
+    return [true, $gcode === null ? 'Settings saved.' : 'Group settings saved (' . count($store) . ' differ from the study-wide settings).'];
 }
 
 function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
@@ -180,7 +200,7 @@ function adm_save_terms(array $cfg0, PDO $pdo, array $post): array {
     return [true, 'PAQ terms saved.'];
 }
 
-function adm_save_texts(array $defaults, PDO $pdo, array $post, string $lang): array {
+function adm_save_texts(array $defaults, PDO $pdo, array $post, string $lang, ?string $gcode = null): array {
     if (!isset($defaults[$lang])) return [false, 'Unknown language.'];
     $errors = [];
     $store = [];
@@ -196,18 +216,24 @@ function adm_save_texts(array $defaults, PDO $pdo, array $post, string $lang): a
     if ($errors) return [false, 'Nothing saved. ' . implode('; ', $errors)];
     paq_begin($pdo);
     try {
-        $pdo->prepare('DELETE FROM text_overrides WHERE lang = ?')->execute([$lang]);
-        $ins = $pdo->prepare('INSERT INTO text_overrides (lang, tkey, tvalue) VALUES (?,?,?)');
-        foreach ($store as $k => $v) $ins->execute([$lang, $k, $v]);
+        if ($gcode === null) {
+            $pdo->prepare('DELETE FROM text_overrides WHERE lang = ?')->execute([$lang]);
+            $ins = $pdo->prepare('INSERT INTO text_overrides (lang, tkey, tvalue) VALUES (?,?,?)');
+            foreach ($store as $k => $v) $ins->execute([$lang, $k, $v]);
+        } else {
+            $pdo->prepare('DELETE FROM group_texts WHERE lang = ? AND gcode = ?')->execute([$lang, $gcode]);
+            $ins = $pdo->prepare('INSERT INTO group_texts (lang, tkey, tvalue, gcode) VALUES (?,?,?,?)');
+            foreach ($store as $k => $v) $ins->execute([$lang, $k, $v, $gcode]);
+        }
         paq_commit($pdo);
     } catch (Throwable $e) { paq_rollback($pdo); throw $e; }
-    return [true, count($store) . ' text(s) differ from the defaults and are saved for ' . $lang . '.'];
+    return [true, count($store) . ' text(s) differ from the ' . ($gcode === null ? 'defaults' : 'study-wide texts') . ' and are saved for ' . $lang . '.'];
 }
 
 // ------------------------------------------------------------------ rendering
 
 function adm_layout(string $tab, string $body, ?array $flash, string $csrf): string {
-    $tabs = ['overview' => 'Overview', 'settings' => 'Settings', 'modules' => 'Modules', 'clips' => 'Clips', 'terms' => 'PAQ terms', 'texts' => 'Texts', 'report' => 'Report'];
+    $tabs = ['overview' => 'Overview', 'settings' => 'Settings', 'modules' => 'Modules', 'clips' => 'Clips', 'terms' => 'PAQ terms', 'texts' => 'Texts', 'groups' => 'Groups', 'report' => 'Report'];
     $nav = '';
     foreach ($tabs as $k => $label) $nav .= '<a href="admin.php?tab=' . $k . '"' . ($k === $tab ? ' class="on"' : '') . '>' . adm_h($label) . '</a>';
     $nav .= '<a href="admin.php?logout=1" style="margin-left:auto">Log out</a>';
@@ -263,9 +289,10 @@ function adm_page_overview(array $cfg, PDO $pdo, string $audioDir): string {
     return $h . '</div>';
 }
 
-function adm_page_settings(array $cfg, string $csrf): string {
+function adm_page_settings(array $cfg, string $csrf, array $opts = []): string {
     $mods = platform_modules($cfg['_private_dir']);
     $on = platform_enabled_modules($cfg);
+    $allowed = $opts['defs'] ?? null;                              // for a group: only these settings
     $inner = '';
     foreach (['core'] + array_keys($mods) as $mid) {
         $m = $mods[$mid] ?? null;
@@ -273,6 +300,7 @@ function adm_page_settings(array $cfg, string $csrf): string {
         $inner .= '<h2>' . adm_h($m['name']) . '</h2><div class="card">';
         $lastGroup = null;
         foreach ($m['settings'] as $d) {
+            if ($allowed !== null && !isset($allowed[$d['key']])) continue;
             if (($d['group'] ?? '') !== $lastGroup) { $lastGroup = $d['group'] ?? ''; if ($lastGroup) $inner .= '<h3 style="margin:18px 0 0;font-size:14px;color:var(--mut)">' . adm_h($lastGroup) . '</h3>'; }
             $f = str_replace('.', '__', $d['key']);
             $v = adm_get_path($cfg, $d['key']);
@@ -303,6 +331,7 @@ function adm_page_settings(array $cfg, string $csrf): string {
         $inner .= '</div>';
     }
     $note = '<p class="mut">Values are stored in the database and override config.ini. Settings of a group in config.ini ([group.NAME]) still take precedence for that group. Database access and file paths are not editable here.</p>';
+    if (isset($opts['action'])) return ($opts['note'] ?? '') . adm_form($csrf, ($opts['hidden'] ?? '') . $inner . '<button>Save settings</button>', $opts['action']);
     return $note . adm_form($csrf, $inner . '<button>Save settings</button>', 'save_settings');
 }
 
@@ -369,12 +398,13 @@ function adm_page_terms(array $cfg, string $csrf): string {
         . adm_form($csrf, '<table><tr><th>Item</th><th>Lang</th><th>Term</th><th>Verified</th><th>Source</th></tr>' . $rows . '</table><button>Save terms</button>', 'save_terms');
 }
 
-function adm_page_texts(array $cfg, array $defaults, string $lang, string $csrf): string {
+function adm_page_texts(array $cfg, array $defaults, string $lang, string $csrf, array $o = []): string {
     $langs = $cfg['study']['languages'];
     if (!isset($defaults[$lang])) $lang = $langs[0];
     $cur = $cfg['_texts'][$lang] ?? [];
     $sel = '';
-    foreach ($langs as $l) $sel .= '<a href="admin.php?tab=texts&lang=' . adm_h($l) . '"' . ($l === $lang ? ' style="font-weight:700"' : '') . '>' . adm_h($l) . '</a> ';
+    $url = $o['url'] ?? 'admin.php?tab=texts';
+    foreach ($langs as $l) $sel .= '<a href="' . adm_h($url) . '&lang=' . adm_h($l) . '"' . ($l === $lang ? ' style="font-weight:700"' : '') . '>' . adm_h($l) . '</a> ';
     $inner = '<input type="hidden" name="lang" value="' . adm_h($lang) . '">';
     foreach ($defaults[$lang] as $k => $def) {
         $v = $cur[$k] ?? $def;
@@ -384,5 +414,5 @@ function adm_page_texts(array $cfg, array $defaults, string $lang, string $csrf)
             . '<textarea id="t__' . adm_h($k) . '" name="t__' . adm_h($k) . '" rows="' . max(1, min(8, (int)ceil(mb_strlen($v) / 90))) . '">' . adm_h($v) . '</textarea>';
     }
     return '<p>Language: ' . $sel . '</p><p class="mut">Text may contain basic HTML tags where the original does. Texts identical to the default are not stored, so pasting the original text back restores the default.</p>'
-        . adm_form($csrf, $inner . '<button>Save texts</button>', 'save_texts');
+        . adm_form($csrf, ($o['hidden'] ?? '') . $inner . '<button>Save texts</button>', $o['action'] ?? 'save_texts');
 }

@@ -231,3 +231,143 @@ def test_group_add_edit_delete(env, adm):
     assert "deleted" in out and not any(r["code"] == row["code"] for r in codes_csv(env))
     # legacy: a group named "test" in a file without the column still counts as a test group
     assert next(r for r in codes_csv(env) if r["note"] == "test")["test"] == "1"
+
+
+# ------------------------------------------------------------------ groups with their own configuration
+
+from html.parser import HTMLParser
+
+
+class FormFields(HTMLParser):
+    """Fields a browser would send for the form that contains <input name=action value=ACTION>."""
+    def __init__(self, action):
+        super().__init__()
+        self.action, self.forms, self.cur, self.sel, self.opt = action, [], None, None, None
+
+    def handle_starttag(self, tag, a):
+        a = dict(a)
+        if tag == "form":
+            self.cur = []
+        elif self.cur is not None and tag == "input" and a.get("name"):
+            t = a.get("type", "text")
+            if t in ("checkbox", "radio") and "checked" not in a:
+                return
+            self.cur.append((a["name"], a.get("value", "on" if t == "checkbox" else "")))
+        elif self.cur is not None and tag == "select":
+            self.sel = {"name": a.get("name"), "chosen": None, "first": None}
+        elif self.cur is not None and tag == "option" and self.sel is not None:
+            self.opt = {"value": a.get("value"), "text": "", "selected": "selected" in a}
+
+    def handle_data(self, data):
+        if self.opt is not None:
+            self.opt["text"] += data
+
+    def handle_endtag(self, tag):
+        if tag == "option" and self.opt is not None and self.sel is not None:
+            v = self.opt["value"] if self.opt["value"] is not None else self.opt["text"]
+            if self.sel["first"] is None:
+                self.sel["first"] = v
+            if self.opt["selected"]:
+                self.sel["chosen"] = v
+            self.opt = None
+        if tag == "select" and self.sel is not None:
+            self.cur.append((self.sel["name"], self.sel["chosen"] if self.sel["chosen"] is not None else self.sel["first"]))
+            self.sel = None
+        if tag == "form" and self.cur is not None:
+            self.forms.append(self.cur)
+            self.cur = None
+
+    def fields(self):
+        for f in self.forms:
+            if ("action", self.action) in f:
+                return f
+        raise AssertionError(f"no form {self.action}")
+
+
+def page_fields(adm, url, action):
+    _, html = adm.get(url)
+    p = FormFields(action)
+    p.feed(html)
+    return p.fields()
+
+
+def config_for(env, code=None):
+    return api(env, "config", **({"c": code} if code else {}))
+
+
+def new_group(adm, env, name):
+    group_post(adm, [("action", "add_group"), ("name", name), ("max", "0"), ("until", "")])
+    return next(r["code"] for r in codes_csv(env) if r["note"] == name)
+
+
+def start_session(env, code):
+    body = json.dumps({"language": "en", "access_code": code, "listening_device": "headphones", "listening_environment": "quiet",
+                       "age_group": "25-34", "gender": "na", "first_language": "other", "first_language_other": "Italian",
+                       "sound_expertise": "hobby", "residence": "city"}).encode()
+    req = urllib.request.Request(env["url"] + "/api.php?r=session", data=body, headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(req).read())
+
+
+def test_group_settings_clips_texts_modules(env, adm):
+    # recordings for the study: two files
+    audio = env["base"] / "public/audio"
+    audio.mkdir(exist_ok=True)
+    for n in ("g1.wav", "g2.wav", "g3.wav", "g4.wav"):
+        (audio / n).write_bytes(wav_bytes())
+    act(adm, "clips", "clip_save", [("use[paq][]", n) for n in ("g1.wav", "g2.wav", "g3.wav", "g4.wav")])
+    alpha, beta = new_group(adm, env, "Alpha"), new_group(adm, env, "Beta")
+    url = f"/admin.php?tab=groups&code={alpha}"
+
+    # the group list and a group page open
+    _, html = adm.get("/admin.php?tab=groups")
+    assert "Alpha" in html and "Beta" in html
+    # settings: a different clip length for Alpha only
+    f = [(k, "9" if k == "stimuli__clip_duration_s" else v) for k, v in page_fields(adm, url + "&part=settings", "group_settings")]
+    _, html = adm.post("/admin.php", [("csrf", csrf(adm.get(url)[1]))] + [x for x in f if x[0] != "csrf"])
+    assert "Group settings saved (1 differ" in html
+    assert config_for(env, alpha)["clip_duration_s"] == 9
+    assert config_for(env, beta)["clip_duration_s"] == 2 and config_for(env)["clip_duration_s"] == 2
+    assert db(env, "SELECT COUNT(*) FROM group_settings WHERE gcode=?", alpha) == [(1,)]
+    # texts: own start button text for Alpha
+    defaults = json.load(open(env["base"] / "public/static/texts.json", encoding="utf-8"))
+    fields = [("code", alpha), ("lang", "en")] + [(f"t__{k}", "Alpha start" if k == "start" else v) for k, v in defaults["en"].items()]
+    assert "saved for en" in act(adm, f"groups&code={alpha}", "group_texts", fields)
+    assert config_for(env, alpha)["texts"]["en"]["start"] == "Alpha start"
+    assert not config_for(env, beta)["texts"] and not config_for(env)["texts"]
+    # recordings: Alpha gets its own two files, Beta follows the study (four files)
+    out = act(adm, f"groups&code={alpha}", "group_clips", [("code", alpha), ("cmode[paq]", "own"), ("gclip[paq][]", "g1.wav"), ("gclip[paq][]", "g2.wav")])
+    assert "saved" in out
+    s = start_session(env, alpha)
+    names = {r[0] for r in db(env, "SELECT c.filename FROM presentations p JOIN clips c ON c.clip_id=p.clip_id WHERE p.participant_id=?", s["participant_id"])}
+    assert names == {"g1.wav", "g2.wav"} and s["volume_url"] in ("audio/g1.wav", "audio/g2.wav")
+    s = start_session(env, beta)
+    names = {r[0] for r in db(env, "SELECT c.filename FROM presentations p JOIN clips c ON c.clip_id=p.clip_id WHERE p.participant_id=?", s["participant_id"])}
+    assert names >= {"g3.wav", "g4.wav"}
+    assert "choose at least one" in act(adm, f"groups&code={alpha}", "group_clips", [("code", alpha), ("cmode[paq]", "own")])
+    # modules: none is refused; a group without any usable module is served nothing
+    assert "at least one module" in act(adm, f"groups&code={alpha}", "group_modules", [("code", alpha), ("mode", "own")])
+    db_exec = sqlite3.connect(env["db"])
+    db_exec.execute("INSERT INTO group_settings (gcode, skey, svalue, updated_at) VALUES (?, 'modules.enabled', '[]', 'x')", (beta,))
+    db_exec.commit(); db_exec.close()
+    assert config_for(env, beta)["module_enabled"] is False and config_for(env, alpha)["module_enabled"] is True
+    with pytest.raises(urllib.error.HTTPError) as e:
+        start_session(env, beta)
+    assert e.value.code == 503
+    act(adm, f"groups&code={beta}", "group_modules", [("code", beta), ("mode", "study")])
+    assert config_for(env, beta)["module_enabled"] is True
+    # deleting a group without sessions removes its configuration
+    gamma = new_group(adm, env, "Gamma")
+    act(adm, f"groups&code={gamma}", "group_clips", [("code", gamma), ("cmode[paq]", "own"), ("gclip[paq][]", "g3.wav")])
+    assert db(env, "SELECT COUNT(*) FROM group_clips WHERE gcode=?", gamma) == [(1,)]
+    group_post(adm, [("action", "delete_group"), ("code", gamma)])
+    assert db(env, "SELECT COUNT(*) FROM group_clips WHERE gcode=?", gamma) == [(0,)]
+
+
+def test_settings_save_keeps_settings_of_switched_off_modules(env, adm):
+    # the PAQ module is off: saving the study-wide settings must not touch its settings
+    before = db(env, "SELECT COUNT(*) FROM settings WHERE skey LIKE 'stimuli.%' OR skey LIKE 'paq.%'")[0][0]
+    act(adm, "modules", "save_modules", [])
+    f = [x for x in page_fields(adm, "/admin.php?tab=settings", "save_settings") if x[0] != "csrf"]
+    adm.post("/admin.php", [("csrf", csrf(adm.get("/admin.php?tab=settings")[1]))] + f)
+    act(adm, "modules", "save_modules", [("modules[]", "paq")])
+    assert db(env, "SELECT COUNT(*) FROM settings WHERE skey LIKE 'stimuli.%' OR skey LIKE 'paq.%'")[0][0] == before

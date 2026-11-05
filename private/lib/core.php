@@ -278,6 +278,9 @@ function paq_delete_access_code(array $cfg, PDO $pdo, string $code): void {
     $want = paq_normalise_code($code);
     $n = paq_code_uses($pdo)[$want]['n'] ?? 0;
     if ($n > 0) throw new InvalidArgumentException("$n session(s) were started with this code; deleting it would remove their group name. Set an end date in the past instead");
+    foreach (['group_settings', 'group_texts', 'group_clips'] as $t) {
+        try { $pdo->prepare("DELETE FROM $t WHERE gcode = ?")->execute([$want]); } catch (Throwable $e) { /* table missing */ }
+    }
     paq_modify_access_codes($cfg, function (array &$rows) use ($want) {
         $before = count($rows);
         $rows = array_values(array_filter($rows, fn($r) => paq_normalise_code($r['code']) !== $want));

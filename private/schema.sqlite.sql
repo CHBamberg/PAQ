@@ -108,3 +108,27 @@ CREATE TABLE IF NOT EXISTS paq_terms (
     source      TEXT,
     PRIMARY KEY (item_key, lang)
 );
+
+-- settings, texts and clips that differ per group (gcode = normalised access code)
+CREATE TABLE IF NOT EXISTS group_settings (
+    gcode         TEXT NOT NULL,
+    skey          TEXT NOT NULL,
+    svalue        TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (gcode, skey)
+);
+
+CREATE TABLE IF NOT EXISTS group_texts (
+    gcode         TEXT NOT NULL,
+    lang          TEXT NOT NULL,
+    tkey          TEXT NOT NULL,
+    tvalue        TEXT NOT NULL,
+    PRIMARY KEY (gcode, lang, tkey)
+);
+
+CREATE TABLE IF NOT EXISTS group_clips (
+    gcode         TEXT NOT NULL,
+    module_id     TEXT NOT NULL,
+    clip_id       INTEGER NOT NULL,
+    PRIMARY KEY (gcode, module_id, clip_id)
+);

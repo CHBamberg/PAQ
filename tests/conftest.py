@@ -21,6 +21,8 @@ def free_port() -> int:
 
 @pytest.fixture(scope="module")
 def env(tmp_path_factory):
+    if shutil.which("php") is None:
+        pytest.skip("the php command is not installed (needs PHP 8.1 or newer with pdo_sqlite and mbstring; macOS: brew install php)")
     base = tmp_path_factory.mktemp("paq")
     shutil.copytree(ROOT / "public", base / "public", ignore=shutil.ignore_patterns("audio", "private_path.php"))
     shutil.copytree(ROOT / "private", base / "private",
