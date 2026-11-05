@@ -464,6 +464,7 @@ function showEnd() {
     <div id="credits" class="credits" hidden><h2>${tx("credits")}</h2><div id="credits-body"></div></div></div>`);
   // credits for the recordings, shown only after the task so they cannot bias the answers.
   // credits.html has one paragraph in English and one in German, then a list of recordings.
+  if (!S.cfg.interface.show_credits) return;
   fetch("credits.html", { cache: "no-store" })
     .then((r) => (r.ok ? r.text() : Promise.reject()))
     .then((html) => {

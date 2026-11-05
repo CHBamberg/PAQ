@@ -92,7 +92,7 @@ Local test: copy `private/config.local.ini` (git-ignored) with `[server] db_driv
 5. **No headphone check.** The study asks what the participant listens with (headphones/loudspeakers, surroundings),
    but does not test it.
 6. **Values marked TEST** in `config.ini` (clip duration 30 s, repeat tolerance, play fraction) were not derived from your recordings.
-7. **Recordings and credits.** Replace the placeholder text in `public/credits.html` and fill `private/data/clips.csv`.
+7. **Recordings and credits.** Replace the placeholder text in `public/credits.html` (shown on the end page; switch it off with `[interface] show_credits = false`) and fill `private/data/clips.csv`.
    Put the clips (`.flac` or `.wav`) in `public/audio/` and run `python scripts/make_clips_csv.py`: it writes
    `clips.csv` and updates `n_clips` in `config.ini`. All files in `public/audio/` are study clips. FLAC: `ffmpeg -i in.wav -map_metadata -1 out.flac`.
 8. **Data protection and ethics.** The consent text is a placeholder. Get the ethics review and data-protection wording

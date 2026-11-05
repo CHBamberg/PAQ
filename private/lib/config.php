@@ -45,7 +45,7 @@ function paq_load_config(string $privateDir, bool $checkFiles = true): array {
     $raw['access'] = ($raw['access'] ?? []) + ['require_code' => false, 'codes_file' => 'access_codes.csv',
         'max_sessions_per_ip_hour' => 0, 'min_play_fraction' => 0.0, 'site_url' => ''];
     $raw['interface'] = ($raw['interface'] ?? []) + ['pause_when_hidden' => false, 'pause_on_blur' => false,
-        'demographics' => false, 'listening_situation' => false];
+        'demographics' => false, 'listening_situation' => false, 'show_credits' => true];
     $raw['paq'] = ($raw['paq'] ?? []) + ['terms_file' => 'data/paq_terms.csv', 'item_order' => 'participant',
         'require_verified_terms' => false];
     $raw['attention'] = ($raw['attention'] ?? []) + ['enabled' => false, 'n_repeats' => 1, 'min_gap' => 3,
@@ -206,7 +206,8 @@ function paq_public_config(array $c): array {
         'interface' => ['pause_when_hidden' => (bool)$c['interface']['pause_when_hidden'],
                         'pause_on_blur' => (bool)$c['interface']['pause_on_blur'],
                         'demographics' => (bool)$c['interface']['demographics'],
-                        'listening_situation' => (bool)$c['interface']['listening_situation']],
+                        'listening_situation' => (bool)$c['interface']['listening_situation'],
+                        'show_credits' => (bool)$c['interface']['show_credits']],
         'group' => $c['_group'] ?? null,
         'volume_seconds' => (float)$c['stimuli']['volume_seconds'],
     ];

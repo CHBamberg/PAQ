@@ -131,6 +131,7 @@ def test_config_is_public_safe(env):
     assert set(d["items"][0]["terms"]) == {"de", "en"}
     text = json.dumps(d)
     assert "label" not in text and "db_" not in text
+    assert d["interface"]["show_credits"] is True
 
 
 def test_access_codes(env):
