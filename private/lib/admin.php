@@ -87,11 +87,13 @@ function adm_module_cards(array $mods, array $on, bool $withHelp): string {
     $html = ''; $n = 0;
     foreach ($ids as $id) {
         $m = $mods[$id]; $ready = $m['status'] === 'ready'; $isOn = in_array($id, $on, true);
-        $html .= '<div class="card"><label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . ($isOn ? ' checked' : '') . ($ready ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
+        $html .= '<div class="card modcard" draggable="true"><span class="drag" title="drag to reorder" aria-hidden="true">&#8942;&#8942;</span> '
+            . '<span class="mv"><button type="button" class="mvup" aria-label="move up">&#9650;</button><button type="button" class="mvdn" aria-label="move down">&#9660;</button></span> '
+            . '<label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . ($isOn ? ' checked' : '') . ($ready ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
             . ($ready ? ' &nbsp; <label class="mut">position <input type="number" name="order[' . adm_h($id) . ']" value="' . ($isOn ? ++$n : '') . '" min="1" max="99" style="width:4em" aria-label="position of ' . adm_h($m['name']) . '"></label>' : ' <span class="mut">not available yet</span>')
             . ($withHelp ? '<p class="help">' . adm_h($m['description'] ?? '') . '</p>' : '') . '</div>';
     }
-    return $html;
+    return '<div class="mods">' . $html . '</div><p class="help">Drag the cards (or use the arrows) to change the order; the position numbers follow.</p>';
 }
 
 /** Note shown when the interview is ticked without the PAQ module (the interview runs on the PAQ clip pages). */
@@ -278,6 +280,8 @@ nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);marg
 nav a{padding:8px 12px;color:var(--fg);text-decoration:none;border-bottom:3px solid transparent}
 nav a.on{border-color:var(--acc);font-weight:600}
 h1{font-size:20px}h2{font-size:17px;margin:26px 0 6px}
+.modcard{cursor:grab}.drag{color:var(--mut,#888);letter-spacing:-3px;margin-right:6px;user-select:none}.modcard.over{outline:2px dashed #888}.modcard.dragging{opacity:.5}
+.mv button{padding:0 6px;font-size:11px;line-height:1.4;margin:0 1px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:10px 0}
 label{display:block;margin:10px 0 2px;font-weight:600}.help{color:var(--mut);font-size:13px;margin:0 0 4px;font-weight:400}
 input[type=text],input[type=number],input[type=file],select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);width:100%;box-sizing:border-box}
@@ -290,7 +294,40 @@ a.btn.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
 .notice{background:var(--card);border-left:4px solid var(--acc);padding:8px 12px;border-radius:6px}.notice.err{border-color:var(--err);color:var(--err)}
 table{border-collapse:collapse;width:100%}td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .chk{display:inline-flex;gap:6px;align-items:center;font-weight:400;margin-right:14px}.warn{color:var(--err)}.mut{color:var(--mut)}
-</style></head><body><main><h1>Soundscape survey – admin</h1><nav>$nav</nav>$fl$body</main></body></html>
+</style></head><body><main><h1>Soundscape survey – admin</h1><nav>$nav</nav>$fl$body</main><script>
+(function () {
+  document.querySelectorAll('.mods').forEach(function (box) {
+    var drag = null;
+    function renumber() {
+      var n = 0;
+      box.querySelectorAll('.modcard').forEach(function (c) {
+        var cb = c.querySelector('input[type=checkbox]'), num = c.querySelector('input[type=number]');
+        if (num) num.value = cb && cb.checked ? ++n : '';
+      });
+    }
+    box.addEventListener('dragstart', function (e) { drag = e.target.closest('.modcard'); if (drag) { drag.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'm'); } });
+    box.addEventListener('dragend', function () { if (drag) drag.classList.remove('dragging'); box.querySelectorAll('.over').forEach(function (c) { c.classList.remove('over'); }); drag = null; });
+    box.addEventListener('dragover', function (e) { if (!drag) return; e.preventDefault(); var t = e.target.closest('.modcard'); box.querySelectorAll('.over').forEach(function (c) { c.classList.remove('over'); }); if (t && t !== drag) t.classList.add('over'); });
+    box.addEventListener('drop', function (e) {
+      if (!drag) return; e.preventDefault();
+      var t = e.target.closest('.modcard');
+      if (t && t !== drag) {
+        var cards = Array.prototype.slice.call(box.querySelectorAll('.modcard'));
+        if (cards.indexOf(drag) < cards.indexOf(t)) t.after(drag); else t.before(drag);
+      }
+      renumber();
+    });
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('.mvup, .mvdn'); if (!b) return;
+      var c = b.closest('.modcard');
+      if (b.classList.contains('mvup') && c.previousElementSibling) c.previousElementSibling.before(c);
+      if (b.classList.contains('mvdn') && c.nextElementSibling) c.nextElementSibling.after(c);
+      renumber();
+    });
+    box.addEventListener('change', function (e) { if (e.target.type === 'checkbox') renumber(); });
+  });
+})();
+</script></main></body></html>
 HTML;
 }
 

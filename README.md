@@ -115,7 +115,7 @@ The repertory grid has its own tests: `pytest tests/test_rgt.py tests/test_rgt_b
 
 ### Order of the modules and the interview
 
-Under Modules (whole study) and Groups > Modules (per group) every ticked module has a position number; smaller numbers run first. The **Interview** module is a step on the page of each PAQ clip:
+Under Modules (whole study) and Groups > Modules (per group) every ticked module has a position number; smaller numbers run first. The cards can be dragged (or moved with the arrows) and the numbers follow. The **Interview** module is a step on the page of each PAQ clip:
 the participant sees the sentence "Now please take part in the interview with the researcher…" and a button; the player stays on the page. If the interview has a smaller position than the PAQ, the rating
 appears after the click; if it has a larger one, the interview follows the rating. The text can be edited under Texts (`interview_text`, `interview_button`). The ratings CSV has the column `interview_s`.
 After updating run `php private/setup.php` once (new table `interview_steps`). Details: ARCHITECTURE.md.

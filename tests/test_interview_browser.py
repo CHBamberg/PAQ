@@ -89,3 +89,28 @@ def test_interview_after_rating(site, pw):
         assert db(site, "SELECT COUNT(*) FROM ratings")[0][0] == n
     finally:
         ctx.close()
+
+
+def test_admin_modules_reorder_by_drag(site, pw):
+    """The cards of the Modules page can be dragged; the position numbers follow and are saved."""
+    set_setting(site, "modules.enabled", '["paq","interview"]')
+    ctx, page = new_page(pw, "desktop")
+    try:
+        page.goto(f"{site['url']}/admin.php")
+        page.fill("input[name=password]", "secret-pw")
+        page.click("button")
+        page.wait_for_selector("nav")
+        page.goto(f"{site['url']}/admin.php?tab=modules")
+        page.wait_for_selector(".modcard")
+        pos = lambda mid: page.input_value(f"input[name='order[{mid}]']")
+        assert (pos("paq"), pos("interview")) == ("1", "2")
+        page.drag_and_drop(".modcard:has(input[value=interview])", ".modcard:has(input[value=paq])")
+        assert (pos("paq"), pos("interview")) == ("2", "1")
+        page.click(".modcard:has(input[value=interview]) .mvdn")        # arrow buttons as fallback
+        assert (pos("paq"), pos("interview")) == ("1", "2")
+        page.click(".modcard:has(input[value=paq]) .mvdn")
+        page.click("button:has-text('Save modules')")
+        page.wait_for_selector("text=Modules saved: interview, paq")
+        assert db(site, "SELECT svalue FROM settings WHERE skey='modules.enabled'")[0][0] == '["interview","paq"]'
+    finally:
+        ctx.close()
