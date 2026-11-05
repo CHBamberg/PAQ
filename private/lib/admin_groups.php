@@ -79,14 +79,38 @@ function adm_study_texts(array $study, string $publicDir): array {
 
 // ------------------------------------------------------------------ pages
 
+/** Create, change or delete a group (access code). Returns [ok, message]. */
+function adm_group_admin_action(array $cfg0, PDO $pdo, array $post, string $act): array {
+    $name = (string)($post['name'] ?? '');
+    $until = trim((string)($post['until'] ?? ''));
+    $test = !empty($post['test']);
+    try {
+        switch ($act) {
+            case 'add_group':
+                $code = paq_add_access_code($cfg0, $name, (int)($post['max'] ?? 0), $until, $test);
+                return [true, 'New group “' . trim($name) . '”' . ($test ? ' (test group)' : '') . ": code $code, link " . paq_site_url($cfg0) . '/?c=' . str_replace('-', '', $code)];
+            case 'edit_group':
+                paq_update_access_code($cfg0, (string)($post['code'] ?? ''), $name, (int)($post['max'] ?? 0), $until, $test);
+                return [true, 'Group “' . trim($name) . '” saved.'];
+            default:
+                paq_delete_access_code($cfg0, $pdo, (string)($post['code'] ?? ''));
+                return [true, 'Group deleted.'];
+        }
+    } catch (Throwable $e) {
+        return [false, 'Not done: ' . $e->getMessage()];
+    }
+}
+
 function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, string $publicDir, array $q): string {
     $codes = paq_access_codes($cfg0);
     $study = platform_apply_db($cfg0, $pdo);
     $code = paq_normalise_code((string)($q['code'] ?? ''));
     if ($code !== '' && isset($codes[$code])) return adm_page_group($cfg0, $study, $pdo, $audioDir, $csrf, $publicDir, $code, $codes[$code], (string)($q['part'] ?? 'modules'), (string)($q['lang'] ?? ''));
     $mods = platform_modules($cfg0['_private_dir']);
+    $site = paq_site_url($cfg0);
     $rows = '';
     $uses = paq_code_uses($pdo);
+    $hid = '<input type="hidden" name="csrf" value="' . adm_h($csrf) . '">';
     foreach ($codes as $c => $r) {
         [$own, $on] = adm_group_modules_of($study, $pdo, $c);
         $n = 0;
@@ -94,14 +118,33 @@ function adm_page_groups(array $cfg0, PDO $pdo, string $audioDir, string $csrf, 
             $n += (int)$pdo->query("SELECT COUNT(*) FROM $t WHERE gcode = " . $pdo->quote($c) . ($t === 'group_settings' ? " AND skey <> 'modules.enabled'" : ''))->fetchColumn();
         }
         $names = array_map(fn($id) => $mods[$id]['short_name'] ?? $id, $on);
-        $rows .= '<tr><td>' . adm_h($r['note'] ?? '') . (paq_code_is_test($r) ? ' <span class="mut">(test)</span>' : '') . '</td><td><code>' . adm_h(substr($c, 0, 4) . '-' . substr($c, 4)) . '</code></td>'
-            . '<td>' . adm_h(implode(', ', $names) ?: '–') . ($own ? '' : ' <span class="mut">(study-wide)</span>') . '</td>'
-            . '<td>' . ($n ? $n . ' own value(s)' : '<span class="mut">none</span>') . '</td><td>' . (int)($uses[$c]['n'] ?? 0) . '</td>'
-            . '<td><a href="admin.php?tab=groups&code=' . adm_h($c) . '">Configure</a></td></tr>';
+        $sessions = (int)($uses[$c]['n'] ?? 0);
+        $f = 'g' . $c;
+        $rows .= '<tr><form method="post" action="admin.php?tab=groups" id="' . $f . '">' . $hid . '<input type="hidden" name="code" value="' . adm_h($c) . '"></form>'
+            . '<td><input form="' . $f . '" name="name" required maxlength="60" value="' . adm_h($r['note'] ?? '') . '" style="width:150px"></td>'
+            . '<td><code>' . adm_h(substr($c, 0, 4) . '-' . substr($c, 4)) . '</code><br><a href="' . adm_h($site . '/?c=' . $c) . '" class="mut" style="font-size:12px">link</a></td>'
+            . '<td><input form="' . $f . '" name="max" type="number" min="0" max="100000" value="' . (int)($r['max_uses'] ?? 0) . '" style="width:70px"></td>'
+            . '<td><input form="' . $f . '" name="until" type="date" value="' . adm_h($r['valid_until'] ?? '') . '"></td>'
+            . '<td><input form="' . $f . '" name="test" type="checkbox" value="1"' . (paq_code_is_test($r) ? ' checked' : '') . '></td>'
+            . '<td>' . $sessions . '</td>'
+            . '<td>' . adm_h(implode(', ', $names) ?: '–') . ($own ? '' : ' <span class="mut">(study-wide)</span>') . '<br><span class="mut" style="font-size:12px">' . ($n ? $n . ' own value(s)' : 'no own values') . '</span></td>'
+            . '<td style="white-space:nowrap"><a href="admin.php?tab=groups&code=' . adm_h($c) . '">Configure</a> '
+            . '<button form="' . $f . '" name="action" value="edit_group">Save</button> '
+            . '<button form="' . $f . '" name="action" value="delete_group"' . ($sessions > 0 ? ' disabled title="Sessions exist: set an end date in the past instead"' : ' onclick="return confirm(\'Delete this group?\')"') . '>Delete</button></td></tr>';
     }
-    return '<p class="mut">Each group (invitation link) can run its own modules and have its own settings, recordings and texts. Everything not set for a group is taken from the study-wide pages. '
-        . 'Create, rename and delete groups in the Report tab.</p>'
-        . ($rows ? '<table><tr><th>Group</th><th>Code</th><th>Modules</th><th>Own settings</th><th>Sessions</th><th></th></tr>' . $rows . '</table>' : '<p>No groups yet. Create one in the Report tab.</p>');
+    $untils = array_filter(array_map(fn($r) => trim((string)($r['valid_until'] ?? '')), $codes));
+    $defUntil = $untils ? array_search(max(array_count_values($untils)), array_count_values($untils), true) : '';
+    $add = '<form method="post" action="admin.php?tab=groups" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">' . $hid
+        . '<input type="hidden" name="action" value="add_group">'
+        . '<label>New group<br><input name="name" required maxlength="60" placeholder="e.g. Seminar WS26"></label>'
+        . '<label>Max. sessions (0 = unlimited)<br><input name="max" type="number" min="0" max="100000" value="100" style="width:110px"></label>'
+        . '<label>Valid until (empty = no end)<br><input name="until" type="date" value="' . adm_h($defUntil) . '"></label>'
+        . '<label><input name="test" type="checkbox" value="1"> test group</label>'
+        . '<button>Create link</button></form>';
+    return '<p class="mut">Each group has its own invitation link and can run its own modules, with its own settings, recordings and texts. Everything not set for a group is taken from the study-wide pages. '
+        . 'Test groups are left out of the report unless “include test groups” is ticked there.</p>' . $add
+        . ($rows ? '<div style="overflow-x:auto"><table><tr><th>Group</th><th>Code / link</th><th>Max.</th><th>Valid until</th><th>Test</th><th>Sessions</th><th>Modules</th><th></th></tr>' . $rows . '</table></div>'
+            . '<p class="mut">Renaming changes the group name of all its sessions. A group with sessions cannot be deleted; end it with a past date.</p>' : '<p>No groups yet.</p>');
 }
 
 function adm_page_group(array $cfg0, array $study, PDO $pdo, string $audioDir, string $csrf, string $publicDir, string $g, array $row, string $part, string $lang): string {

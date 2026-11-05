@@ -250,13 +250,14 @@ def test_report_after_login(env):
     parts = o.open(f"{env['url']}/report.php?download=participants").read().decode("utf-8-sig")
     assert "user_agent" not in parts.splitlines()[0]
 
-    # a new group through the form needs the CSRF token of the session
-    token = page.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+    # groups are created in the admin area (tab Groups); the form needs the CSRF token of the session
+    gpage = o.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+    token = gpage.split('name="csrf" value="', 1)[1].split('"', 1)[0]
     form = urllib.parse.urlencode({"action": "add_group", "csrf": "wrong", "name": "Seminar", "max": "5", "until": ""}).encode()
-    o.open(f"{env['url']}/report.php", data=form).read()
+    o.open(f"{env['url']}/admin.php?tab=groups", data=form).read()
     assert "Seminar" not in (env["priv"] / "access_codes.csv").read_text()
     form = urllib.parse.urlencode({"action": "add_group", "csrf": token, "name": "Seminar", "max": "5", "until": ""}).encode()
-    after = o.open(f"{env['url']}/report.php", data=form).read().decode()
+    after = o.open(f"{env['url']}/admin.php?tab=groups", data=form).read().decode()
     assert "Seminar" in (env["priv"] / "access_codes.csv").read_text()
     assert "New group" in after
 

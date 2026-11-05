@@ -42,7 +42,8 @@ $tab = in_array($_GET['tab'] ?? '', $tabs, true) ? $_GET['tab'] : 'overview';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = (string)($_POST['action'] ?? '');
     $map = ['save_settings' => 'settings', 'save_modules' => 'modules', 'clip_upload' => 'clips', 'clip_save' => 'clips', 'save_terms' => 'terms', 'save_texts' => 'texts',
-            'group_modules' => 'groups', 'group_settings' => 'groups', 'group_clips' => 'groups', 'group_texts' => 'groups'];
+            'group_modules' => 'groups', 'group_settings' => 'groups', 'group_clips' => 'groups', 'group_texts' => 'groups',
+            'add_group' => 'groups', 'edit_group' => 'groups', 'delete_group' => 'groups'];
     if (!isset($map[$act])) { http_response_code(400); exit('unknown action'); }
     if (!admin_csrf_ok()) {
         $_SESSION['flash'] = ['err', 'The form has expired. Please try again.'];
@@ -56,6 +57,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 case 'save_texts':    $r = adm_save_texts(platform_default_texts(__DIR__), $pdo, $_POST, (string)($_POST['lang'] ?? '')); break;
                 case 'group_modules': case 'group_settings': case 'group_clips': case 'group_texts':
                                       $r = adm_group_action($cfg0, $audioDir, $pdo, $_POST, $act); break;
+                case 'add_group': case 'edit_group': case 'delete_group':
+                                      $r = adm_group_admin_action($cfg0, $pdo, $_POST, $act); break;
                 default:              $r = adm_clip_action($cfg1, $audioDir, $pdo, $_POST, $_FILES);
             }
             $_SESSION['flash'] = [$r[0] ? 'ok' : 'err', $r[1]];
@@ -66,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
     $q = in_array($act, ['save_texts', 'group_texts'], true) ? '&lang=' . urlencode((string)($_POST['lang'] ?? '')) : '';
-    if ($map[$act] === 'groups') $q = '&code=' . urlencode((string)($_POST['code'] ?? '')) . '&part=' . substr($act, 6) . $q;
+    if (in_array($act, ['group_modules', 'group_settings', 'group_clips', 'group_texts'], true)) $q = '&code=' . urlencode((string)($_POST['code'] ?? '')) . '&part=' . substr($act, 6) . $q;
     header('Location: admin.php?tab=' . $map[$act] . $q, true, 303);
     exit;
 }

@@ -205,8 +205,8 @@ def codes_csv(env):
 
 
 def group_post(adm, fields):
-    _, html = adm.get("/report.php")
-    return adm.post("/report.php", [("csrf", csrf(html))] + fields)[1]
+    _, html = adm.get("/admin.php?tab=groups")
+    return adm.post("/admin.php?tab=groups", [("csrf", csrf(html))] + fields)[1]
 
 
 def test_group_add_edit_delete(env, adm):

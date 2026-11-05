@@ -3,6 +3,7 @@
 //     php /path/to/private/setup.php --public-dir /path/to/httpdocs/paq
 //         check requirements, validate config, create/update the database tables
 //     ... --set-token   additionally create a new random admin password (for admin.php and report.php)
+//     ... --reload-terms   replace the PAQ terms in the database by those of private/data/paq_terms.csv
 //     ... --set-password   set your own admin password (asked twice, not shown while typing, min. 12 characters)
 //     ... --add-code "GROUP" MAX_USES [VALID_UNTIL] [--test]   create a group code for an invitation link (--test: test group,
 //                       left out of the report unless requested)
@@ -89,13 +90,22 @@ try {
     exit(1);
 }
 
+// --reload-terms: replace the PAQ terms in the database by those of private/data/paq_terms.csv (the file is otherwise only
+// read while the table is empty, so a corrected file does not reach an existing database)
+if (in_array('--reload-terms', $argv, true)) {
+    $pdoT = paq_db($cfg);
+    $pdoT->exec('DELETE FROM paq_terms');
+    paq_init_db($cfg);
+    line('ok', 'PAQ terms reloaded from private/data/paq_terms.csv (' . (int)$pdoT->query('SELECT COUNT(*) FROM paq_terms')->fetchColumn() . ' rows)');
+}
+
 // effective configuration (config.ini + settings, terms and texts changed in the admin area)
 $cfg = platform_apply_db($cfg, paq_db($cfg));
 $pdoClips = paq_db($cfg)->query('SELECT c.filename FROM clips c JOIN clip_use u ON u.clip_id = c.clip_id AND u.module_id = \'paq\' ORDER BY c.clip_id')->fetchAll(PDO::FETCH_COLUMN);
 $unverified = array_values(array_diff($cfg['study']['languages'], paq_verified_languages($cfg)));
 if ($unverified) {
     line('WARN', 'PAQ terms not verified for: ' . implode(', ', $unverified)
-        . ' (private/data/paq_terms.csv). Replace them with the published translation before real data collection.');
+        . ' (database table paq_terms). Edit them in the admin tab "PAQ terms", or after correcting private/data/paq_terms.csv run:  php private/setup.php --reload-terms');
 }
 
 // 3. audio files
