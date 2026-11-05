@@ -40,6 +40,9 @@ def env(tmp_path_factory):
         '[group.test]\naccess.min_play_fraction = 0\n')
     (priv / "data" / "clips.csv").write_text(
         "clip_id,filename,label\n" + "".join(f"{i},clip_{i:02d}.flac,\n" for i in range(1, 11)))
+    (base / "public" / "audio").mkdir(exist_ok=True)
+    for i in range(1, 11):                                   # the survey only offers clips whose audio file exists
+        (base / "public" / "audio" / f"clip_{i:02d}.flac").write_bytes(b"fLaC")
     (priv / "access_codes.csv").write_text(
         "code,max_uses,valid_until,note\n"
         f"TESTCODE,3,,pilot\nLIMTCODE,0,,limited\nTSTGCODE,0,,test\nOLDCODE1,0,2000-01-01,old\n")

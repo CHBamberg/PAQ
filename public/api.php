@@ -175,7 +175,7 @@ case 'POST session':
     paq_begin($pdo);
     try {
         $pid = 'P-' . rtrim(strtr(base64_encode(random_bytes(9)), '+/', '-_'), '=');
-        $ids = platform_clip_ids($pdo, $cfg, 'paq');
+        $ids = platform_clip_ids($pdo, $cfg, 'paq', __DIR__ . '/audio');
         $at = $cfg['attention'];
         $plan = paq_plan_presentations($ids, (int)$cfg['stimuli']['clips_per_participant'],
             (bool)$cfg['stimuli']['randomise_order'], (bool)$at['enabled'], (int)$at['n_repeats'], (int)$at['min_gap'],

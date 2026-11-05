@@ -147,7 +147,20 @@ function platform_apply_group_db(array $cfg, PDO $pdo, ?string $code): array {
 /**
  * Ids of the clips a module offers: the group's own selection if it has one, else the study-wide selection (clip_use).
  */
-function platform_clip_ids(PDO $pdo, array $cfg, string $module): array {
+function platform_clip_ids(PDO $pdo, array $cfg, string $module, ?string $audioDir = null): array {
+    $ids = platform_clip_ids_raw($pdo, $cfg, $module);
+    if ($audioDir === null || !$ids) return $ids;
+    // clips whose audio file is missing are never offered (they stay registered but cannot be played)
+    $qs = implode(',', array_fill(0, count($ids), '?'));
+    $st = $pdo->prepare("SELECT clip_id, filename FROM clips WHERE clip_id IN ($qs)");
+    $st->execute($ids);
+    $ok = [];
+    foreach ($st->fetchAll() as $r) if (is_file($audioDir . '/' . $r['filename'])) $ok[] = (int)$r['clip_id'];
+    sort($ok);
+    return $ok;
+}
+
+function platform_clip_ids_raw(PDO $pdo, array $cfg, string $module): array {
     $g = (string)($cfg['_gcode'] ?? '');
     if ($g !== '') {
         try {

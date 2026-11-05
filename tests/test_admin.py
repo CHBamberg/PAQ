@@ -53,6 +53,8 @@ def csrf(html):
 
 @pytest.fixture(scope="module")
 def adm(env):
+    for f in (env["base"] / "public/audio").glob("clip_*.flac"):      # the admin tests start from an empty audio folder
+        f.unlink()
     b = Browser(env["url"])
     s, html = b.post("/admin.php", [("password", PASSWORD)])
     assert "Soundscape survey" in html
@@ -197,6 +199,21 @@ def test_session_starts_with_used_clip(env, adm):
     r = urllib.request.urlopen(urllib.request.Request(env["url"] + "/api.php?r=session", data=body, headers={"Content-Type": "application/json"}))
     d = json.loads(r.read())
     assert d["volume_url"] in ("audio/extra.wav", "audio/new_clip.wav")
+
+
+def test_clip_with_missing_file_is_not_offered(env, adm):
+    import sqlite3
+    c = sqlite3.connect(env["db"])
+    c.execute("INSERT INTO clips (clip_id, filename, label) VALUES (500, 'gone.wav', 'gone')")
+    c.execute("INSERT INTO clip_use (clip_id, module_id) VALUES (500, 'paq')")
+    c.commit(); c.close()
+    body = json.dumps({"language": "en", "access_code": "TSTG-CODE", "listening_device": "headphones", "listening_environment": "quiet",
+                       "age_group": "25-34", "gender": "na", "first_language": "other", "first_language_other": "Italian",
+                       "sound_expertise": "hobby", "residence": "city"}).encode()
+    for _ in range(4):
+        d = json.loads(urllib.request.urlopen(urllib.request.Request(env["url"] + "/api.php?r=session", data=body, headers={"Content-Type": "application/json"})).read())
+        assert d["volume_url"] != "audio/gone.wav"
+        assert db(env, "SELECT COUNT(*) FROM presentations p JOIN clips c ON c.clip_id=p.clip_id WHERE p.participant_id=? AND c.filename='gone.wav'", d["participant_id"]) == [(0,)]
 
 
 def codes_csv(env):
