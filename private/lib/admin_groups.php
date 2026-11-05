@@ -202,6 +202,7 @@ function adm_page_group(array $cfg0, array $study, PDO $pdo, string $audioDir, s
         $files = adm_audio_files($audioDir);
         $reg = [];
         foreach ($pdo->query('SELECT clip_id, filename FROM clips')->fetchAll() as $r) $reg[$r['filename']] = (int)$r['clip_id'];
+        $present = array_flip(array_values(array_intersect_key($reg, array_flip($files))));      // clip ids whose audio file exists
         $inner = $hidden;
         $any = false;
         foreach (adm_clip_modules($cfg0) as $mid => $m) {
@@ -211,7 +212,7 @@ function adm_page_group(array $cfg0, array $study, PDO $pdo, string $audioDir, s
             $st->execute([$g, $mid]);
             $mine = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
             $study_ids = array_map('intval', $pdo->query("SELECT clip_id FROM clip_use WHERE module_id = " . $pdo->quote($mid))->fetchAll(PDO::FETCH_COLUMN));
-            $inner .= '<h3>' . adm_h($m['name']) . '</h3><label class="chk"><input type="radio" name="cmode[' . adm_h($mid) . ']" value="study"' . ($mine ? '' : ' checked') . '> same recordings as the whole study (' . count($study_ids) . ')</label><br>'
+            $inner .= '<h3>' . adm_h($m['name']) . '</h3><label class="chk"><input type="radio" name="cmode[' . adm_h($mid) . ']" value="study"' . ($mine ? '' : ' checked') . '> same recordings as the whole study (' . count(array_filter($study_ids, fn($i) => isset($present[$i]))) . ')</label><br>'
                 . '<label class="chk"><input type="radio" name="cmode[' . adm_h($mid) . ']" value="own"' . ($mine ? ' checked' : '') . '> own selection:</label><table>';
             foreach ($files as $f) {
                 $isOn = $mine ? in_array($reg[$f] ?? -1, $mine, true) : in_array($reg[$f] ?? -1, $study_ids, true);

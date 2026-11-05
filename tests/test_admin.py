@@ -365,6 +365,14 @@ def test_group_settings_clips_texts_modules(env, adm):
     assert "saved for en" in act(adm, f"groups&code={alpha}", "group_texts", fields)
     assert config_for(env, alpha)["texts"]["en"]["start"] == "Alpha start"
     assert not config_for(env, beta)["texts"] and not config_for(env)["texts"]
+    # the count next to "same recordings as the whole study" ignores registered clips whose audio file is missing
+    c = sqlite3.connect(env["db"]); c.execute("INSERT OR IGNORE INTO clips (clip_id, filename) VALUES (500, 'gone.wav')")
+    c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (500, 'paq')"); c.commit(); c.close()
+    used = [r[0] for r in db(env, "SELECT c.filename FROM clip_use u JOIN clips c ON c.clip_id=u.clip_id WHERE u.module_id='paq'")]
+    _, html = adm.get(url + "&part=clips")
+    present = [f for f in used if (audio / f).exists()]
+    assert "gone.wav" in used and len(present) == len(used) - 1
+    assert f"same recordings as the whole study ({len(present)})" in html
     # recordings: Alpha gets its own two files, Beta follows the study (four files)
     out = act(adm, f"groups&code={alpha}", "group_clips", [("code", alpha), ("cmode[paq]", "own"), ("gclip[paq][]", "g1.wav"), ("gclip[paq][]", "g2.wav")])
     assert "saved" in out
