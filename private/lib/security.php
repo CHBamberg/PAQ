@@ -240,3 +240,181 @@ function paq_random_token(int $length = 32): string
 {
     return bin2hex(random_bytes($length));
 }
+
+/**
+ * Get a validated string from $_GET or return default.
+ *
+ * @param string $key The parameter key
+ * @param int|null $maxLength Maximum length (null for no limit)
+ * @param string|null $default Default value if not set
+ * @return string|null The validated string
+ */
+function paq_get_string(string $key, ?int $maxLength = 255, ?string $default = null): ?string
+{
+    if (!isset($_GET[$key])) {
+        return $default;
+    }
+    
+    $value = $_GET[$key];
+    if (!is_string($value) && !is_numeric($value)) {
+        return $default;
+    }
+    
+    return paq_sanitize_string((string)$value, $maxLength);
+}
+
+/**
+ * Get a validated integer from $_GET or return default.
+ *
+ * @param string $key The parameter key
+ * @param int|null $min Minimum value (null for no minimum)
+ * @param int|null $max Maximum value (null for no maximum)
+ * @param int|null $default Default value if not set
+ * @return int|null The validated integer
+ */
+function paq_get_int(string $key, ?int $min = null, ?int $max = null, ?int $default = null): ?int
+{
+    if (!isset($_GET[$key])) {
+        return $default;
+    }
+    
+    try {
+        return paq_sanitize_int($_GET[$key], $min, $max);
+    } catch (InvalidArgumentException) {
+        return $default;
+    }
+}
+
+/**
+ * Get a validated boolean from $_GET or return default.
+ *
+ * @param string $key The parameter key
+ * @param bool $default Default value if not set
+ * @return bool The validated boolean
+ */
+function paq_get_bool(string $key, bool $default = false): bool
+{
+    if (!isset($_GET[$key])) {
+        return $default;
+    }
+    
+    $value = $_GET[$key];
+    if (is_bool($value)) {
+        return $value;
+    }
+    if (is_string($value)) {
+        return in_array(strtolower($value), ['1', 'true', 'yes', 'on'], true);
+    }
+    if (is_numeric($value)) {
+        return (int)$value !== 0;
+    }
+    
+    return $default;
+}
+
+/**
+ * Get a validated string from $_POST or return default.
+ *
+ * @param string $key The parameter key
+ * @param int|null $maxLength Maximum length (null for no limit)
+ * @param string|null $default Default value if not set
+ * @return string|null The validated string
+ */
+function paq_post_string(string $key, ?int $maxLength = 255, ?string $default = null): ?string
+{
+    if (!isset($_POST[$key])) {
+        return $default;
+    }
+    
+    $value = $_POST[$key];
+    if (!is_string($value) && !is_numeric($value)) {
+        return $default;
+    }
+    
+    return paq_sanitize_string((string)$value, $maxLength);
+}
+
+/**
+ * Get a validated integer from $_POST or return default.
+ *
+ * @param string $key The parameter key
+ * @param int|null $min Minimum value (null for no minimum)
+ * @param int|null $max Maximum value (null for no maximum)
+ * @param int|null $default Default value if not set
+ * @return int|null The validated integer
+ */
+function paq_post_int(string $key, ?int $min = null, ?int $max = null, ?int $default = null): ?int
+{
+    if (!isset($_POST[$key])) {
+        return $default;
+    }
+    
+    try {
+        return paq_sanitize_int($_POST[$key], $min, $max);
+    } catch (InvalidArgumentException) {
+        return $default;
+    }
+}
+
+/**
+ * Get a validated boolean from $_POST or return default.
+ *
+ * @param string $key The parameter key
+ * @param bool $default Default value if not set
+ * @return bool The validated boolean
+ */
+function paq_post_bool(string $key, bool $default = false): bool
+{
+    if (!isset($_POST[$key])) {
+        return $default;
+    }
+    
+    $value = $_POST[$key];
+    if (is_bool($value)) {
+        return $value;
+    }
+    if (is_string($value)) {
+        return in_array(strtolower($value), ['1', 'true', 'yes', 'on'], true);
+    }
+    if (is_numeric($value)) {
+        return (int)$value !== 0;
+    }
+    
+    return $default;
+}
+
+/**
+ * Get and validate JSON input from php://input.
+ *
+ * @param int $maxDepth Maximum JSON depth (to prevent DoS via deeply nested JSON)
+ * @param int $maxSize Maximum input size in bytes
+ * @return array The decoded JSON array
+ * @throws InvalidArgumentException If JSON is invalid or too large
+ */
+function paq_get_json_input(int $maxDepth = 10, int $maxSize = 65536): array
+{
+    // Check content length
+    $contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+    if ($contentLength > $maxSize) {
+        throw new InvalidArgumentException("Request body too large");
+    }
+    
+    // Read input
+    $raw = file_get_contents('php://input');
+    if ($raw === false) {
+        throw new InvalidArgumentException("Failed to read request body");
+    }
+    
+    // Check size
+    if (strlen($raw) > $maxSize) {
+        throw new InvalidArgumentException("Request body too large");
+    }
+    
+    // Decode JSON
+    $data = json_decode($raw, true, $maxDepth);
+    if (!is_array($data)) {
+        throw new InvalidArgumentException("Invalid JSON");
+    }
+    
+    return $data;
+}
