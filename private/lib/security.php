@@ -117,14 +117,18 @@ function paq_escape_json(string $value): string
  * Validate and sanitize a string input.
  *
  * @param string $value The input value
- * @param int $maxLength Maximum allowed length
- * @param string $pattern Optional regex pattern to validate against
+ * @param int $maxLength Maximum allowed length (1-65535)
+ * @param string|null $pattern Optional regex pattern to validate against
  * @return string The sanitized value
  * @throws InvalidArgumentException If validation fails
  */
 function paq_sanitize_string(string $value, int $maxLength = 255, ?string $pattern = null): string
 {
     // Check length
+    if ($maxLength < 1 || $maxLength > 65535) {
+        throw new InvalidArgumentException("maxLength must be between 1 and 65535");
+    }
+    
     if (mb_strlen($value, 'UTF-8') > $maxLength) {
         throw new InvalidArgumentException("Value exceeds maximum length of $maxLength characters");
     }
@@ -144,7 +148,7 @@ function paq_sanitize_string(string $value, int $maxLength = 255, ?string $patte
 /**
  * Validate and sanitize an integer input.
  *
- * @param mixed $value The input value
+ * @param int|string|float $value The input value
  * @param int|null $min Minimum allowed value (null for no minimum)
  * @param int|null $max Maximum allowed value (null for no maximum)
  * @return int The validated integer
@@ -155,6 +159,10 @@ function paq_sanitize_int($value, ?int $min = null, ?int $max = null): int
     // Convert to integer
     if (is_string($value) && !ctype_digit($value)) {
         throw new InvalidArgumentException("Value must be an integer");
+    }
+    
+    if (is_float($value)) {
+        throw new InvalidArgumentException("Value must be an integer, not a float");
     }
 
     $intValue = (int)$value;
@@ -175,7 +183,7 @@ function paq_sanitize_int($value, ?int $min = null, ?int $max = null): int
 /**
  * Validate and sanitize a float input.
  *
- * @param mixed $value The input value
+ * @param int|string|float $value The input value
  * @param float|null $min Minimum allowed value (null for no minimum)
  * @param float|null $max Maximum allowed value (null for no maximum)
  * @return float The validated float
@@ -187,8 +195,21 @@ function paq_sanitize_float($value, ?float $min = null, ?float $max = null): flo
     if (is_string($value) && !is_numeric($value)) {
         throw new InvalidArgumentException("Value must be a number");
     }
+    
+    if (is_array($value) || is_object($value) || is_bool($value)) {
+        throw new InvalidArgumentException("Value must be a number");
+    }
 
     $floatValue = (float)$value;
+
+    // Check for NaN and infinity
+    if (is_nan($floatValue)) {
+        throw new InvalidArgumentException("Value must be a valid number");
+    }
+    
+    if (is_infinite($floatValue)) {
+        throw new InvalidArgumentException("Value must be finite");
+    }
 
     // Check minimum
     if ($min !== null && $floatValue < $min) {
@@ -206,13 +227,18 @@ function paq_sanitize_float($value, ?float $min = null, ?float $max = null): flo
 /**
  * Validate a path is within an allowed directory.
  *
- * @param string $path The path to validate
- * @param string $baseDir The base directory that the path must be within
- * @return string The validated path
- * @throws InvalidArgumentException If the path escapes the base directory
+ * @param string $path The path to validate (relative path)
+ * @param string $baseDir The base directory that the path must be within (absolute path)
+ * @return string The validated absolute path
+ * @throws InvalidArgumentException If the path escapes the base directory or is invalid
  */
 function paq_validate_path(string $path, string $baseDir): string
 {
+    // Check for directory traversal attempts
+    if (strpos($path, '..') !== false) {
+        throw new InvalidArgumentException("Path contains directory traversal attempt");
+    }
+
     // Normalize paths
     $baseDir = rtrim($baseDir, '/\\') . DIRECTORY_SEPARATOR;
     $fullPath = realpath($baseDir . ltrim($path, '/\\'));
@@ -223,7 +249,7 @@ function paq_validate_path(string $path, string $baseDir): string
 
     // Check if path is within base directory
     $baseReal = realpath($baseDir);
-    if (strpos($fullPath, $baseReal) !== 0) {
+    if ($baseReal === false || strpos($fullPath, $baseReal) !== 0) {
         throw new InvalidArgumentException("Path escapes the base directory");
     }
 
@@ -244,9 +270,9 @@ function paq_random_token(int $length = 32): string
 /**
  * Get a validated string from $_GET or return default.
  *
- * @param string $key The parameter key
- * @param int|null $maxLength Maximum length (null for no limit)
- * @param string|null $default Default value if not set
+ * @param string $key The parameter key (will be cast to string)
+ * @param int|null $maxLength Maximum length (1-65535, null for no limit)
+ * @param string|null $default Default value if not set or invalid
  * @return string|null The validated string
  */
 function paq_get_string(string $key, ?int $maxLength = 255, ?string $default = null): ?string
@@ -256,11 +282,15 @@ function paq_get_string(string $key, ?int $maxLength = 255, ?string $default = n
     }
     
     $value = $_GET[$key];
-    if (!is_string($value) && !is_numeric($value)) {
+    if (!is_string($value) && !is_numeric($value) && !is_int($value) && !is_float($value)) {
         return $default;
     }
     
-    return paq_sanitize_string((string)$value, $maxLength);
+    try {
+        return paq_sanitize_string((string)$value, $maxLength ?? 65535);
+    } catch (InvalidArgumentException) {
+        return $default;
+    }
 }
 
 /**
