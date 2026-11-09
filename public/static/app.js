@@ -415,7 +415,7 @@ function showVolume() {
     <span class="spacer"></span><button class="primary" id="go" disabled>${tx("volume_done")}</button></div>
     <p class="note" id="msg" hidden></p><p class="note" id="leftnote" hidden></p></div>`);
   const audio = new Audio(S.volumeUrl);
-  active.clear(); active.add(audio);
+  active.clear();                         // not registered in `active`: the volume test keeps playing when the window loses focus (pausing there is annoying)
   const limit = S.cfg.volume_seconds;
   // loop the first `limit` seconds
   audio.ontimeupdate = () => { if (audio.currentTime >= limit) audio.currentTime = 0; };

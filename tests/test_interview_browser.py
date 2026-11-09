@@ -176,3 +176,29 @@ def test_scales_and_interview_in_the_saved_order(site, pw):
         assert db(site, "SELECT COUNT(*) FROM scale_answers WHERE value IN (5, 6)")[0][0] >= 11
     finally:
         ctx.close()
+
+
+def test_volume_test_keeps_playing_when_the_window_loses_focus(site, pw):
+    """Pausing on blur/hidden applies to the clips, not to the volume setting (where it only gets in the way)."""
+    set_setting(site, "interface.pause_on_blur", "true")
+    set_setting(site, "interface.pause_when_hidden", "true")
+    ctx, page = new_page(pw, "desktop")
+    try:
+        page.goto(f"{site['url']}/?c={CODE}&lang=en")
+        page.wait_for_selector("#consent"); page.check("#consent"); page.click("#go")
+        page.wait_for_selector("input[name=age_group]")
+        for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
+            page.check(f"input[name={name}][value='{val}']")
+        page.click("#go")
+        page.wait_for_selector("input[name=device]")
+        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+        page.click("#go")
+        page.wait_for_selector("#play"); page.click("#play")
+        page.wait_for_function("!document.getElementById('go').disabled", timeout=15000)
+        page.evaluate("window.dispatchEvent(new Event('blur')); Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(300)
+        assert page.evaluate("import('/static/app.js').then(m => m.active.size)") == 0       # the volume sound is not paused by the rule
+        assert page.get_attribute("#play", "data-i18n") == "pause"                            # still playing
+        assert not page.is_visible("#leftnote")
+    finally:
+        ctx.close()
