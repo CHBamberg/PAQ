@@ -14,10 +14,11 @@ require $privateDir . '/lib/config.php';
 require $privateDir . '/lib/core.php';
 require $privateDir . '/lib/platform.php';
 require $privateDir . '/lib/rgt.php';
+require $privateDir . '/lib/security.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
-header('X-Content-Type-Options: nosniff');
+paq_security_headers(isApi: true);
 
 function out(array $data, int $status = 200): never {
     http_response_code($status);

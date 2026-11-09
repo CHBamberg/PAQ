@@ -1,0 +1,242 @@
+<?php
+/**
+ * Security headers and helpers for PAQ
+ *
+ * This file provides security-related functionality including:
+ * - Security headers for HTTP responses
+ * - Input validation helpers
+ * - Output escaping helpers
+ */
+
+declare(strict_types=1);
+
+/**
+ * Add security headers to the HTTP response.
+ *
+ * This function should be called early in every PHP entry point (api.php, admin.php, report.php, etc.)
+ * to ensure consistent security headers across all responses.
+ *
+ * @param bool $isApi Whether this is a JSON API response (vs HTML page)
+ * @param bool $isAdmin Whether this is an admin area page
+ */
+function paq_security_headers(bool $isApi = false, bool $isAdmin = false): void
+{
+    // Always prevent MIME type sniffing
+    header('X-Content-Type-Options: nosniff');
+
+    // Prevent clickjacking
+    // Admin pages: DENY (should not be embedded at all)
+    // API and regular pages: SAMEORIGIN (can be embedded in same origin)
+    if ($isAdmin) {
+        header('X-Frame-Options: DENY');
+    } else {
+        header('X-Frame-Options: SAMEORIGIN');
+    }
+
+    // Enable XSS protection (modern browsers ignore this in favor of CSP, but kept for compatibility)
+    header('X-XSS-Protection: 1; mode=block');
+
+    // Referrer policy
+    // Admin pages: no-referrer (don't leak admin URLs)
+    // Other pages: strict-origin-when-cross-origin (default for most use cases)
+    if ($isAdmin) {
+        header('Referrer-Policy: no-referrer');
+    } else {
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+    }
+
+    // Content Security Policy
+    // This is the most important security header for preventing XSS
+    // We need different policies for API vs HTML pages
+    if ($isApi) {
+        // API responses are JSON - very restrictive
+        header("Content-Security-Policy: default-src 'none'; frame-ancestors 'self'");
+    } else {
+        // HTML pages need more permissive policies
+        // Allow inline scripts and styles (for now - ideally these should be hashed or nonced)
+        // Allow audio playback from self
+        // Allow connecting to self for API calls
+        $csp = "default-src 'self';";
+        $csp .= "script-src 'self' 'unsafe-inline';";  // TODO: Remove 'unsafe-inline' and use nonces
+        $csp .= "style-src 'self' 'unsafe-inline';";    // TODO: Remove 'unsafe-inline' and use hashes
+        $csp .= "img-src 'self' data:;";                 // Allow data URIs for images
+        $csp .= "media-src 'self';";                    // Allow audio/video from self
+        $csp .= "connect-src 'self';";                  // Allow fetch/XHR to self
+        $csp .= "font-src 'self';";                     // Allow fonts from self
+        $csp .= "frame-ancestors 'self';";              // Prevent embedding in other sites
+        header("Content-Security-Policy: $csp");
+    }
+
+    // Cache control for sensitive pages
+    if ($isAdmin) {
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+    }
+}
+
+/**
+ * Sanitize output for HTML context.
+ *
+ * @param string $value The value to escape
+ * @return string The escaped value
+ */
+function paq_escape_html(string $value): string
+{
+    return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+}
+
+/**
+ * Sanitize output for JavaScript context (inside single quotes).
+ *
+ * @param string $value The value to escape
+ * @return string The escaped value safe for JS
+ */
+function paq_escape_js(string $value): string
+{
+    // Remove control characters
+    $value = preg_replace('/[\x00-\x1F\x7F]/u', '', $value);
+    // Escape backslashes and quotes
+    return addcslashes($value, '\\' . "'");
+}
+
+/**
+ * Sanitize output for JSON context.
+ *
+ * @param string $value The value to escape
+ * @return string The escaped value safe for JSON
+ */
+function paq_escape_json(string $value): string
+{
+    // json_encode handles most escaping, but we need to ensure UTF-8
+    $json = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return $json ?: '""';
+}
+
+/**
+ * Validate and sanitize a string input.
+ *
+ * @param string $value The input value
+ * @param int $maxLength Maximum allowed length
+ * @param string $pattern Optional regex pattern to validate against
+ * @return string The sanitized value
+ * @throws InvalidArgumentException If validation fails
+ */
+function paq_sanitize_string(string $value, int $maxLength = 255, ?string $pattern = null): string
+{
+    // Check length
+    if (mb_strlen($value, 'UTF-8') > $maxLength) {
+        throw new InvalidArgumentException("Value exceeds maximum length of $maxLength characters");
+    }
+
+    // Validate against pattern if provided
+    if ($pattern !== null && !preg_match($pattern, $value)) {
+        throw new InvalidArgumentException("Value does not match required pattern");
+    }
+
+    // Normalize line endings and trim
+    $value = str_replace(["\r\n", "\r"], "\n", $value);
+    $value = trim($value);
+
+    return $value;
+}
+
+/**
+ * Validate and sanitize an integer input.
+ *
+ * @param mixed $value The input value
+ * @param int|null $min Minimum allowed value (null for no minimum)
+ * @param int|null $max Maximum allowed value (null for no maximum)
+ * @return int The validated integer
+ * @throws InvalidArgumentException If validation fails
+ */
+function paq_sanitize_int($value, ?int $min = null, ?int $max = null): int
+{
+    // Convert to integer
+    if (is_string($value) && !ctype_digit($value)) {
+        throw new InvalidArgumentException("Value must be an integer");
+    }
+
+    $intValue = (int)$value;
+
+    // Check minimum
+    if ($min !== null && $intValue < $min) {
+        throw new InvalidArgumentException("Value must be at least $min");
+    }
+
+    // Check maximum
+    if ($max !== null && $intValue > $max) {
+        throw new InvalidArgumentException("Value must be at most $max");
+    }
+
+    return $intValue;
+}
+
+/**
+ * Validate and sanitize a float input.
+ *
+ * @param mixed $value The input value
+ * @param float|null $min Minimum allowed value (null for no minimum)
+ * @param float|null $max Maximum allowed value (null for no maximum)
+ * @return float The validated float
+ * @throws InvalidArgumentException If validation fails
+ */
+function paq_sanitize_float($value, ?float $min = null, ?float $max = null): float
+{
+    // Convert to float
+    if (is_string($value) && !is_numeric($value)) {
+        throw new InvalidArgumentException("Value must be a number");
+    }
+
+    $floatValue = (float)$value;
+
+    // Check minimum
+    if ($min !== null && $floatValue < $min) {
+        throw new InvalidArgumentException("Value must be at least $min");
+    }
+
+    // Check maximum
+    if ($max !== null && $floatValue > $max) {
+        throw new InvalidArgumentException("Value must be at most $max");
+    }
+
+    return $floatValue;
+}
+
+/**
+ * Validate a path is within an allowed directory.
+ *
+ * @param string $path The path to validate
+ * @param string $baseDir The base directory that the path must be within
+ * @return string The validated path
+ * @throws InvalidArgumentException If the path escapes the base directory
+ */
+function paq_validate_path(string $path, string $baseDir): string
+{
+    // Normalize paths
+    $baseDir = rtrim($baseDir, '/\\') . DIRECTORY_SEPARATOR;
+    $fullPath = realpath($baseDir . ltrim($path, '/\\'));
+
+    if ($fullPath === false) {
+        throw new InvalidArgumentException("Invalid path: $path");
+    }
+
+    // Check if path is within base directory
+    $baseReal = realpath($baseDir);
+    if (strpos($fullPath, $baseReal) !== 0) {
+        throw new InvalidArgumentException("Path escapes the base directory");
+    }
+
+    return $fullPath;
+}
+
+/**
+ * Generate a secure random token.
+ *
+ * @param int $length Token length in bytes
+ * @return string The random token (hex encoded)
+ */
+function paq_random_token(int $length = 32): string
+{
+    return bin2hex(random_bytes($length));
+}
