@@ -12,11 +12,11 @@ require $privateDir . '/lib/platform.php';
 require $privateDir . '/lib/adminauth.php';
 require $privateDir . '/lib/admin.php';
 require $privateDir . '/lib/admin_groups.php';
+require $privateDir . '/lib/security.php';
 
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
-header('X-Frame-Options: DENY');
-header('Referrer-Policy: no-referrer');
+paq_security_headers(isApi: false, isAdmin: true);
 
 admin_session();
 try {

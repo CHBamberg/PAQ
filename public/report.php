@@ -17,11 +17,11 @@ require $privateDir . '/lib/rgt.php';
 require $privateDir . '/lib/rgt_report.php';
 require $privateDir . '/lib/platform.php';
 require $privateDir . '/lib/adminauth.php';
+require $privateDir . '/lib/security.php';
 
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
-header('X-Frame-Options: SAMEORIGIN');
-header('Referrer-Policy: no-referrer');
+paq_security_headers(isApi: false, isAdmin: true, allowSameOriginFrame: true);   // shown in an iframe of the admin area
 
 admin_session();
 

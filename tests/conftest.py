@@ -35,7 +35,7 @@ def env(tmp_path_factory):
         '[access]\nrequire_code = true\nmin_play_fraction = 0.5\nmax_sessions_per_ip_hour = 100\n'
         'site_url = "http://example.test/paq/"\n'
         '[attention]\nenabled = true\nn_repeats = 1\nmin_gap = 3\n'
-        '[interface]\ndemographics = true\nlistening_situation = true\n'
+        '[interface]\ndemographics = true\nlistening_situation = true\nshow_credits = true\n'
         '[group.limited]\naccess.max_sessions_per_ip_hour = 2\n'
         '[group.test]\naccess.min_play_fraction = 0\n')
     (priv / "data" / "clips.csv").write_text(
