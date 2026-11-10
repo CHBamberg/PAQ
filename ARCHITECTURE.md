@@ -128,6 +128,20 @@ flagged `test` is left out of the results unless "include test groups" is ticked
 `pytest tests/` runs everything without a server set-up: `test_api.py` (API, access codes, checks, report), `test_admin.py` (admin area), `test_rgt.py` (repertory grid API,
 report, deleting a group), `test_interview.py` / `test_interview_browser.py` (interview step and module order), `test_rgt_browser.py` (grid sessions in Chromium; the embedding test runs only if `python3 scripts/fetch_assets.py` was run), `test_browser.py`
 (a simulated participant in headless Chromium: desktop, Pixel 5 and iPhone 13 profiles, English and German; needs `pip install playwright && playwright install chromium`).
+Also: `test_participant_id.py` / `test_participant_id_browser.py` (identifier: API, validation, later modules, reports, CSV; whole questionnaire for "url" and "ask"),
+`test_sql_injection.py` (payloads against every route and admin form, stored text, CSV formulas), `test_security_headers.py`, `test_input_validation.py` (4 expected failures that document
+known bugs in unused helpers), `test_sequence*.py` (PAQ then RGT). `test_live_survey.py` fills in a survey on a real site from a full link (`--live-url`, `--live-headed`, `--live-timeout`; options in
+`conftest.py`); it is skipped without `--live-url`. The suite takes about 3 minutes with the browser tests.
+
+## Security
+
+- **Headers**: `paq_security_headers($isApi, $isAdmin, $allowSameOriginFrame)` in `private/lib/security.php`. The report page may be framed by the admin area (same origin), so it sends `SAMEORIGIN` and `frame-ancestors 'self'`;
+  API and admin send `DENY` / `'none'`. The CSP still allows inline scripts, so it does not stop an injected inline script.
+- **SQL**: values are bound parameters. The remaining interpolations (table names from fixed arrays, generated `?` lists, fixed column constants, `PDO::quote()` on normalised codes or module ids) are listed in
+  SECURITY_REVIEW.md; `scripts/sqlscan.py` finds them again after code changes, `test_sql_injection.py` tests the routes. The tests run on SQLite, not MySQL.
+- **CSV**: `paq_csv_safe()` in `private/lib/report.php` puts an apostrophe before text that starts with `= + - @` (tab, CR); numbers are untouched.
+- **Participant identifiers** are restricted to letters, digits and `. _ -`, so they cannot carry free text.
+- **Unused code**: most helpers in `private/lib/security.php` (`paq_sanitize_*`, `paq_get_*`, `paq_post_*`, `paq_escape_*`, ...) are not called anywhere. They protect nothing; see SECURITY_REVIEW.md.
 
 ## Not done yet / open decisions
 

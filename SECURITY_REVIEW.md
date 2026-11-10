@@ -63,6 +63,12 @@ What was not checked is listed explicitly under "Limits".
   `test_csv_safe_helper_leaves_numbers_and_normal_text_alone`. (Not covered: the group-code export in `core.php` and the database backup in
   `backup.php`; the first contains only codes and an admin-written note, the second is meant for restoring, not for spreadsheets.)
 
+### Added later: participant identifier
+- The optional participant identifier (`interface.participant_id`, off by default) is a new input from the participant. The server accepts only
+  `^[A-Za-z0-9._-]{1,40}$`, ignores any value when the mode is `off`, and stores it with a bound parameter. A payload is answered with HTTP 400 and
+  never reaches the database (`test_participant_identifier_field` in `tests/test_sql_injection.py`; `tests/test_participant_id.py` for the rules).
+  A later module takes the identifier from the first session and not from the request. The identifier makes data pseudonymous, not anonymous (consent text).
+
 ### Corrections to statements in the first version
 - **"Input validation layer ✅"** – the helper functions in `security.php` (`paq_sanitize_*`, `paq_get_*`, `paq_post_*`, `paq_get_json_input`,
   `paq_validate_path`, `paq_escape_*`, `paq_random_token`) are **not called anywhere** in the application. They are untested library code, not a
