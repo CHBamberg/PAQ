@@ -206,6 +206,8 @@ function rgt_public_config(array $c): array {
                         'demographics' => (bool)$c['interface']['demographics'],
                         'listening_situation' => (bool)$c['interface']['listening_situation'],
                         'show_credits' => (bool)$c['interface']['show_credits'],
+                        'participant_id' => (string)$c['interface']['participant_id'],
+                        'participant_id_param' => (string)$c['interface']['participant_id_param'],
                         'thinking_prompts' => (bool)$r['thinking_prompts'],
                         'no_difference_delay_s' => (int)$r['no_difference_delay_s']],
         'group' => $c['_group'] ?? null,

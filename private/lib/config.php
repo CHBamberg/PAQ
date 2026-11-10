@@ -56,7 +56,8 @@ function paq_load_config(string $privateDir, bool $checkFiles = true): array {
     $raw['access'] = ($raw['access'] ?? []) + ['require_code' => false, 'codes_file' => 'access_codes.csv',
         'max_sessions_per_ip_hour' => 0, 'min_play_fraction' => 0.0, 'site_url' => ''];
     $raw['interface'] = ($raw['interface'] ?? []) + ['pause_when_hidden' => false, 'pause_on_blur' => false,
-        'demographics' => false, 'listening_situation' => false, 'show_credits' => true];
+        'demographics' => false, 'listening_situation' => false, 'show_credits' => true,
+        'participant_id' => 'off', 'participant_id_param' => 'pid'];
     $raw['paq'] = ($raw['paq'] ?? []) + ['terms_file' => 'data/paq_terms.csv', 'item_order' => 'participant',
         'require_verified_terms' => false];
     $raw['attention'] = ($raw['attention'] ?? []) + ['enabled' => false, 'n_repeats' => 1, 'min_gap' => 3,
@@ -168,6 +169,11 @@ function paq_validate_config(array $c, bool $checkFiles): void {
     if (!is_int($ac['max_sessions_per_ip_hour']) || $ac['max_sessions_per_ip_hour'] < 0)
         $e[] = '[access] max_sessions_per_ip_hour must be 0 or a positive whole number';
 
+    if (!in_array($c['interface']['participant_id'], ['off', 'ask', 'url'], true))
+        $e[] = '[interface] participant_id must be "off", "ask" or "url"';
+    if (!preg_match('/^[A-Za-z][A-Za-z0-9_]{0,29}$/', (string)$c['interface']['participant_id_param']))
+        $e[] = '[interface] participant_id_param must be a short name (letters, digits, underscore)';
+
     $r = $c['rgt'];
     foreach (['clip_duration_s', 'volume_seconds', 'time_limit_min', 'embedding_wait_s'] as $k)
         if (!is_numeric($r[$k]) || $r[$k] <= 0) $e[] = "[rgt] $k must be positive";
@@ -231,7 +237,9 @@ function paq_public_config(array $c): array {
                         'pause_on_blur' => (bool)$c['interface']['pause_on_blur'],
                         'demographics' => (bool)$c['interface']['demographics'],
                         'listening_situation' => (bool)$c['interface']['listening_situation'],
-                        'show_credits' => (bool)$c['interface']['show_credits']],
+                        'show_credits' => (bool)$c['interface']['show_credits'],
+                        'participant_id' => (string)$c['interface']['participant_id'],
+                        'participant_id_param' => (string)$c['interface']['participant_id_param']],
         'group' => $c['_group'] ?? null,
         'test_group' => !empty($c['_test_group']),
         'modules' => $c['_run_modules'] ?? [],

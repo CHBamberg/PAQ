@@ -26,6 +26,10 @@
     {"key": "interface.demographics", "type": "bool", "group": "Interface", "label": "Demographic questions page"},
     {"key": "interface.listening_situation", "type": "bool", "group": "Interface", "label": "Listening-situation page"},
     {"key": "interface.show_credits", "type": "bool", "group": "Interface", "label": "Show sound credits on the end page",
-     "help": "Text: public/credits.html"}
+     "help": "Text: public/credits.html"},
+    {"key": "interface.participant_id", "type": "enum", "options": ["off", "ask", "url"], "group": "Participant identifier", "label": "Participant identifier",
+     "help": "off: sessions are anonymous (default); anything a browser sends is ignored. ask: the participant types an identifier before the questions. url: the identifier is taken from the link (?pid=...), and asked for if it is missing. An identifier you can link to a person makes the data pseudonymous, not anonymous: say so in the consent text."},
+    {"key": "interface.participant_id_param", "type": "string", "max": 30, "group": "Participant identifier", "label": "Link parameter",
+     "help": "Name of the link parameter for 'url' (letters, digits, underscore). Panel providers use e.g. PROLIFIC_PID. Allowed characters of the identifier: letters, digits, . _ - (up to 40)."}
   ]
 }

@@ -222,7 +222,7 @@ def test_report_and_downloads(env):
     assert "No sessions yet" in html
     s, csv_text = a.get("/report.php?download=rgt_constructs")
     lines = csv_text.lstrip("﻿").splitlines()
-    assert lines[0].startswith("participant_id,person_id,group,mode") and len(lines) > 10
+    assert lines[0].startswith("participant_id,person_id,external_id,group,mode") and len(lines) > 10
     assert "interviewer" in csv_text and "ok" in csv_text                # the interviewer's judgement and note
     s, csv_text = a.get("/report.php?download=rgt_participants")
     assert "user_agent" not in csv_text and "config_snapshot" not in csv_text

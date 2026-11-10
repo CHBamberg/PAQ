@@ -89,6 +89,8 @@ function paq_init_db(array $cfg): void {
     foreach (['participants', 'rgt_participants'] as $table) {
         try { $pdo->query("SELECT person_id FROM $table LIMIT 1"); }
         catch (Throwable $e) { $pdo->exec("ALTER TABLE $table ADD COLUMN person_id " . (paq_is_sqlite($pdo) ? 'TEXT' : 'VARCHAR(32) NULL')); }
+        try { $pdo->query("SELECT external_id FROM $table LIMIT 1"); }
+        catch (Throwable $e) { $pdo->exec("ALTER TABLE $table ADD COLUMN external_id " . (paq_is_sqlite($pdo) ? 'TEXT' : 'VARCHAR(40) NULL')); }
     }
     // clips and PAQ terms are managed in the admin area; the CSV files only seed empty tables
     paq_begin($pdo);

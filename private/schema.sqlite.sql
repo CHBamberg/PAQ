@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS participants (
     user_agent         TEXT,
     access_code        TEXT,
     person_id          TEXT,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
+    external_id        TEXT,  -- identifier typed or passed by the participant (only if interface.participant_id is not "off")
     excluded           INTEGER NOT NULL DEFAULT 0,
     exclusion_reason   TEXT
 );
@@ -180,6 +181,7 @@ CREATE TABLE IF NOT EXISTS rgt_participants (
     user_agent         TEXT,
     access_code        TEXT,
     person_id          TEXT,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
+    external_id        TEXT,  -- identifier typed or passed by the participant (only if interface.participant_id is not "off")
     excluded           INTEGER NOT NULL DEFAULT 0,
     exclusion_reason   TEXT
 );

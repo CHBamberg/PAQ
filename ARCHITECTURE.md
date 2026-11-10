@@ -75,6 +75,9 @@ configuration of that module (`api.php?r=config&module=rgt`); the next session i
 
 - **Linking**: the sessions of one person share `person_id` (= `participant_id` of the first session) in `participants` and `rgt_participants`; the CSV exports contain it.
   The demographic and listening answers are stored in both sessions.
+- **Participant identifier** (`external_id`): the participant's own identifier, separate from `person_id`. Mode per group: `interface.participant_id` = `off` | `ask` | `url`.
+  `external_id()` in `public/api.php` validates it (`^[A-Za-z0-9._-]{1,40}$`, required when the mode is not `off`, ignored when it is `off`); a later module copies it from the
+  first session instead of trusting the request. Interviewer sessions (RGT) never carry one. The page is `showIdentifier()` in `static/app.js`.
 - **Code uses**: one person counts once against a group's maximum, however many modules they do. A later module may only start if the earlier session is finished and has
   the same group code (`follow_up_person()` in `public/api.php`); it is not counted again by the IP limit.
 - **Routing**: `public/api.php` sends a request to the module of its session (`state` returns it); `config` takes `module=`, `POST session` takes `module` in the body.

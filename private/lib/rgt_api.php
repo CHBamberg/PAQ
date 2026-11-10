@@ -135,6 +135,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
             $code = paq_normalise_code((string)($b['access_code'] ?? '')) ?: null;
             $person = follow_up_person($pdo, $b, $code);
         }
+        $extId = $mode === 'online' ? external_id($pdo, $cfg, $b, $person) : null;   // interviewer sessions stay without one
         $ids = platform_clip_ids($pdo, $cfg, 'rgt', $audioDir);
         if (count($ids) < 3) fail(503, 'no_clips');
         paq_begin($pdo);
@@ -147,15 +148,15 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
             $pdo->prepare('INSERT INTO rgt_participants (participant_id, mode, invited_mode, language, started_at, headphones_model,
                 hearing_problems, config_version, config_snapshot, clip_mapping, user_agent, access_code,
                 listening_device, listening_environment, age_group, gender, first_language, first_language_other,
-                sound_expertise, residence, person_id)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
+                sound_expertise, residence, person_id, external_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
                 $pid, $mode, $invited, $lang, paq_now(), str_or_null($b['headphones_model'] ?? null, 200),
                 str_or_null($b['hearing_problems'] ?? null, 200), (string)$cfg['study']['config_version'],
                 json_encode($snapshot, JSON_UNESCAPED_UNICODE), json_encode($mapping),
                 str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500), $code,
                 in_array($b['listening_device'] ?? null, ['headphones', 'speakers'], true) ? $b['listening_device'] : null,
                 in_array($b['listening_environment'] ?? null, ['quiet', 'some_noise', 'noisy'], true) ? $b['listening_environment'] : null,
-                ...demographics($b), $person ?? $pid]);
+                ...demographics($b), $person ?? $pid, $extId]);
             $ins = $pdo->prepare('INSERT INTO rgt_triads (participant_id, order_index, set_number, pos_a, pos_b, pos_c) VALUES (?,?,?,?,?,?)');
             foreach ($plan as $row) $ins->execute([$pid, $row['order_index'], $row['set_number'], ...$row['clips']]);
             if ($mode === 'online' && $person === null) paq_ip_record($pdo, $cfg);
