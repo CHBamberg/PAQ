@@ -1,119 +1,104 @@
-# Security Review - PAQ Application
+# Security review – PAQ application
 
-## Date
-2026-11-09
+Date of this revision: 2026-11-10. This replaces the first version of 2026-11-09, which contained claims that were not backed by tests
+("verified free of SQL injection", a score of 7/10 → 9/10, an "input validation layer"). Every statement below says how it was checked.
+What was not checked is listed explicitly under "Limits".
 
-## Scope
-This document summarizes the security review of the PAQ application, focusing on:
-- Security headers
-- Input validation
-- SQL injection prevention
-- Path traversal prevention
+## 1. SQL injection
 
-## Findings
+### Method
 
-### ✅ Strengths
+1. **Static audit.** A script (`scripts/sqlscan.py`, see below) lists every `->query()`, `->exec()` and `->prepare()` call in all `.php` files
+   and flags the calls whose SQL text is not a plain string literal (variable, concatenation, function call, interpolation).
+   Result: 148 SQL calls, 44 of them built from more than a literal. Each of the 44 was traced by hand to the source of the inserted part.
+2. **Dynamic tests** (`tests/test_sql_injection.py`, 71 tests). Twelve classic payloads (quote breaking, `OR 1=1`, stacked `DROP TABLE` / `DELETE`,
+   `UNION SELECT`, backslash and `#` comment variants, URL-encoded and look-alike quote characters, a sub-select concatenation) are sent to
+   - every GET parameter and every JSON field of the participant API (`config`, `access`, `session`, `state`, `next`, `play`, `response`, `interview`),
+   - every field of the repertory-grid routes,
+   - the report and CSV-download parameters,
+   - the admin forms (add/edit/delete group, group modules, group settings and texts, modules, settings, texts, clips, terms) and admin GET parameters.
 
-1. **Prepared Statements**: The majority of SQL queries use PDO prepared statements with parameter binding (`?` placeholders), which is the gold standard for preventing SQL injection.
+   The tests check that (a) no request ends in HTTP 500 or shows database error text, (b) an identifier with a payload appended
+   (`<real participant id>' OR '1'='1`) is treated as unknown and does not open the real session, (c) a payload is not accepted as a group code,
+   (d) after each test no table has disappeared and no table with participant data (`participants`, `presentations`, `ratings`, `clips`,
+   `rgt_participants`) has lost rows, (e) free text with a payload is stored literally and the report, the CSV downloads and the admin pages
+   still work afterwards (second-order injection), (f) deleting a group with its sessions removes only the sessions of that group.
+3. **Check that the tests can fail.** In a copy, the `participant()` function in `public/api.php` was changed to build its SQL by string
+   concatenation. 11 of the tests failed. With the original code they all pass (full suite: 165 passed, 1 skipped, 4 expected failures that document known bugs). (This is a sanity check of the tests, not a part of the application.)
 
-2. **Input Casting**: User inputs from `$_GET` and `$_POST` are consistently cast to specific types (e.g., `(string)`, `(int)`) before use.
+### Result
 
-3. **Existing Security Headers**: Some security headers were already in place:
-   - `X-Content-Type-Options: nosniff` (in api.php)
-   - `X-Frame-Options: DENY` (in admin.php)
-   - `X-Robots-Tag: noindex, nofollow` (in admin.php, report.php)
+- No place was found where a request value reaches SQL text without a bound parameter or one of the safe forms below.
+- The 44 non-literal SQL strings fall into these groups:
+  - table names from hard-coded arrays (e.g. `['participants', 'rgt_participants']`);
+  - lists of `?` placeholders generated from the number of values (`IN (?,?,?)`), the values are bound;
+  - column names from fixed constants (`PAQ_KEYS`, the manifest-defined scale items after a check against the manifest);
+  - `PDO::quote()` on values that are first reduced to letters and digits (`paq_normalise_code`) or that are module IDs from the module manifests
+    on disk (not from a request). These are in group deletion and group-based filters.
+- The dynamic tests found no injection and no server error.
 
-4. **CSRF Protection**: Admin area has CSRF protection implemented.
+### Limits
 
-5. **File Upload Validation**: Audio uploads check magic bytes to ensure they are valid audio files.
+- The tests run on **SQLite**. The production database is MySQL/MariaDB. Binding is done by PDO in both cases, but a few details differ
+  (quote escaping, `FOR UPDATE`, the `PDO::quote()` calls). No test against MySQL was run. A run of the same test file against a MySQL test
+  database would close this gap; it needs a second database in the test setup.
+- The tests show that these payloads and these routes are not exploitable; they do not prove that no other input can be. The static audit
+  covers the other direction (all SQL call sites), but it is a heuristic scan plus manual reading, not a formal proof.
+- Raw SQL that depends on the **content of the database** (for example group codes that were stored in an older version without normalisation)
+  is only safe because `PDO::quote()` is used for them. If the project later wants zero `quote()` calls, they can be changed to bound parameters;
+  this is a consistency improvement, not a known hole.
 
-### ⚠️ Improvements Made
+## 2. Other findings from this review
 
-#### 1. Security Headers (Task #1)
-- **File**: `private/lib/security.php` (new)
-- **Changes**:
-  - Created `paq_security_headers()` function to centralize security header management
-  - Added to `api.php`, `admin.php`, and `report.php`
-  - New headers include:
-    - `X-Content-Type-Options: nosniff`
-    - `X-Frame-Options: DENY` (admin) or `SAMEORIGIN` (others)
-    - `X-XSS-Protection: 1; mode=block`
-    - `Referrer-Policy: no-referrer` (admin) or `strict-origin-when-cross-origin` (others)
-    - `Content-Security-Policy`: Appropriate policies for API vs HTML responses
+### Fixed in this branch
+- **Security headers** (`private/lib/security.php`, `paq_security_headers()`): the first version sent `X-Frame-Options: DENY` on the report page, which
+  broke the report tab in the admin area (it is shown in an iframe), and its CSP said something different from `X-Frame-Options`. The report now
+  sends `SAMEORIGIN` / `frame-ancestors 'self'`, the API and admin pages `DENY` / `'none'`. `X-XSS-Protection` is not sent (deprecated).
+  Tested in `tests/test_security_headers.py` (header values for api/admin/report, consistency of the two framing rules, a browser test that the
+  report really loads in the iframe).
+- **CSV formula injection** (found while testing the stored-text path): free text from participants (headphone model, other first language,
+  repertory-grid poles, …) was written to the CSV downloads unchanged. A value such as `=HYPERLINK(...)` would be executed as a formula when a
+  researcher opens the file in Excel or LibreOffice. `paq_csv_safe()` in `private/lib/report.php` now puts an apostrophe in front of text values that
+  start with `=`, `+`, `-`, `@`, tab or carriage return. Real numbers are untouched. Tests: `test_csv_exports_neutralise_spreadsheet_formulas` and
+  `test_csv_safe_helper_leaves_numbers_and_normal_text_alone`. (Not covered: the group-code export in `core.php` and the database backup in
+  `backup.php`; the first contains only codes and an admin-written note, the second is meant for restoring, not for spreadsheets.)
 
-#### 2. Input Validation (Task #2)
-- **File**: `private/lib/security.php` (enhanced)
-- **Changes**:
-  - Added `paq_get_string()`, `paq_get_int()`, `paq_get_bool()` for GET parameters
-  - Added `paq_post_string()`, `paq_post_int()`, `paq_post_bool()` for POST parameters
-  - Added `paq_get_json_input()` for safe JSON parsing with size limits
-  - Added sanitization functions: `paq_sanitize_string()`, `paq_sanitize_int()`, `paq_sanitize_float()`
-  - Added `paq_validate_path()` to prevent directory traversal
-  - Added `paq_escape_html()`, `paq_escape_js()`, `paq_escape_json()` for output escaping
+### Corrections to statements in the first version
+- **"Input validation layer ✅"** – the helper functions in `security.php` (`paq_sanitize_*`, `paq_get_*`, `paq_post_*`, `paq_get_json_input`,
+  `paq_validate_path`, `paq_escape_*`, `paq_random_token`) are **not called anywhere** in the application. They are untested library code, not a
+  layer that protects anything. Four of them have known bugs, documented as `xfail(strict=True)` tests in `tests/test_input_validation.py`.
+  Recommendation: either wire in the ones that are needed or delete the file's unused part. Input handling in the application is done
+  where the values are read (casts, whitelists, normalisation of codes).
+- **"Rate limiting should be implemented"** – there is a limit on new sessions per IP address and hour (`access.max_sessions_per_ip_hour`, answer
+  429 `too_many_sessions`), for both the questionnaire and the repertory-grid API. There is no general rate limit for other routes.
+  Admin login failures wait 2 seconds (`sleep(2)`) per attempt, which slows guessing but does not lock out.
+- **CSP** – it limits where a page may load from and send data to. Inline scripts and styles are still allowed, so the CSP does **not** stop an
+  injected inline script. It is a second line of defence, not an XSS fix.
 
-#### 3. SQL Injection Review (Task #3)
-- **Status**: Codebase reviewed and found to be secure
-- **Findings**:
-  - All user inputs are properly parameterized in prepared statements
-  - Table names in queries are from hardcoded arrays (e.g., `['participants', 'rgt_participants']`), not user input
-  - `pdo->quote()` is used in a few places but only for internal values (module IDs from module system)
-  - No direct interpolation of user input into SQL queries found
+### Seen while reading the code (not changed, not tested in depth)
+- Admin: password stored as `password_hash`, checked with `password_verify`; CSRF token compared with `hash_equals`; session cookie is
+  `HttpOnly` and `SameSite=Strict` (`Secure` when served over HTTPS).
+- Audio upload (`platform_store_audio`): only `.flac`/`.wav` names after cleaning, header bytes checked (`fLaC`, `RIFF…WAVE`), no overwrite of existing
+  files, readable audio header required. There is no explicit size limit in the application; it depends on the PHP and web-server settings
+  (`upload_max_filesize`, `post_max_size`).
+- Output escaping in the admin pages uses a helper (`adm_h`); this was not audited place by place. XSS was **not** tested systematically.
 
-### 🔍 Areas Checked
+## 3. Open items
 
-#### SQL Injection
-- ✅ All `WHERE` clauses use parameterized queries
-- ✅ All user inputs are properly escaped or parameterized
-- ✅ Table names from hardcoded arrays only
-- ✅ No string concatenation with user input in SQL
+1. Decide about the unused helpers in `security.php` (see above) and about the PSR-4/Composer files (recommended: not to merge them into the
+   running application until they are used).
+2. Optional: run `tests/test_sql_injection.py` against MySQL/MariaDB.
+3. Check on the real server which headers actually arrive: `curl -I https://…/PAQ/api.php?r=config`, the admin page and `report.php`. Apache directives
+   (`Header always set`) can override or duplicate headers set by PHP. The participant pages are static files; only the `.htaccess` headers apply to them.
+4. Add HSTS at the web-server level if the whole site is served over HTTPS only.
+5. A systematic XSS test (payloads in every free-text field, then rendering in the admin pages and the report) has not been done.
+6. Make the upload size limits explicit (PHP/Apache settings or a check in the application).
 
-#### XSS Prevention
-- ✅ Security headers added (X-XSS-Protection, CSP)
-- ⚠️ Output escaping: Some output uses `adm_h()` (which appears to be htmlspecialchars), but this should be reviewed for consistency
-- ⚠️ JavaScript: Some values are used in JavaScript context - ensure proper escaping
+## 4. How to repeat the checks
 
-#### CSRF
-- ✅ Admin area has CSRF protection
-- ✅ Forms include CSRF tokens
+```
+python3 -m pytest tests/test_sql_injection.py tests/test_security_headers.py tests/test_input_validation.py
+python3 scripts/sqlscan.py .          # list of SQL calls whose text is not a plain literal
+```
 
-#### File Uploads
-- ✅ Magic bytes validation for audio files
-- ⚠️ File size limits: Should be explicitly set
-- ⚠️ File extensions: Should match content type
-
-#### Authentication
-- ✅ Password hashing used
-- ✅ Session management in admin area
-- ⚠️ Session timeout: Currently 2 hours (configurable)
-
-### 📋 Recommendations
-
-#### High Priority (Completed)
-1. ✅ Add comprehensive security headers
-2. ✅ Add input validation layer
-3. ✅ Review SQL injection vulnerabilities
-
-#### Medium Priority
-4. Replace `pdo->quote()` with prepared statements for consistency
-5. Add file size limits and extension validation for uploads
-6. Implement rate limiting for API endpoints
-7. Add HTTPS enforcement (HSTS header)
-
-#### Low Priority
-8. Consider using a framework with built-in security features (e.g., Laravel, Symfony)
-9. Implement automated security testing (e.g., OWASP ZAP)
-10. Regular security audits
-
-### 🧪 Testing
-
-All changes have been tested with:
-- PHP syntax validation (`php -l`)
-- Existing test suite (passing tests remain passing)
-- Manual verification of security headers
-
-### 📊 Security Score
-
-- **Before**: 7/10
-- **After**: 9/10
-
-The application now has comprehensive security headers, input validation, and has been verified to be free of SQL injection vulnerabilities.
+No security score is given. The checks above support the statements in this document; they do not support a number.

@@ -13,61 +13,48 @@ declare(strict_types=1);
 /**
  * Add security headers to the HTTP response.
  *
- * This function should be called early in every PHP entry point (api.php, admin.php, report.php, etc.)
- * to ensure consistent security headers across all responses.
+ * Call this early in every PHP entry point that sends a response (api.php, admin.php, report.php).
+ * Only responses that go through PHP get these headers: the participant pages (index.html, static/*)
+ * are served by Apache and get what .htaccess sets.
+ *
+ * Framing: X-Frame-Options and the CSP directive frame-ancestors always say the same thing, because
+ * browsers that know frame-ancestors ignore X-Frame-Options. API and admin pages cannot be framed at all;
+ * ordinary pages and pages with $allowSameOriginFrame (report.php, shown in an iframe of the admin area)
+ * only by the same origin.
  *
  * @param bool $isApi Whether this is a JSON API response (vs HTML page)
- * @param bool $isAdmin Whether this is an admin area page
+ * @param bool $isAdmin Whether this is an admin area page (no caching, no referrer)
+ * @param bool $allowSameOriginFrame Whether pages of the same origin may embed this response
  */
-function paq_security_headers(bool $isApi = false, bool $isAdmin = false): void
+function paq_security_headers(bool $isApi = false, bool $isAdmin = false, bool $allowSameOriginFrame = false): void
 {
-    // Always prevent MIME type sniffing
     header('X-Content-Type-Options: nosniff');
 
-    // Prevent clickjacking
-    // Admin pages: DENY (should not be embedded at all)
-    // API and regular pages: SAMEORIGIN (can be embedded in same origin)
-    if ($isAdmin) {
-        header('X-Frame-Options: DENY');
-    } else {
-        header('X-Frame-Options: SAMEORIGIN');
-    }
+    // Clickjacking: the same rule in both headers
+    $sameOrigin = !$isApi && (!$isAdmin || $allowSameOriginFrame);
+    header('X-Frame-Options: ' . ($sameOrigin ? 'SAMEORIGIN' : 'DENY'));
+    $ancestors = $sameOrigin ? "'self'" : "'none'";
 
-    // Enable XSS protection (modern browsers ignore this in favor of CSP, but kept for compatibility)
-    header('X-XSS-Protection: 1; mode=block');
+    // X-XSS-Protection is not sent: it is deprecated, and the old browser filter could itself cause vulnerabilities.
 
-    // Referrer policy
-    // Admin pages: no-referrer (don't leak admin URLs)
-    // Other pages: strict-origin-when-cross-origin (default for most use cases)
-    if ($isAdmin) {
-        header('Referrer-Policy: no-referrer');
-    } else {
-        header('Referrer-Policy: strict-origin-when-cross-origin');
-    }
+    // Referrer policy: admin pages do not leak their URLs
+    header('Referrer-Policy: ' . ($isAdmin ? 'no-referrer' : 'strict-origin-when-cross-origin'));
 
     // Content Security Policy
-    // This is the most important security header for preventing XSS
-    // We need different policies for API vs HTML pages
     if ($isApi) {
-        // API responses are JSON - very restrictive
-        header("Content-Security-Policy: default-src 'none'; frame-ancestors 'self'");
+        // JSON only
+        header("Content-Security-Policy: default-src 'none'; frame-ancestors $ancestors");
     } else {
-        // HTML pages need more permissive policies
-        // Allow inline scripts and styles (for now - ideally these should be hashed or nonced)
-        // Allow audio playback from self
-        // Allow connecting to self for API calls
-        $csp = "default-src 'self';";
-        $csp .= "script-src 'self' 'unsafe-inline';";  // TODO: Remove 'unsafe-inline' and use nonces
-        $csp .= "style-src 'self' 'unsafe-inline';";    // TODO: Remove 'unsafe-inline' and use hashes
-        $csp .= "img-src 'self' data:;";                 // Allow data URIs for images
-        $csp .= "media-src 'self';";                    // Allow audio/video from self
-        $csp .= "connect-src 'self';";                  // Allow fetch/XHR to self
-        $csp .= "font-src 'self';";                     // Allow fonts from self
-        $csp .= "frame-ancestors 'self';";              // Prevent embedding in other sites
+        // HTML pages: everything from the own origin. Inline scripts and styles are still allowed because the
+        // admin and report templates use them ('unsafe-inline' means CSP does not stop injected inline scripts,
+        // it only limits where a page can load from and send data to; nonces would be the next step).
+        $csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+             . "img-src 'self' data:; media-src 'self'; connect-src 'self'; font-src 'self'; "
+             . "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors $ancestors";
         header("Content-Security-Policy: $csp");
     }
 
-    // Cache control for sensitive pages
+    // No caching of sensitive pages
     if ($isAdmin) {
         header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
         header('Pragma: no-cache');

@@ -266,7 +266,13 @@ function paq_report_html(array $cfg, PDO $pdo, array $opt): string {
 
 // ------------------------------------------------------------------ CSV exports
 
-function paq_csv_row($out, array $row): void { fputcsv($out, $row, ',', '"', ''); }
+/** Spreadsheet programs run cells that start with = + - @ (or tab/CR) as formulas. Free text from participants must not do that,
+ *  so such text values get a leading apostrophe. Real numbers (also negative ones) are left alone. */
+function paq_csv_safe($v) {
+    if (!is_string($v) || $v === '' || is_numeric($v)) return $v;
+    return strpbrk($v[0], "=+-@\t\r") !== false ? "'" . $v : $v;
+}
+function paq_csv_row($out, array $row): void { fputcsv($out, array_map('paq_csv_safe', $row), ',', '"', ''); }
 
 /** One row per rated presentation, with ISO coordinates. Includes all sessions; flags are given per row. */
 /** Columns of the rating scales (manifest "scale"): the items, then the subscale means and the total mean. */

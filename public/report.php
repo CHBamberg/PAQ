@@ -21,7 +21,7 @@ require $privateDir . '/lib/security.php';
 
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
-paq_security_headers(isApi: false, isAdmin: true);
+paq_security_headers(isApi: false, isAdmin: true, allowSameOriginFrame: true);   // shown in an iframe of the admin area
 
 admin_session();
 
