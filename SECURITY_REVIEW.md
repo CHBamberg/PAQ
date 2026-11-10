@@ -85,8 +85,7 @@ What was not checked is listed explicitly under "Limits".
 
 ## 3. Open items
 
-1. Decide about the unused helpers in `security.php` (see above) and about the PSR-4/Composer files (recommended: not to merge them into the
-   running application until they are used).
+1. Decide about the unused helpers in security.php (see above). The PSR-4/Composer files from the first version were removed because nothing uses them.
 2. Optional: run `tests/test_sql_injection.py` against MySQL/MariaDB.
 3. Check on the real server which headers actually arrive: `curl -I https://…/PAQ/api.php?r=config`, the admin page and `report.php`. Apache directives
    (`Header always set`) can override or duplicate headers set by PHP. The participant pages are static files; only the `.htaccess` headers apply to them.
