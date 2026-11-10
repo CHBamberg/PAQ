@@ -89,13 +89,16 @@ def no_overflow(page, where, screens):
     assert max(w) <= page.viewport_size["width"] + 1, f"{where}: content is {max(w)} px wide on a {page.viewport_size['width']} px screen"
 
 
-def run_survey(page, url):
-    """Click through every page. Returns the list of pages seen."""
+def run_survey(page, url, ext_id=None):
+    """Click through every page. Returns the list of pages seen. ext_id: typed on the identifier page (interface.participant_id = ask)."""
     screens = []
     page.goto(url)
     page.wait_for_selector("#consent")
     no_overflow(page, "welcome", screens)
     page.check("#consent"); page.click("#go")
+    if ext_id:
+        page.wait_for_selector("#ext_id")
+        page.fill("#ext_id", ext_id); page.click("#go")
     page.wait_for_selector("input[name=age_group]")
     no_overflow(page, "demographics", screens)
     for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:

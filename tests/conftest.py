@@ -63,3 +63,12 @@ def env(tmp_path_factory):
     yield {"base": base, "url": f"http://127.0.0.1:{port}", "db": priv / "db" / "test.sqlite", "priv": priv}
     proc.terminate()
     proc.wait(timeout=5)
+
+
+def pytest_addoption(parser):
+    """Options of tests/test_live_survey.py, which fills in a survey on a real site instead of the test copy."""
+    g = parser.getgroup("live survey")
+    g.addoption("--live-url", default=None,
+                help='full survey link including its query, e.g. "https://example.org/PAQ-modular/?c=GROUPCODE&pid=01" (quote it in the shell)')
+    g.addoption("--live-headed", action="store_true", default=False, help="show the browser window while the survey is filled in")
+    g.addoption("--live-timeout", type=int, default=300, help="seconds to wait for one recording to be heard (default 300)")
