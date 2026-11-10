@@ -114,17 +114,18 @@ function rgt_report_html(array $cfg, PDO $pdo, array $opt): string {
     if (!$groups) $h .= '<tr><td colspan="6" class="muted">No sessions yet.</td></tr>';
     $h .= '</table></div>';
 
-    $h .= '<h2>2 Sessions</h2><div class="panel"><table><tr><th>Session</th><th>Group</th><th>Mode</th><th>Language</th><th>Ended by</th>'
+    $hasId = (bool)array_filter($all, fn($p) => ($p['external_id'] ?? '') !== '');      // the ID column only appears if the study uses identifiers
+    $h .= '<h2>2 Sessions</h2><div class="panel"><table><tr><th>Session</th>' . ($hasId ? '<th>ID</th>' : '') . '<th>Group</th><th>Mode</th><th>Language</th><th>Ended by</th>'
         . '<th class="num">Triads</th><th class="num">Constructs</th><th class="num">Minutes</th><th>Flags</th></tr>';
     foreach ($all as $id => $p) {
         $out = !isset($in[$id]);
         $fl = rgt_flags($p);
-        $h .= '<tr class="' . ($out ? 'out ' : '') . ($fl && !$out ? 'flagged' : '') . '"><td>' . rgt_h($id) . '</td><td>' . rgt_h($p['group']) . '</td><td>' . rgt_h($p['mode'])
+        $h .= '<tr class="' . ($out ? 'out ' : '') . ($fl && !$out ? 'flagged' : '') . '"><td>' . rgt_h($id) . '</td>' . ($hasId ? '<td>' . rgt_h($p['external_id'] ?? '') . '</td>' : '') . '<td>' . rgt_h($p['group']) . '</td><td>' . rgt_h($p['mode'])
             . '</td><td>' . rgt_h($p['language']) . '</td><td>' . rgt_h($p['stop_reason'] ?? '–') . '</td><td class="num">' . count($p['rows'])
             . '</td><td class="num">' . count(array_filter($p['rows'], fn($r) => $r['construct_id'])) . '</td><td class="num">' . rgt_h(rgt_minutes($p) ?? '–')
             . '</td><td>' . rgt_h(implode(' ', $fl)) . ($p['excluded'] ? ' <span class="flag">excluded: ' . rgt_h($p['exclusion_reason']) . '</span>' : '') . '</td></tr>';
     }
-    if (!$all) $h .= '<tr><td colspan="9" class="muted">No sessions yet.</td></tr>';
+    if (!$all) $h .= '<tr><td colspan="10" class="muted">No sessions yet.</td></tr>';
     $h .= '</table></div><p class="muted small">Flags: fast_answers = median answer time below 8 s; same_answer_every_time = three or more constructs with identical poles; '
         . 'no_constructs = only “no difference” answers. Excluded or out-of-scope sessions are greyed out.</p>';
 

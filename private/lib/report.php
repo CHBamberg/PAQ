@@ -148,7 +148,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
         if (($opt['groups'] ?? null) !== null && !in_array($p['group'], $opt['groups'], true)) $use = false;   // group switched off
         $rated = count(array_filter($rows, fn($r) => $r['rated']));
         $sessions[] = [
-            'id' => $id, 'group' => $p['group'], 'language' => $p['language'], 'started_at' => $p['started_at'],
+            'id' => $id, 'external_id' => ($p['external_id'] ?? '') !== '' ? $p['external_id'] : null, 'group' => $p['group'], 'language' => $p['language'], 'started_at' => $p['started_at'],
             'minutes' => $p['finished_at'] ? paq_r((paq_ts($p['finished_at']) - paq_ts($p['started_at'])) / 60, 1) : null,
             'status' => $p['stop_reason'] ?: 'running', 'n_rated' => $rated, 'n_total' => count($rows),
             'device' => $p['listening_device'], 'environment' => $p['listening_environment'],

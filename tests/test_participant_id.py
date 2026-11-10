@@ -157,3 +157,26 @@ def test_switching_back_to_off_keeps_old_ids_but_stores_no_new_ones(env):
     setting(env, "interface.participant_id", "off")
     s, r = session(env, external_id="NEW-ONE")
     assert stored(env, old) == "OLD-ONE" and stored(env, r["participant_id"]) is None
+
+
+def test_report_pages_show_an_id_column_only_when_ids_exist(env):
+    adm = Browser(env["url"])
+    adm.post("/admin.php", [("password", PASSWORD)])
+    sql(env, "DELETE FROM presentations"); sql(env, "DELETE FROM participants"); sql(env, "DELETE FROM rgt_participants")
+    setting(env, "modules.enabled", ["paq", "rgt"])
+    s, r = session(env)                                            # anonymous
+    q = "include_test=1&include_unfinished=1"
+    _, html = adm.get(f"/report.php?{q}")
+    assert '"external_id":null' in html.replace(" ", "") and "HAS_ID" in html
+    setting(env, "interface.participant_id", "ask")
+    s, r = session(env, external_id="SHOW-ME-1")
+    _, html = adm.get(f"/report.php?{q}")
+    assert "SHOW-ME-1" in html
+    s, r = session(env, module="rgt", external_id="RGT-SHOW-2")
+    _, html = adm.get(f"/report.php?module=rgt&{q}")
+    assert "RGT-SHOW-2" in html and "<th>ID</th>" in html
+    setting(env, "interface.participant_id", None)
+    sql(env, "DELETE FROM rgt_participants")
+    s, r = session(env, module="rgt")
+    _, html = adm.get(f"/report.php?module=rgt&{q}")
+    assert "<th>ID</th>" not in html                               # anonymous study: no empty column
