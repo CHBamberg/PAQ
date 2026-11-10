@@ -1,6 +1,7 @@
 """Optional participant identifier (interface.participant_id): off = anonymous, ask = typed, url = from the link."""
 from __future__ import annotations
 
+import re
 import json
 import sqlite3
 import urllib.error
@@ -174,9 +175,11 @@ def test_report_pages_show_an_id_column_only_when_ids_exist(env):
     assert "SHOW-ME-1" in html
     s, r = session(env, module="rgt", external_id="RGT-SHOW-2")
     _, html = adm.get(f"/report.php?module=rgt&{q}")
-    assert "RGT-SHOW-2" in html and "<th>ID</th>" in html
+    ids = [x["external_id"] for x in json.loads(re.search(r'id="report-data">(.*?)</script>', html, re.S).group(1))["people"]]
+    assert "RGT-SHOW-2" in ids
     setting(env, "interface.participant_id", None)
     sql(env, "DELETE FROM rgt_participants")
     s, r = session(env, module="rgt")
     _, html = adm.get(f"/report.php?module=rgt&{q}")
-    assert "<th>ID</th>" not in html                               # anonymous study: no empty column
+    ids = [x["external_id"] for x in json.loads(re.search(r'id="report-data">(.*?)</script>', html, re.S).group(1))["people"]]
+    assert ids and not any(ids)                                    # anonymous study: no ID, so the page draws no ID column

@@ -212,14 +212,25 @@ class Admin:
             return r.status, r.read().decode("utf-8")
 
 
+def rgt_data(html):
+    """The data block of the grid report page (the page itself is drawn in the browser)."""
+    return json.loads(re.search(r'id="report-data">(.*?)</script>', html, re.S).group(1))
+
+
 def test_report_and_downloads(env):
     a = Admin(env)
     _, html = a.get("/report.php?module=rgt&include_test=1&include_unfinished=1")
-    assert "Repertory grid" in html
-    assert "quiet" in html and "loud" in html                           # constructs of the sessions above
-    assert "saturation" in html and "same_answer_every_time" in html
-    _, html = a.get("/report.php?module=rgt")                           # test groups are left out by default
-    assert "No sessions yet" in html
+    assert "Repertory grid" in html and "Results by group" in html
+    d = rgt_data(html)
+    assert d["opts"]["include_test"] is True and d["opts"]["include_unfinished"] is True
+    labels = {r["sim"] for r in d["rows"]} | {r["con"] for r in d["rows"]}
+    assert "quiet" in labels and "loud" in labels                       # constructs of the sessions above
+    assert {p["stop"] for p in d["people"]} >= {"saturation"}
+    assert any(p["is_test"] for p in d["people"]) and set(d["all_groups"]) == {p["group"] for p in d["people"]}
+    assert all(r["n"] >= 1 and len(r["shown"]) == 3 for r in d["rows"])    # no practice triads
+    assert set(d["clips"]) >= {str(c) for r in d["rows"] for c in r["shown"]}
+    d = rgt_data(a.get("/report.php?module=rgt")[1])                    # no option in the address: the page uses its defaults
+    assert "include_test" not in d["opts"]
     s, csv_text = a.get("/report.php?download=rgt_constructs")
     lines = csv_text.lstrip("﻿").splitlines()
     assert lines[0].startswith("participant_id,person_id,external_id,group,mode") and len(lines) > 10

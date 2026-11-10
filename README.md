@@ -49,9 +49,6 @@ Like the rgt site, participants are organised in **groups**. Every link carries 
   (only a hash is stored; session cookie, CSRF token on the form, 2 h login).
 - Shows participation per group, demographics, plausibility checks, results per group (circumplex plot,
   ISOPleasant/ISOEventful per clip, item means, answer distributions) and CSV downloads.
-- If the study uses participant identifiers (`interface.participant_id`, see above), the session tables of the PAQ and
-  RGT reports have an **ID** column (it is left out when no session has an identifier), and the CSV downloads have an `external_id` column.
-  `scripts/export.py` writes `external_id` into `participants.csv`; `ratings_long.csv` has no such column (join on `participant_id`).
 - Backup: `php private/backup.php` writes CSV dumps; `python scripts/export.py <dump>` creates `ratings_long.csv`
   and `participants.csv` for analysis. `php private/report.php ratings|participants|summary` works on the server.
 - Plausibility checks only **mark** sessions; nothing is excluded automatically. Manual exclusion:
@@ -77,7 +74,7 @@ private/   configuration, PHP libraries, schema, credentials, exports. Never web
   config.ini            all study settings (versioned; a copy is stored with every session)
   data/clips.csv        clips of the study (clip_id, filename, label)
   data/paq_terms.csv    wording of the eight items per language, with a "verified" flag
-scripts/   Python helpers: clip list, placeholder audio, upload to the server, export; sqlscan.py (lists SQL calls built from more than a plain string)
+scripts/   Python helpers: clip list, placeholder audio, upload to the server, export
 tests/     pytest end-to-end tests (PHP built-in server + temporary SQLite database)
 hooks/     git post-merge hook for deployment; deploy.sh
 ```
@@ -122,21 +119,7 @@ See [LICENSE](LICENSE).
 Settings, modules, recordings, PAQ terms and texts can be edited online at `admin.php` (same password as `report.php`). See ARCHITECTURE.md.
 
 Tests: install PHP 8.1+ (macOS: `brew install php`), then `pip install pytest playwright && playwright install chromium`, then `pytest tests/`. Without PHP the tests are skipped. The browser test plays the questionnaire from start to end on desktop and phone profiles (see ARCHITECTURE.md).
-The repertory grid has its own tests: `pytest tests/test_rgt.py tests/test_rgt_browser.py` (interview: `tests/test_interview.py tests/test_interview_browser.py`) (API, report, interviewer mode; a full session in Chromium). One test checks the embedding model in the browser and is skipped unless the model files are in `public/` (`python3 scripts/fetch_assets.py`, about 160 MB, gitignored). The whole suite takes about 3 minutes.
-Security tests: `tests/test_sql_injection.py` (injection payloads against every route, see SECURITY_REVIEW.md), `tests/test_security_headers.py`, `tests/test_input_validation.py` (4 `xfail` tests document known bugs in helper functions that nothing calls).
-Participant identifier: `tests/test_participant_id.py` (API, reports, CSV) and `tests/test_participant_id_browser.py` (whole questionnaire with an ID from the link and a typed ID).
-
-Filling in a survey on a **real site** (for example to try a new group): `pytest tests/test_live_survey.py -s --live-url "https://example.org/PAQ-modular/?c=TESTGROUPCODE&pid=01"`
-(quote the address; `--live-headed` shows the browser, `--live-timeout N` allows N seconds per recording). It plays the whole survey with invented
-answers, up to the end page, and checks nothing in the backend. It creates a real finished session, so use the code of a test group. The repertory grid part is not filled in.
-Without `--live-url` the test is skipped.
-
-## Security
-
-Security headers come from `paq_security_headers()` (`private/lib/security.php`) for `api.php`, `admin.php` and `report.php`; the participant pages are static files, so
-only the `.htaccess` headers apply to them. All SQL values are bound parameters (the few exceptions are listed and checked in SECURITY_REVIEW.md), CSV exports
-neutralise text that a spreadsheet would run as a formula, and the admin area uses a CSRF token and a hashed password. **SECURITY_REVIEW.md** describes how this was checked, what was
-not checked, and the open items; it makes no claim beyond that.
+The repertory grid has its own tests: `pytest tests/test_rgt.py tests/test_rgt_browser.py tests/test_rgt_report_browser.py` (interview: `tests/test_interview.py tests/test_interview_browser.py`) (API, report, interviewer mode; a full session in Chromium). One test checks the embedding model in the browser and is skipped unless the model files are in `public/` (`python3 scripts/fetch_assets.py`, about 160 MB, gitignored). The whole suite takes about 2 minutes.
 
 ### Order of the modules and the interview
 

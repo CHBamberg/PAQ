@@ -114,7 +114,13 @@ configuration of that module (`api.php?r=config&module=rgt`); the next session i
 - **Interviewer mode**: link with `&mode=interviewer`, protected by the admin password (header `X-Interviewer-Token`). After every answer the interviewer sees the
   answer and follow-up questions, but not the automatic judgement, and records whether the construct is new (or the same as an earlier one), revised poles and a note.
 - **Tables**: `rgt_participants`, `rgt_triads`, `rgt_constructs`, `rgt_responses`, `rgt_judgements`, `rgt_play_events` (created by `php private/setup.php`).
-- **Report**: admin > Report > Repertory grid (`report.php?module=rgt`): participation, sessions with flags, constructs per session, CSV downloads
+- **Report**: admin > Report > Repertory grid (`report.php?module=rgt`). It is the analysis of the standalone repertory grid site (`rtg_create_labels`) ported to the
+  `rgt_*` tables, so both give the same numbers: participation per group, demographics, all sessions, plausibility checks (answer time against listening time,
+  server-side listening time, browser string, generic/repeated/long labels, labels identical to another session, device model, too fast, no demographics), and results by
+  group (how often clips were put together, which clip was the odd one, most frequent labels, all answers). `private/lib/rgt_report.php` computes the data
+  (`rgt_report_analysis`), `private/rgt_report_template.html` draws it in the browser; filters (test groups, marked sessions, manually excluded, unfinished, groups) work
+  client-side and start from the options in the address. The CSV downloads use the same checks in the `flags` columns. Only real comparisons (`order_index >= 1`) count, so data
+  imported later from the standalone site (where `order_index` 0 is a practice triad) gives the same results; clips are named from `clips.filename` (+ `label`).
   `rgt_constructs` and `rgt_participants`.
 - **Not ported** from the standalone site: headphone check, practice triad, rating stage (rating the constructs on the recordings).
 
@@ -128,20 +134,6 @@ flagged `test` is left out of the results unless "include test groups" is ticked
 `pytest tests/` runs everything without a server set-up: `test_api.py` (API, access codes, checks, report), `test_admin.py` (admin area), `test_rgt.py` (repertory grid API,
 report, deleting a group), `test_interview.py` / `test_interview_browser.py` (interview step and module order), `test_rgt_browser.py` (grid sessions in Chromium; the embedding test runs only if `python3 scripts/fetch_assets.py` was run), `test_browser.py`
 (a simulated participant in headless Chromium: desktop, Pixel 5 and iPhone 13 profiles, English and German; needs `pip install playwright && playwright install chromium`).
-Also: `test_participant_id.py` / `test_participant_id_browser.py` (identifier: API, validation, later modules, reports, CSV; whole questionnaire for "url" and "ask"),
-`test_sql_injection.py` (payloads against every route and admin form, stored text, CSV formulas), `test_security_headers.py`, `test_input_validation.py` (4 expected failures that document
-known bugs in unused helpers), `test_sequence*.py` (PAQ then RGT). `test_live_survey.py` fills in a survey on a real site from a full link (`--live-url`, `--live-headed`, `--live-timeout`; options in
-`conftest.py`); it is skipped without `--live-url`. The suite takes about 3 minutes with the browser tests.
-
-## Security
-
-- **Headers**: `paq_security_headers($isApi, $isAdmin, $allowSameOriginFrame)` in `private/lib/security.php`. The report page may be framed by the admin area (same origin), so it sends `SAMEORIGIN` and `frame-ancestors 'self'`;
-  API and admin send `DENY` / `'none'`. The CSP still allows inline scripts, so it does not stop an injected inline script.
-- **SQL**: values are bound parameters. The remaining interpolations (table names from fixed arrays, generated `?` lists, fixed column constants, `PDO::quote()` on normalised codes or module ids) are listed in
-  SECURITY_REVIEW.md; `scripts/sqlscan.py` finds them again after code changes, `test_sql_injection.py` tests the routes. The tests run on SQLite, not MySQL.
-- **CSV**: `paq_csv_safe()` in `private/lib/report.php` puts an apostrophe before text that starts with `= + - @` (tab, CR); numbers are untouched.
-- **Participant identifiers** are restricted to letters, digits and `. _ -`, so they cannot carry free text.
-- **Unused code**: most helpers in `private/lib/security.php` (`paq_sanitize_*`, `paq_get_*`, `paq_post_*`, `paq_escape_*`, ...) are not called anywhere. They protect nothing; see SECURITY_REVIEW.md.
 
 ## Not done yet / open decisions
 

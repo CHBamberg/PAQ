@@ -36,129 +36,230 @@ function rgt_report_load(PDO $pdo, array $cfg): array {
     return ['participants' => $parts, 'clips' => $clips];
 }
 
-/** Plausibility flags (they only mark, they never exclude). */
-function rgt_flags(array $p): array {
-    $f = [];
-    $answered = $p['rows'];
-    if (!$p['finished_at']) $f[] = 'unfinished';
-    if (!$answered) return $f;
-    $rt = array_values(array_filter(array_map(fn($r) => $r['rt_ms'] === null ? null : (float)$r['rt_ms'] / 1000, $answered), fn($x) => $x !== null));
-    if ($rt) { sort($rt); if ($rt[intdiv(count($rt), 2)] < 8) $f[] = 'fast_answers'; }
-    $poles = [];
-    foreach ($answered as $r) if ($r['construct_id']) $poles[rgt_normalise($r['similarity_pole']) . '|' . rgt_normalise($r['contrast_pole'])] = true;
-    $nc = count(array_filter($answered, fn($r) => $r['construct_id']));
-    if ($nc >= 3 && count($poles) === 1) $f[] = 'same_answer_every_time';
-    if ($nc === 0) $f[] = 'no_constructs';
-    return $f;
+// ------------------------------------------------------------------ analysis
+// Ported from the standalone repertory grid site (rtg_create_labels, private/lib/report.php) so that both give the same numbers.
+// Differences in the data model: tables rgt_*, clips (filename, label) instead of elements, no practice triads. Practice triads
+// (order_index 0) of imported data are ignored, like in the standalone report.
+
+const RGT_R_SCRIPT_UA = '/python|curl|wget|headless|bot\b|crawler|spider|selenium|playwright|puppeteer|phantom|httpclient|go-http|java\/|okhttp|node-fetch|axios/i';
+const RGT_R_GENERIC = ['good', 'bad', 'nice', 'not nice', 'ok', 'okay', 'yes', 'no', 'a', 'b', 'c', 'x', 'y', 'gut', 'schlecht',
+                       'schön', 'nicht schön', 'ja', 'nein', 'same', 'different', 'gleich', 'anders', 'test', 'asdf'];
+
+function rgt_r_rows(PDO $pdo, string $sql): array {
+    return array_map(fn($r) => array_map(fn($v) => $v === null ? null : (string)$v, $r), $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC));
 }
-
-function rgt_minutes(array $p): ?float {
-    if (!$p['triads_started_at'] || !$p['rows']) return null;
-    $last = end($p['rows'])['submitted_at'];
-    return round((rgt_ts($last) - rgt_ts($p['triads_started_at'])) / 60, 1);
+function rgt_r_ts(?string $s): ?DateTimeImmutable {
+    if ($s === null || $s === '') return null;
+    try { return new DateTimeImmutable(str_replace(' ', 'T', $s)); } catch (Exception $e) { return null; }
 }
-
-function rgt_report_html(array $cfg, PDO $pdo, array $opt): string {
-    $d = rgt_report_load($pdo, $cfg);
-    $all = $d['participants'];
-    $in = array_filter($all, fn($p) => ($opt['include_test'] || !$p['is_test']) && ($opt['include_marked'] || !$p['excluded'])
-        && ($opt['include_unfinished'] || $p['finished_at'])
-        && (($opt['groups'] ?? null) === null || in_array($p['group'], $opt['groups'], true)));
-    $nCons = 0; $nNew = 0; $groups = []; $stop = [];
-    foreach ($in as $p) {
-        $c = array_filter($p['rows'], fn($r) => $r['construct_id']);
-        $new = array_filter($c, fn($r) => $r['auto_is_new'] === null || (int)$r['auto_is_new'] === 1);
-        $nCons += count($c); $nNew += count($new);
-        $g =& $groups[$p['group']];
-        $g = $g ?? ['n' => 0, 'done' => 0, 'cons' => 0, 'new' => 0];
-        $g['n']++; $g['done'] += $p['finished_at'] ? 1 : 0; $g['cons'] += count($c); $g['new'] += count($new);
-        unset($g);
-        if ($p['stop_reason']) $stop[$p['stop_reason']] = ($stop[$p['stop_reason']] ?? 0) + 1;
-    }
-    $tpl = (string)file_get_contents($cfg['_private_dir'] . '/report_template.html');
-    $head = substr($tpl, 0, (int)strpos($tpl, '<body>') + 6);
-    $head = str_replace('<title>PAQ analysis</title>', '<title>Repertory grid analysis</title>', $head);
-    $grpBoxes = '';
-    $names = array_values(array_unique(array_map(fn($p) => (string)$p['group'], $all)));
-    sort($names);
-    if ($names) {
-        $grpBoxes = '<input type="hidden" name="gsel" value="1"><span class="muted">Groups:</span>';
-        foreach ($names as $g) $grpBoxes .= '<label><input type="checkbox" name="g[]" value="' . rgt_h($g) . '"' . (($opt['groups'] ?? null) === null || in_array($g, $opt['groups'], true) ? ' checked' : '') . '> ' . rgt_h($g) . '</label>';
-    }
-    $chk = fn($k, $label) => '<label><input type="checkbox" name="' . $k . '" value="1"' . (!empty($opt[$k]) ? ' checked' : '') . '> ' . $label . '</label>';
-    $h = $head . '<header><div style="float:right;font-size:13px"><a href="admin.php">admin</a> · <a href="report.php?module=rgt">reload</a> · <a href="report.php?logout">log out</a></div>
-<h1>Repertory grid – analysis</h1>
-<div class="muted">Configuration <b>' . rgt_h($cfg['study']['config_version']) . '</b> · contains participant data: keep private.</div></header>
-<form class="controls" method="get" id="opts"><input type="hidden" name="module" value="rgt">'
-        . $chk('include_test', 'include test groups') . $chk('include_marked', 'include sessions marked as excluded')
-        . $chk('include_unfinished', 'include unfinished sessions')
-        . $grpBoxes
-        . '<script>document.querySelectorAll("#opts input[type=checkbox]").forEach(function(c){c.onchange=function(){c.form.submit()}})</script></form><main>';
-
-    $h .= '<h2>1 Participation</h2><div class="kpis">'
-        . '<div class="kpi"><b>' . count($in) . '</b><span>sessions in the results (' . count($all) . ' started)</span></div>'
-        . '<div class="kpi"><b>' . count(array_filter($in, fn($p) => $p['finished_at'])) . '</b><span>finished</span></div>'
-        . '<div class="kpi"><b>' . $nCons . '</b><span>constructs</span></div>'
-        . '<div class="kpi"><b>' . ($in ? round($nCons / count($in), 1) : '–') . '</b><span>constructs per session</span></div>'
-        . '<div class="kpi"><b>' . ($nCons ? round(100 * $nNew / $nCons) . ' %' : '–') . '</b><span>judged new by the automatic check</span></div></div>';
-    if ($stop) {
-        $h .= '<p class="muted small">Why the sessions ended: ';
-        foreach ($stop as $k => $n) $h .= '<span class="chip">' . rgt_h($k) . ' ' . $n . '</span>';
-        $h .= '</p>';
-    }
-    $h .= '<h3>Groups</h3><div class="panel"><table><tr><th>Group</th><th class="num">Sessions</th><th class="num">Finished</th><th class="num">Constructs</th><th class="num">Per session</th><th class="num">New (auto)</th></tr>';
-    foreach ($groups as $name => $g) {
-        $h .= '<tr><td>' . rgt_h($name) . '</td><td class="num">' . $g['n'] . '</td><td class="num">' . $g['done'] . '</td><td class="num">' . $g['cons']
-            . '</td><td class="num">' . round($g['cons'] / $g['n'], 1) . '</td><td class="num">' . ($g['cons'] ? round(100 * $g['new'] / $g['cons']) . ' %' : '–') . '</td></tr>';
-    }
-    if (!$groups) $h .= '<tr><td colspan="6" class="muted">No sessions yet.</td></tr>';
-    $h .= '</table></div>';
-
-    $hasId = (bool)array_filter($all, fn($p) => ($p['external_id'] ?? '') !== '');      // the ID column only appears if the study uses identifiers
-    $h .= '<h2>2 Sessions</h2><div class="panel"><table><tr><th>Session</th>' . ($hasId ? '<th>ID</th>' : '') . '<th>Group</th><th>Mode</th><th>Language</th><th>Ended by</th>'
-        . '<th class="num">Triads</th><th class="num">Constructs</th><th class="num">Minutes</th><th>Flags</th></tr>';
-    foreach ($all as $id => $p) {
-        $out = !isset($in[$id]);
-        $fl = rgt_flags($p);
-        $h .= '<tr class="' . ($out ? 'out ' : '') . ($fl && !$out ? 'flagged' : '') . '"><td>' . rgt_h($id) . '</td>' . ($hasId ? '<td>' . rgt_h($p['external_id'] ?? '') . '</td>' : '') . '<td>' . rgt_h($p['group']) . '</td><td>' . rgt_h($p['mode'])
-            . '</td><td>' . rgt_h($p['language']) . '</td><td>' . rgt_h($p['stop_reason'] ?? '–') . '</td><td class="num">' . count($p['rows'])
-            . '</td><td class="num">' . count(array_filter($p['rows'], fn($r) => $r['construct_id'])) . '</td><td class="num">' . rgt_h(rgt_minutes($p) ?? '–')
-            . '</td><td>' . rgt_h(implode(' ', $fl)) . ($p['excluded'] ? ' <span class="flag">excluded: ' . rgt_h($p['exclusion_reason']) . '</span>' : '') . '</td></tr>';
-    }
-    if (!$all) $h .= '<tr><td colspan="10" class="muted">No sessions yet.</td></tr>';
-    $h .= '</table></div><p class="muted small">Flags: fast_answers = median answer time below 8 s; same_answer_every_time = three or more constructs with identical poles; '
-        . 'no_constructs = only “no difference” answers. Excluded or out-of-scope sessions are greyed out.</p>';
-
-    $h .= '<h2>3 Constructs</h2><p class="muted small">Pair = the two recordings called similar; the third is the odd one. “Auto” is the repetition check '
-        . '(new / repeated, score of the nearest earlier construct). The interviewer columns appear in interviewer sessions.</p>';
-    foreach ($in as $id => $p) {
-        if (!$p['rows']) continue;
-        $h .= '<details class="panel"><summary>' . rgt_h($id) . ' · ' . rgt_h($p['group']) . ' · ' . count($p['rows']) . ' triads</summary><table><tr><th class="num">#</th><th>Similar pair</th><th>Odd one</th>'
-            . '<th>Similarity pole</th><th>Contrast pole</th><th>Auto</th><th>Interviewer</th></tr>';
-        foreach ($p['rows'] as $r) {
-            $fn = fn($cid) => rgt_h($d['clips'][(int)$cid] ?? $cid);
-            if ($r['no_difference']) {
-                $h .= '<tr><td class="num">' . $r['order_index'] . '</td><td colspan="6" class="muted">no new difference</td></tr>';
-                continue;
-            }
-            $auto = $r['auto_is_new'] === null ? 'first' : ((int)$r['auto_is_new'] ? 'new' : 'repeat of #' . rgt_h($r['nearest_construct']));
-            $auto .= $r['similarity_score'] !== null ? ' <span class="muted">(' . rgt_h($r['similarity_score']) . ', ' . rgt_h($r['similarity_backend']) . ')</span>' : '';
-            $iv = '';
-            if ($r['judged_new'] !== null) {
-                $iv = ((int)$r['judged_new'] ? 'new' : 'same as #' . rgt_h($r['same_as']));
-                if ($r['revised_similarity_pole'] || $r['revised_contrast_pole']) $iv .= '<br>revised: ' . rgt_h($r['revised_similarity_pole']) . ' ↔ ' . rgt_h($r['revised_contrast_pole']);
-                if ($r['note']) $iv .= '<br><span class="muted">' . rgt_h($r['note']) . '</span>';
-            }
-            $h .= '<tr><td class="num">' . $r['order_index'] . '</td><td>' . $fn($r['pair_a']) . ', ' . $fn($r['pair_b']) . '</td><td>' . $fn($r['odd_one'])
-                . '</td><td>' . rgt_h($r['similarity_pole']) . '</td><td>' . rgt_h($r['contrast_pole']) . '</td><td>' . $auto . '</td><td>' . $iv . '</td></tr>';
+function rgt_r_secs(DateTimeImmutable $a, DateTimeImmutable $b): float {
+    return (float)$b->format('U.u') - (float)$a->format('U.u');
+}
+function rgt_r_median(array $a): ?float {
+    if (!$a) return null;
+    sort($a);
+    $n = count($a);
+    return $n % 2 ? (float)$a[intdiv($n, 2)] : ($a[$n / 2 - 1] + $a[$n / 2]) / 2;
+}
+function rgt_r_low(string $s): string { return mb_strtolower(trim($s)); }
+function rgt_r_short(string $pid): string { return str_starts_with($pid, 'P-') ? substr($pid, 2, 8) : substr($pid, 0, 8); }
+function rgt_r_gibberish(?string $s): bool {
+    if ($s === null || $s === '') return false;
+    $t = rgt_r_low($s);
+    if (mb_strlen($t) < 3 || in_array($t, RGT_R_GENERIC, true) || preg_match('/^(.)\1+$/u', $t)) return true;
+    $letters = preg_replace('/[^a-zäöüß]/u', '', $t);
+    return mb_strlen($letters) >= 4 && !preg_match('/[aeiouyäöü]/u', $letters);
+}
+function rgt_r_browser(string $ua): string {
+    if ($ua === '') return '–';
+    foreach (['Edge' => 'Edg/', 'Firefox' => 'Firefox/', 'Chrome' => 'Chrome/', 'Safari' => 'Safari/'] as $name => $pat) {
+        if (str_contains($ua, $pat)) {
+            $os = str_contains($ua, 'Mac OS') ? 'macOS' : (str_contains($ua, 'Windows') ? 'Windows' : (str_contains($ua, 'Linux') ? 'Linux' : ''));
+            return trim("$name $os");
         }
-        $h .= '</table></details>';
+    }
+    return substr($ua, 0, 30);
+}
+
+/**
+ * Sessions, answers and plausibility checks of the module, as plain arrays (the page and the CSV exports use the same numbers).
+ * 'people' = one entry per session, 'rows' = one entry per answered real triad, 'clips' = id => name.
+ */
+function rgt_report_analysis(array $cfg, PDO $pdo): array {
+    $names = paq_group_names($cfg);
+    $codeRows = paq_access_codes($cfg);
+
+    $clipFiles = [];
+    foreach (rgt_r_rows($pdo, 'SELECT clip_id, filename, label FROM clips') as $c) {
+        $name = preg_replace('/\.[A-Za-z0-9]{2,5}$/', '', (string)$c['filename']);
+        if (trim((string)($c['label'] ?? '')) !== '') $name .= ' · ' . trim((string)$c['label']);
+        $clipFiles[(int)$c['clip_id']] = $name;
     }
 
-    $h .= '<h2>4 Data</h2><div class="panel"><a href="report.php?download=rgt_constructs">constructs.csv</a> (one row per answered triad, all sessions) · '
-        . '<a href="report.php?download=rgt_participants">participants.csv</a> (one row per session)'
-        . '<p class="muted small" style="margin:8px 0 0">The files contain all sessions, including test and excluded ones; the columns <code>group</code>, <code>excluded</code> and <code>flags</code> let you filter.</p></div>';
-    return $h . '</main></body></html>';
+    $participants = rgt_r_rows($pdo, 'SELECT * FROM rgt_participants ORDER BY started_at');
+    $triads = [];
+    foreach (rgt_r_rows($pdo, 'SELECT * FROM rgt_triads') as $t) $triads[$t['triad_id']] = $t;
+    $constructs = [];
+    foreach (rgt_r_rows($pdo, 'SELECT * FROM rgt_constructs') as $c) $constructs[$c['construct_id']] = $c;
+    $respByP = [];
+    foreach (rgt_r_rows($pdo, 'SELECT * FROM rgt_responses') as $r) {
+        if (isset($triads[$r['triad_id']])) $respByP[$triads[$r['triad_id']]['participant_id']][] = $r;
+    }
+    $plays = [];
+    foreach (rgt_r_rows($pdo, 'SELECT triad_id, event, logged_at FROM rgt_play_events') as $e) $plays[$e['triad_id']][] = $e;
+
+    $isReal = fn(array $c) => isset($triads[$c['triad_id']]) && (int)$triads[$c['triad_id']]['order_index'] >= 1 && ($c['is_practice'] ?? '0') !== '1';
+    $labelset = [];                      // label pairs per participant, to find identical answers across sessions
+    foreach ($constructs as $c) {
+        if (!$isReal($c)) continue;
+        $labelset[$c['participant_id']][rgt_r_low($c['similarity_pole']) . "\x1f" . rgt_r_low($c['contrast_pole'])] = true;
+    }
+
+    $people = $rows = [];
+    $usedClips = [];
+    foreach ($participants as $p) {
+        $pid = $p['participant_id'];
+        $code = (string)($p['access_code'] ?? '');
+        $group = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
+        $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
+        $rs = $respByP[$pid] ?? [];
+        usort($rs, fn($a, $b) => strcmp($a['submitted_at'], $b['submitted_at']));
+        $real = array_values(array_filter($rs, fn($r) => (int)$triads[$r['triad_id']]['order_index'] >= 1));
+        $rts = array_values(array_map(fn($r) => (int)$r['rt_ms'] / 1000, array_filter($real, fn($r) => $r['rt_ms'] !== null)));
+        $snap = json_decode((string)$p['config_snapshot'], true);
+        $clipS = (float)($snap['stimuli']['clip_duration_s'] ?? 15);
+
+        $listen = [];
+        $replays = 0;
+        foreach ($real as $r) {
+            $evs = $plays[$r['triad_id']] ?? [];
+            $replays += max(0, count(array_filter($evs, fn($e) => $e['event'] === 'play')) - 3);
+            // listening time by the server clock: first "play" to last "ended"
+            $st = array_filter(array_map(fn($e) => $e['event'] === 'play' ? rgt_r_ts($e['logged_at']) : null, $evs));
+            $en = array_filter(array_map(fn($e) => $e['event'] === 'ended' ? rgt_r_ts($e['logged_at']) : null, $evs));
+            if ($st && $en) $listen[] = rgt_r_secs(min($st), max($en));
+        }
+        $started = rgt_r_ts($p['started_at']);
+        $finished = rgt_r_ts($p['finished_at'] ?? null);
+        $end = $finished ?? ($rs ? rgt_r_ts(end($rs)['submitted_at']) : null);
+        $dur = ($started && $end) ? rgt_r_secs($started, $end) / 60 : null;
+        $cons = [];
+        foreach ($real as $r) if ($r['construct_id'] !== null && isset($constructs[$r['construct_id']])) $cons[] = $constructs[$r['construct_id']];
+        $langs = array_unique(array_filter(array_map(fn($r) => $r['language'] ?? null, $rs)));
+
+        // plausibility checks (they only mark, they never exclude)
+        $flags = [];
+        $minRt = 3 * $clipS;
+        $medRt = rgt_r_median($rts);
+        $fast = count(array_filter($rts, fn($x) => $x < $minRt));
+        if ($medRt !== null && $medRt < $minRt + 15) $flags[] = sprintf('median answer time %.0f s (listening alone takes %.0f s)', $medRt, $minRt);
+        elseif ($fast) $flags[] = sprintf('%d answer(s) faster than the three clips last (%.0f s)', $fast, $minRt);
+        $medListen = rgt_r_median($listen);
+        if ($medListen !== null && $medListen < 0.9 * $clipS) $flags[] = sprintf('server-side listening per comparison only %.0f s', $medListen);
+        $ua = (string)($p['user_agent'] ?? '');
+        if ($ua === '') $flags[] = 'no browser string';
+        elseif (preg_match(RGT_R_SCRIPT_UA, $ua)) $flags[] = 'browser string of a script or automated browser';
+        $texts = [];
+        foreach ($cons as $c) { $texts[] = $c['similarity_pole']; $texts[] = $c['contrast_pole']; }
+        if ($texts) {
+            $gen = count(array_filter($texts, fn($t) => in_array(rgt_r_low($t), RGT_R_GENERIC, true)));
+            if ($gen / count($texts) >= 0.5) $flags[] = "$gen of " . count($texts) . ' labels generic (good/bad, …)';
+            $pairs = array_count_values(array_map(fn($c) => rgt_r_low($c['similarity_pole']) . "\x1f" . rgt_r_low($c['contrast_pole']), $cons));
+            $rep = array_sum(array_map(fn($n) => $n - 1, $pairs));
+            if ($rep >= 2) $flags[] = "$rep labels repeated word for word";
+            $meanLen = array_sum(array_map('mb_strlen', $texts)) / count($texts);
+            if ($meanLen > 45) $flags[] = sprintf('very long labels (mean %.0f characters)', $meanLen);
+            $sentences = count(array_filter($texts, fn($t) => count(preg_split('/\s+/u', trim($t))) >= 8));
+            if ($sentences >= 2 && $meanLen <= 45) $flags[] = "$sentences labels are whole sentences";
+        }
+        // identical answers in another session; short common pairs ("calm - loud") are expected to
+        // recur between real people, so only distinctive pairs (at least 25 characters together) count
+        $mine = array_filter(array_keys($labelset[$pid] ?? []), fn($k) => mb_strlen($k) - 1 >= 25);
+        if (count($mine) >= 2) {
+            foreach ($labelset as $other => $theirs) {
+                if ($other === $pid) continue;
+                $same = count(array_filter($mine, fn($k) => isset($theirs[$k])));
+                if ($same >= 2) { $flags[] = "$same distinctive labels identical to session " . rgt_r_short($other); break; }
+            }
+        }
+        if (rgt_r_gibberish($p['headphones_model'] ?? null)) $flags[] = 'device model looks random (“' . $p['headphones_model'] . '”)';
+        if ($dur !== null && $finished && count($real) >= 6 && $dur < 6 * $minRt / 60 + 5)
+            $flags[] = sprintf('finished %d comparisons in %.0f min', count($real), $dur);
+        $demo = array_map(fn($k) => $p[$k] ?? null, ['age_group', 'gender', 'first_language', 'sound_expertise', 'residence']);
+        if (!array_filter($demo, fn($d) => $d !== null && $d !== 'na')) $flags[] = 'no demographic answer given (weak sign)';
+
+        $short = rgt_r_short($pid);
+        $people[] = [
+            'pid' => $pid, 'short' => $short, 'group' => $group, 'is_test' => $isTest, 'external_id' => ($p['external_id'] ?? '') !== '' ? $p['external_id'] : null,
+            'mode' => $p['mode'], 'language' => $p['language'], 'lang_switch' => count($langs) > 1,
+            'started' => $p['started_at'], 'finished' => $p['finished_at'] ?? null, 'stop' => $p['stop_reason'] ?? null,
+            'n_answers' => count($real), 'n_constructs' => count($cons),
+            'n_new' => count(array_filter($cons, fn($c) => $c['auto_is_new'] === '1')),
+            'n_nodiff' => count(array_filter($real, fn($r) => $r['no_difference'] === '1')),
+            'hints' => count(array_filter($real, fn($r) => !in_array($r['hints_shown'] ?? null, [null, '', '[]'], true))),
+            'dur_min' => $dur !== null ? round($dur, 1) : null,
+            'rt_median' => $medRt !== null ? (int)round($medRt) : null,
+            'rt_min' => $rts ? (int)round(min($rts)) : null,
+            'listen_median' => $medListen !== null ? (int)round($medListen) : null,
+            'replays' => $replays,
+            'device' => $p['listening_device'] ?? null, 'environment' => $p['listening_environment'] ?? null,
+            'model' => $p['headphones_model'] ?? null, 'hearing' => $p['hearing_problems'] ?? null,
+            'age' => $p['age_group'] ?? null, 'gender' => $p['gender'] ?? null,
+            'first_language' => $p['first_language'] ?? null, 'first_language_other' => $p['first_language_other'] ?? null,
+            'expertise' => $p['sound_expertise'] ?? null, 'residence' => $p['residence'] ?? null,
+            'ua' => $ua, 'browser' => rgt_r_browser($ua), 'config' => $p['config_version'],
+            'excluded' => $p['excluded'] === '1', 'exclusion_reason' => $p['exclusion_reason'] ?? null, 'flags' => $flags,
+        ];
+        foreach ($real as $r) {
+            $t = $triads[$r['triad_id']];
+            $c = $r['construct_id'] !== null ? ($constructs[$r['construct_id']] ?? null) : null;
+            foreach ([(int)$t['pos_a'], (int)$t['pos_b'], (int)$t['pos_c']] as $cid) $usedClips[$cid] = true;
+            $rows[] = [
+                'pid' => $pid, 'short' => $short, 'ext' => ($p['external_id'] ?? '') !== '' ? $p['external_id'] : null, 'group' => $group, 'n' => (int)$t['order_index'],
+                'shown' => [(int)$t['pos_a'], (int)$t['pos_b'], (int)$t['pos_c']],
+                'pair' => array_values(array_map('intval', array_filter([$r['pair_a'], $r['pair_b']], fn($x) => $x !== null))),
+                'odd' => $r['odd_one'] !== null ? (int)$r['odd_one'] : null,
+                'nodiff' => $r['no_difference'] === '1',
+                'sim' => $c['similarity_pole'] ?? null, 'con' => $c['contrast_pole'] ?? null,
+                'new' => ($c && $c['auto_is_new'] !== null) ? $c['auto_is_new'] === '1' : null,
+                'score' => ($c && $c['similarity_score'] !== null) ? round((float)$c['similarity_score'], 2) : null,
+                'rt' => $r['rt_ms'] !== null ? (int)round((int)$r['rt_ms'] / 1000) : null,
+                'lang' => $r['language'] ?? null,
+            ];
+        }
+    }
+
+    // the clips of the module (also those without a session yet) and every clip that appears in a triad
+    try {
+        foreach ($pdo->query("SELECT clip_id FROM clip_use WHERE module_id = 'rgt'")->fetchAll(PDO::FETCH_COLUMN) as $cid) $usedClips[(int)$cid] = true;
+    } catch (Throwable $e) { /* older databases without clip_use */ }
+    $clips = [];
+    ksort($usedClips);
+    foreach (array_keys($usedClips) as $cid) $clips[(string)$cid] = $clipFiles[$cid] ?? "clip $cid";
+
+    $groupNames = array_values(array_unique(array_map(fn($p) => $p['group'], $people)));
+    sort($groupNames);
+    return ['people' => $people, 'rows' => $rows, 'clips' => $clips, 'groups' => $groupNames];
+}
+
+/** Per participant_id: the entry of 'people' (flags, minutes, …), for the CSV exports. */
+function rgt_session_info(array $cfg, PDO $pdo): array {
+    $out = [];
+    foreach (rgt_report_analysis($cfg, $pdo)['people'] as $p) $out[$p['pid']] = $p;
+    return $out;
+}
+function rgt_session_flags(array $cfg, PDO $pdo): array {
+    return array_map(fn($p) => $p['flags'], rgt_session_info($cfg, $pdo));
+}
+
+/** The report page: the template with the data embedded; tables, filters and charts are drawn in the browser. */
+function rgt_report_html(array $cfg, PDO $pdo, array $opt): string {
+    $an = rgt_report_analysis($cfg, $pdo);
+    $data = ['people' => $an['people'], 'rows' => $an['rows'], 'clips' => (object)$an['clips'], 'all_groups' => $an['groups'],
+             'config_version' => (string)($cfg['study']['config_version'] ?? ''), 'opts' => (object)$opt,
+             'made' => gmdate('Y-m-d H:i') . ' UTC'];
+    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE);
+    return str_replace('__DATA__', $json, (string)file_get_contents($cfg['_private_dir'] . '/rgt_report_template.html'));
 }
 
 // ------------------------------------------------------------------ CSV exports
@@ -166,13 +267,14 @@ function rgt_report_html(array $cfg, PDO $pdo, array $opt): string {
 /** One row per answered triad. */
 function rgt_export_constructs($out, PDO $pdo, array $cfg): void {
     $d = rgt_report_load($pdo, $cfg);
+    $flagsOf = rgt_session_flags($cfg, $pdo);
     $fn = fn($id) => $id === null ? '' : ($d['clips'][(int)$id] ?? $id);
     paq_csv_row($out, ['participant_id', 'person_id', 'external_id', 'group', 'mode', 'language', 'excluded', 'finished', 'order_index', 'clip_a', 'clip_b', 'clip_c',
         'pair_1', 'pair_2', 'odd_one', 'no_difference', 'similarity_pole', 'contrast_pole', 'construct_id', 'auto_is_new', 'nearest_construct',
         'similarity_score', 'similarity_backend', 'judged_new', 'same_as', 'revised_similarity_pole', 'revised_contrast_pole', 'interviewer_note',
         'rt_ms', 'n_plays', 'hints_shown', 'answer_language', 'session_flags']);
     foreach ($d['participants'] as $p) {
-        $flags = implode(' ', rgt_flags($p));
+        $flags = implode(' | ', $flagsOf[$p['participant_id']] ?? []);
         foreach ($p['rows'] as $r) {
             paq_csv_row($out, [$p['participant_id'], $p['person_id'], $p['external_id'] ?? '', $p['group'], $p['mode'], $p['language'], $p['excluded'], $p['finished_at'] ? 1 : 0, $r['order_index'],
                 $fn($r['pos_a']), $fn($r['pos_b']), $fn($r['pos_c']), $fn($r['pair_a']), $fn($r['pair_b']), $fn($r['odd_one']), $r['no_difference'],
@@ -186,12 +288,13 @@ function rgt_export_constructs($out, PDO $pdo, array $cfg): void {
 /** One row per session (no user agent, no configuration snapshot). */
 function rgt_export_participants($out, PDO $pdo, array $cfg): void {
     $d = rgt_report_load($pdo, $cfg);
+    $an = rgt_session_info($cfg, $pdo);
     $cols = ['participant_id', 'person_id', 'external_id', 'group', 'mode', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason', 'headphones_model', 'listening_device',
         'listening_environment', 'age_group', 'gender', 'first_language', 'first_language_other', 'sound_expertise', 'residence', 'hearing_problems',
         'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_triads', 'n_constructs', 'minutes', 'flags']));
     foreach ($d['participants'] as $p) {
         paq_csv_row($out, array_merge(array_map(fn($c) => $p[$c] ?? '', $cols),
-            [count($p['rows']), count(array_filter($p['rows'], fn($r) => $r['construct_id'])), rgt_minutes($p) ?? '', implode(' ', rgt_flags($p))]));
+            [count($p['rows']), count(array_filter($p['rows'], fn($r) => $r['construct_id'])), $an[$p['participant_id']]['dur_min'] ?? '', implode(' | ', $an[$p['participant_id']]['flags'] ?? [])]));
     }
 }

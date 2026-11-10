@@ -164,4 +164,5 @@ def test_report_groups_can_be_switched_off(env):
     d = data("gsel=1&g[]=nonexistent")
     assert not any(s["included"] for s in d["sessions"])
     html = o.open(f"{env['url']}/report.php?module=rgt&include_test=1&include_unfinished=1&gsel=1&g[]=nonexistent").read().decode()
-    assert "<b>0</b><span>sessions in the results" in html                    # the grid report accepts the same filter
+    rd = json.loads(re.search(r'id="report-data">(.*?)</script>', html, re.S).group(1))
+    assert rd["opts"]["groups"] == ["nonexistent"]   # the grid report accepts the same filter
