@@ -22,7 +22,10 @@ const S = {
   hooks: {},            // impl of the current module
   personId: null,       // id of the first session of this person; links the sessions of the modules
   profile: null,        // answers about the person and the listening situation, sent again when the next module starts
+  externalId: null,     // the participant's own identifier (only when interface.participant_id is "ask" or "url")
 };
+
+const ID_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;       // the same rule as in api.php
 
 /** Switch to a module: its steps and its configuration. */
 async function useModule(id, fetchConfig = true) {
@@ -173,6 +176,10 @@ async function init() {
   S.module = S.cfg.module || "paq";
   S.modules = S.cfg.modules && S.cfg.modules.length ? S.cfg.modules : [S.module];
   S.mode = params.get("mode") === "interviewer" && S.cfg.interviewer_enabled ? "interviewer" : "online";
+  if (S.cfg.interface.participant_id === "url") {          // identifier from the link, e.g. ?pid=ABC123
+    const fromLink = (params.get(S.cfg.interface.participant_id_param) || "").trim();
+    if (ID_PATTERN.test(fromLink)) S.externalId = fromLink;
+  }
   try {
     // the steps of the other modules (static/rgt.js); texts keep working through the "<module>_<key>" rule in t()
     for (const m of S.modules) if (m !== "paq") await import(`./${m}.js`);
@@ -275,6 +282,7 @@ function showWelcome() {
     <input type="password" id="pw" autocomplete="off">` : "";
   render(`<div class="panel"><h1>${tx("welcome_title")}</h1>
     <p>${tx("welcome_text")}</p><p>${tx("consent_text")}</p>
+    ${S.externalId && S.mode === "online" ? `<p class="muted">${tx("id_from_link", { id: S.externalId })}</p>` : ""}
     <label class="check"><input type="checkbox" id="consent"> <span>${tx("consent_check")}</span></label>
     ${iv}
     <div class="actions"><button class="primary" id="go" disabled>${tx("start")}</button></div></div>`);
@@ -292,8 +300,31 @@ function showWelcome() {
       } catch (e) { return showError(e); }
     }
     if (S.hooks.afterConsent) S.hooks.afterConsent();
-    if (S.cfg.interface.demographics) showDemographics(); else showAbout();
+    if (S.mode === "online" && S.cfg.interface.participant_id !== "off" && !S.externalId) showIdentifier(); else afterIdentifier();
   };
+}
+
+const afterIdentifier = () => (S.cfg.interface.demographics ? showDemographics() : showAbout());
+
+// ------------------------------------------------------------------ participant identifier (optional, off by default)
+
+/** The participant types the identifier they were given (interface.participant_id = "ask", or "url" without a valid link parameter). */
+function showIdentifier(problem = false) {
+  render(`<div class="panel"><h1>${tx("id_title")}</h1><p>${tx("id_text")}</p>
+    <label class="block" for="ext_id">${tx("id_label")}</label>
+    <input type="text" id="ext_id" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="note" id="msg" ${problem ? "" : "hidden"}>${tx("id_invalid")}</p>
+    <div class="actions"><button class="primary" id="go">${tx("next")}</button></div></div>`);
+  const input = document.getElementById("ext_id");
+  const go = () => {
+    const v = input.value.trim();
+    if (!ID_PATTERN.test(v)) { document.getElementById("msg").hidden = false; input.focus(); return; }
+    S.externalId = v;
+    afterIdentifier();
+  };
+  document.getElementById("go").onclick = go;
+  input.onkeydown = (e) => { if (e.key === "Enter") go(); };
+  input.focus();
 }
 
 // ------------------------------------------------------------------ demographics (sent with the session)
@@ -387,6 +418,7 @@ async function createSession(extra, followUp = false) {
     if (!followUp) S.profile = { ...(S.demographics || {}), ...extra };
     const res = await api("session", { method: "POST", body: {
       language: S.lang, invited_mode: S.invited, access_code: S.code, module: S.module, ...S.profile,
+      ...(S.externalId ? { external_id: S.externalId } : {}),
       ...(followUp ? { person_id: S.personId } : {}),
     } });
     S.pid = res.participant_id;
@@ -402,6 +434,7 @@ async function createSession(extra, followUp = false) {
     if (followUp) throw e;
     if (e.status === 403 && e.message.startsWith("access_code_")) return showInactive(e.message.slice(12));
     if (e.status === 429) return showInactive("too_many_sessions");
+    if (e.status === 400 && e.message.startsWith("participant_id_")) { S.externalId = null; return showIdentifier(true); }
     showError(e);
   }
 }

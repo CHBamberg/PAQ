@@ -182,6 +182,20 @@ def test_report_parameters(env, guard, p):
         ok_answer(status, html)
 
 
+@pytest.mark.parametrize("p", PAYLOADS)
+def test_participant_identifier_field(env, guard, p):
+    """With the identifier switched on, a payload is refused by the format rule (400) and never reaches the database."""
+    sql(env, "DELETE FROM settings WHERE skey = 'interface.participant_id'")
+    sql(env, "INSERT INTO settings (skey, svalue, updated_at) VALUES ('interface.participant_id', '\"ask\"', 'x')")
+    try:
+        status, text = new_session(env, external_id=p)
+        assert status == 400 and "participant_id_invalid" in text, (status, text[:200])
+        ok_answer(status, text)
+        assert sql(env, "SELECT COUNT(*) FROM participants WHERE external_id IS NOT NULL AND external_id LIKE '%''%'")[0][0] == 0
+    finally:
+        sql(env, "DELETE FROM settings WHERE skey = 'interface.participant_id'")
+
+
 # ------------------------------------------------------------------ repertory grid routes
 
 def test_repertory_grid_fields(env, guard):

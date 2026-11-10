@@ -166,14 +166,14 @@ function rgt_report_html(array $cfg, PDO $pdo, array $opt): string {
 function rgt_export_constructs($out, PDO $pdo, array $cfg): void {
     $d = rgt_report_load($pdo, $cfg);
     $fn = fn($id) => $id === null ? '' : ($d['clips'][(int)$id] ?? $id);
-    paq_csv_row($out, ['participant_id', 'person_id', 'group', 'mode', 'language', 'excluded', 'finished', 'order_index', 'clip_a', 'clip_b', 'clip_c',
+    paq_csv_row($out, ['participant_id', 'person_id', 'external_id', 'group', 'mode', 'language', 'excluded', 'finished', 'order_index', 'clip_a', 'clip_b', 'clip_c',
         'pair_1', 'pair_2', 'odd_one', 'no_difference', 'similarity_pole', 'contrast_pole', 'construct_id', 'auto_is_new', 'nearest_construct',
         'similarity_score', 'similarity_backend', 'judged_new', 'same_as', 'revised_similarity_pole', 'revised_contrast_pole', 'interviewer_note',
         'rt_ms', 'n_plays', 'hints_shown', 'answer_language', 'session_flags']);
     foreach ($d['participants'] as $p) {
         $flags = implode(' ', rgt_flags($p));
         foreach ($p['rows'] as $r) {
-            paq_csv_row($out, [$p['participant_id'], $p['person_id'], $p['group'], $p['mode'], $p['language'], $p['excluded'], $p['finished_at'] ? 1 : 0, $r['order_index'],
+            paq_csv_row($out, [$p['participant_id'], $p['person_id'], $p['external_id'] ?? '', $p['group'], $p['mode'], $p['language'], $p['excluded'], $p['finished_at'] ? 1 : 0, $r['order_index'],
                 $fn($r['pos_a']), $fn($r['pos_b']), $fn($r['pos_c']), $fn($r['pair_a']), $fn($r['pair_b']), $fn($r['odd_one']), $r['no_difference'],
                 $r['similarity_pole'], $r['contrast_pole'], $r['construct_id'], $r['auto_is_new'], $r['nearest_construct'], $r['similarity_score'],
                 $r['similarity_backend'], $r['judged_new'], $r['same_as'], $r['revised_similarity_pole'], $r['revised_contrast_pole'], $r['note'],
@@ -185,7 +185,7 @@ function rgt_export_constructs($out, PDO $pdo, array $cfg): void {
 /** One row per session (no user agent, no configuration snapshot). */
 function rgt_export_participants($out, PDO $pdo, array $cfg): void {
     $d = rgt_report_load($pdo, $cfg);
-    $cols = ['participant_id', 'person_id', 'group', 'mode', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason', 'headphones_model', 'listening_device',
+    $cols = ['participant_id', 'person_id', 'external_id', 'group', 'mode', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason', 'headphones_model', 'listening_device',
         'listening_environment', 'age_group', 'gender', 'first_language', 'first_language_other', 'sound_expertise', 'residence', 'hearing_problems',
         'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_triads', 'n_constructs', 'minutes', 'flags']));

@@ -197,6 +197,28 @@ if ($route === 'interviewer_check') {                 // the interviewer passwor
     require_once $privateDir . '/lib/rgt_api.php';
     out(['ok' => in_array('rgt', $runModules, true) && (bool)$cfg['rgt']['interviewer_enabled'] && rgt_interviewer_ok($cfg)]);
 }
+/**
+ * The participant's own identifier (interface.participant_id = "ask" or "url"). "off" (the default) keeps sessions anonymous:
+ * whatever a browser sends is ignored. A later module takes the identifier over from the first session. Letters, digits . _ -
+ * only, so it cannot hold a free-text name, and it is safe in the CSV exports.
+ */
+function external_id(PDO $pdo, array $cfg, array $b, ?string $person): ?string {
+    if (($cfg['interface']['participant_id'] ?? 'off') === 'off') return null;
+    if ($person !== null) {
+        foreach (['participants', 'rgt_participants'] as $table) {
+            $st = $pdo->prepare("SELECT external_id FROM $table WHERE participant_id = ?");
+            $st->execute([$person]);
+            $r = $st->fetch();
+            if ($r) return ($r['external_id'] ?? '') !== '' ? $r['external_id'] : null;
+        }
+        return null;
+    }
+    $id = trim((string)($b['external_id'] ?? ''));
+    if ($id === '') fail(400, 'participant_id_required');
+    if (!preg_match('/^[A-Za-z0-9._-]{1,40}$/', $id)) fail(400, 'participant_id_invalid');
+    return $id;
+}
+
 if ($module === 'rgt') {
     require_once $privateDir . '/lib/rgt_api.php';
     rgt_serve($cfg, $pdo, $route, $method, __DIR__ . '/audio');
@@ -224,6 +246,7 @@ case 'POST session':
     $invited = in_array($b['invited_mode'] ?? null, ['online', 'in_person'], true) ? $b['invited_mode'] : null;
     $code = $cfg['access']['require_code'] ? paq_normalise_code((string)($b['access_code'] ?? '')) : null;
     $person = follow_up_person($pdo, $b, $code);                // set if this is the second module of a person
+    $extId = external_id($pdo, $cfg, $b, $person);              // null if the group is anonymous
     if ($person === null) {
         // rate limit per IP and group code from the invitation link
         if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
@@ -255,15 +278,15 @@ case 'POST session':
         $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,
             headphones_model, hearing_problems, config_version, config_snapshot, user_agent, access_code,
             listening_device, listening_environment, age_group, gender, first_language, first_language_other,
-            sound_expertise, residence, person_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
+            sound_expertise, residence, person_id, external_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
             $pid, $invited, $lang, paq_now(),
             str_or_null($b['headphones_model'] ?? null, 200), str_or_null($b['hearing_problems'] ?? null, 200),
             (string)$cfg['study']['config_version'], json_encode($snapshot, JSON_UNESCAPED_UNICODE),
             str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500), $code,
             in_array($b['listening_device'] ?? null, ['headphones', 'speakers'], true) ? $b['listening_device'] : null,
             in_array($b['listening_environment'] ?? null, ['quiet', 'some_noise', 'noisy'], true) ? $b['listening_environment'] : null,
-            ...demographics($b), $person ?? $pid]);
+            ...demographics($b), $person ?? $pid, $extId]);
         $ins = $pdo->prepare('INSERT INTO presentations (participant_id, order_index, clip_id, is_repeat, repeat_of, item_order)
             VALUES (?,?,?,?,?,?)');
         $ids = [];                                   // order_index => presentation_id

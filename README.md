@@ -22,6 +22,14 @@ consent → demographics → listening situation → set the volume (the first 1
 - Attention check: one or more recordings are repeated later in the session (`[attention]`).
 - Playback pauses when the tab is hidden or the window loses focus (switchable).
 - A session can be resumed after a reload (browser `localStorage`).
+- **Anonymous by default, optional identifier.** Setting `interface.participant_id` (per group; Settings page or `[interface]`):
+  `off` (default: nothing is asked, anything a browser sends is ignored), `ask` (page "Your identifier" after the consent page) or
+  `url` (taken from the link, e.g. `?pid=ABC123`; the parameter name is `interface.participant_id_param`, e.g. `PROLIFIC_PID`;
+  shown on the consent page, asked for if missing or invalid). The identifier is required in these modes and may contain
+  letters, digits, `.`, `_` and `-` (up to 40), so it cannot hold a free-text name. It is stored in `external_id`
+  (`participants`, `rgt_participants`; run `php private/setup.php` once to add the column) and is a column in the CSV exports.
+  An identifier you can link to a person makes the data pseudonymous, not anonymous: say so in the consent text of those groups.
+  Not done: warning about the same identifier used twice (compare the `external_id` column in the participants CSV).
 
 ## Groups and invitation links
 
