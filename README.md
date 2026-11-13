@@ -51,6 +51,11 @@ Like the rgt site, participants are organised in **groups**. Every link carries 
   ISOPleasant/ISOEventful per clip, item means, answer distributions) and CSV downloads.
 - Backup: `php private/backup.php` writes CSV dumps; `python scripts/export.py <dump>` creates `ratings_long.csv`
   and `participants.csv` for analysis. `php private/report.php ratings|participants|summary` works on the server.
+- Import of sessions from another PAQ database (the two CSV files "Participants (CSV)" and "Ratings (CSV)" of its report page):
+  `php private/import_paq.php participants.csv ratings.csv --code GROUPCODE --id P-xxxx=03 --id P-yyyy=04` shows what it would do;
+  add `--apply` to write (backup first). Clips are matched by file name and must exist here. Not in such an export, so left empty:
+  listening events (`listen_s`), the time of each answer (the end of the session is used), browser string. Imported sessions are marked
+  `imported (...)` in `config_version`. Running it twice is refused. Test: `tests/test_import_paq.py`.
 - Plausibility checks only **mark** sessions; nothing is excluded automatically. Manual exclusion:
   `php private/setup.php --exclude P-xxxx "reason"`.
 

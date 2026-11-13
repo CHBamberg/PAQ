@@ -1,0 +1,6 @@
+participant_id,group,invited_mode,language,started_at,finished_at,stop_reason,headphones_model,listening_device,listening_environment,age_group,gender,first_language,first_language_other,sound_expertise,residence,hearing_problems,config_version,excluded,exclusion_reason,n_rated,repeat_diff,flags
+,,,,,,,,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,,,,,,,,
+P-4MkX78zvFk4m,mona,,de,2026-11-13T09:56:30.636+00:00,2026-11-13T10:01:43.033+00:00,completed,Jabra JBL Live460NC,headphones,quiet,45-54,female,de,,hobby,town,no,0.1-test,0,,3,,
+P-u7D3uc-ja37S,mona,,en,2026-11-13T13:42:05.698+00:00,2026-11-13T13:56:03.963+00:00,completed,Boat,speakers,some_noise,25-34,male,en,,none,town,no,0.1-test,0,,3,,
+

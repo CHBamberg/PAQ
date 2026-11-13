@@ -1,0 +1,8 @@
+participant_id,group,language,excluded,finished,order_index,clip_id,filename,is_repeat,pleasant,vibrant,eventful,chaotic,annoying,monotonous,uneventful,calm,iso_pleasant,iso_eventful,rt_ms,listen_s,session_flags
+P-4MkX78zvFk4m,mona,de,0,1,1,3,03.flac,0,2,4,5,4,4,1,1,2,-0.1339,0.7803,32689,62.3,
+P-4MkX78zvFk4m,mona,de,0,1,2,1,01.flac,0,4,5,4,1,3,1,3,2,0.4697,0.3232,24961,63.9,
+P-4MkX78zvFk4m,mona,de,0,1,3,2,02.flac,0,3,4,4,2,4,1,1,2,0.1161,0.5303,22338,74.1,
+P-u7D3uc-ja37S,mona,en,0,1,1,2,02.flac,0,1,3,1,1,1,4,3,1,-0.0732,-0.2803,79011,74.5,
+P-u7D3uc-ja37S,mona,en,0,1,2,1,01.flac,0,1,3,2,4,3,3,3,1,-0.4268,0.1161,473896,63.8,
+P-u7D3uc-ja37S,mona,en,0,1,3,3,03.flac,0,3,3,3,4,4,3,3,2,-0.25,0.1464,17146,62.3,
+
