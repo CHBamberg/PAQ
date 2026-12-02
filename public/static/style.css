@@ -32,7 +32,15 @@ body { margin: 0; background: var(--bg); }
   padding: .7rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--card);
 }
 .brand { font-weight: 600; letter-spacing: .01em; }
-.progress { color: var(--muted); font-size: .9rem; margin-left: auto; }
+.progress { color: var(--muted); font-size: .9rem; margin-left: auto; position: relative; min-width: 80px; }
+.progress-bar {
+  position: absolute; bottom: 0; left: 0; right: 0; height: 3px;
+  background: var(--accent); transform: scaleX(0); transform-origin: left;
+  transition: transform .3s ease-out; border-radius: 0 0 2px 2px;
+}
+.progress[data-progress="0"] .progress-bar { transform: scaleX(0); }
+.progress[data-progress] .progress-bar { transform: scaleX(calc(var(--progress, 0) / 100)); }
+.progress[data-i18n] { padding-bottom: 4px; }
 .lang-switch { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .lang-switch button { border: 0; border-radius: 0; padding: .35rem .8rem; font-size: .9rem; background: var(--card); color: var(--muted); }
 .lang-switch button + button { border-left: 1px solid var(--line); }

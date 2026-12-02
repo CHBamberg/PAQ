@@ -23,6 +23,9 @@ const S = {
   personId: null,       // id of the first session of this person; links the sessions of the modules
   profile: null,        // answers about the person and the listening situation, sent again when the next module starts
   externalId: null,     // the participant's own identifier (only when interface.participant_id is "ask" or "url")
+  totalSteps: 0,        // total number of steps across all modules (clips × steps + block modules)
+  currentStep: 0,       // current step position (0 to totalSteps-1)
+  moduleSteps: {},      // steps per module: { module: { clips: n, stepsPerClip: n } }
 };
 
 const ID_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;       // the same rule as in api.php
@@ -32,6 +35,8 @@ async function useModule(id, fetchConfig = true) {
   if (fetchConfig) S.cfg = await api("config", { query: { ...(S.code ? { c: S.code } : {}), module: id } });
   S.module = id;
   S.hooks = S.impl[id] || {};
+  // Initialize progress tracking for this module
+  initModuleProgress(S.cfg, id);
 }
 
 // ------------------------------------------------------------------ helpers
@@ -109,10 +114,145 @@ function showError(e) {
     <p class="muted">${esc(e.message || "")}</p></div>`);
 }
 
-function setProgress(key, vars = {}) {
+function setProgress(key, vars = {}, progressData = null) {
   const el = document.getElementById("progress");
-  if (!key) { delete el.dataset.i18n; el.textContent = ""; return; }
+  if (!key) { delete el.dataset.i18n; el.textContent = ""; el.dataset.progress = "0"; return; }
+  // Preserve the progress bar element if it exists
+  const progressBar = el.querySelector(".progress-bar");
   setText(el, key, vars);
+  // Re-add the progress bar element if it was removed
+  if (progressBar && !el.querySelector(".progress-bar")) {
+    el.appendChild(progressBar);
+  }
+  // Update visual progress bar if data provided
+  if (progressData) {
+    const { current, total } = progressData;
+    const pct = total > 0 ? Math.min(100, Math.max(0, (current / total) * 100)) : 0;
+    el.dataset.progress = pct;
+    el.style.setProperty("--progress", pct);
+  }
+}
+
+/** Calculate total steps across all modules.
+ *  Total = (PAQ clips × PAQ clip steps) + (block modules - 1, since first module has instructions page)
+ *  Block modules don't have clip steps - they're counted as 1 step each.
+ */
+function calculateTotalSteps(cfg) {
+  const runModules = cfg.modules || ["paq"];
+  let total = 0;
+  
+  for (let i = 0; i < runModules.length; i++) {
+    const mod = runModules[i];
+    if (mod === "paq") {
+      // PAQ: clips × steps per clip
+      const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
+      // Get clip steps from platform_clip_steps (includes PAQ + any clip steps like interview, prss, etc.)
+      const clipSteps = cfg.clip_steps || 1;  // default to 1 if not available
+      // If clips_per_participant is 0, we use the configured clips file
+      // For the progress bar, we'll use clips_per_participant if > 0, otherwise estimate
+      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;  // estimate if all clips
+      total += clips * clipSteps;
+    } else {
+      // Block modules (RGT, etc.): count as 1 step each
+      total += 1;
+    }
+  }
+  
+  return total;
+}
+
+/** Get the number of clip steps for a module (PAQ has multiple steps, block modules have 1). */
+function getClipStepsCount(cfg, module) {
+  if (module === "paq") {
+    // PAQ has clip steps (interview, prss, ros, etc.)
+    // These are defined by other modules with kind="clip_step"
+    const runModules = cfg.modules || [];
+    // Count PAQ + any clip steps (interview, prss, ros, etc.)
+    // Clip steps are modules with kind="clip_step" or just other enabled modules that add steps
+    let clipSteps = 1;  // PAQ itself counts as 1 step
+    for (const mod of runModules) {
+      if (mod !== "paq") {
+        // These are clip steps like interview, prss, ros, etc.
+        // They are defined in their module manifests
+        clipSteps += 1;
+      }
+    }
+    return clipSteps;
+  }
+  // Block modules have 1 step
+  return 1;
+}
+
+/** Initialize progress tracking when a module starts. */
+function initModuleProgress(cfg, module) {
+  // Calculate total steps for all modules
+  S.totalSteps = calculateTotalSteps(cfg);
+  
+  // Get clip steps for current module
+  S.clipSteps = getClipStepsCount(cfg, module);
+  
+  // Ensure progress bar element exists in DOM
+  const progressEl = document.getElementById("progress");
+  if (progressEl && !document.getElementById("progress-bar")) {
+    const bar = document.createElement("span");
+    bar.className = "progress-bar";
+    bar.id = "progress-bar";
+    progressEl.appendChild(bar);
+  }
+  
+  // Calculate completed steps from previous modules
+  const runModules = cfg.modules || ["paq"];
+  let completed = 0;
+  
+  for (const mod of runModules) {
+    if (mod === module) break;
+    if (mod === "paq") {
+      const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
+      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
+      completed += clips * (cfg.clip_steps || 1);
+    } else {
+      completed += 1;
+    }
+  }
+  
+  S.completedBeforeCurrent = completed;
+  S.currentStep = completed;
+  
+  // Initial progress bar update (0%)
+  if (progressEl) {
+    progressEl.dataset.progress = "0";
+  }
+}
+
+/** Update progress when a clip is completed. */
+function updateClipProgress(nDone, nTotal) {
+  // nDone: 0-indexed clip number in current module
+  // nTotal: total clips in current module
+  
+  // Calculate total clips in current module (from API)
+  // For PAQ, this is nTotal from the API response
+  // For other modules, we'll need different logic
+  
+  const clipProgress = nDone * S.clipSteps;
+  S.currentStep = S.completedBeforeCurrent + clipProgress;
+  
+  // Update progress bar
+  setProgress("rate_label", { n: nDone + 1, total: nTotal }, {
+    current: S.currentStep,
+    total: S.totalSteps
+  });
+}
+
+/** Update progress when moving to the next module (block module). */
+function updateModuleProgress(currentModuleIndex, totalModules) {
+  // Each block module counts as 1 step
+  S.currentStep = currentModuleIndex + 1;  // +1 because we're starting the current module
+  
+  // Update progress bar
+  setProgress("part_title", { n: currentModuleIndex + 1, total: totalModules }, {
+    current: S.currentStep,
+    total: S.totalSteps
+  });
 }
 
 const LANG_NAMES = { de: "Deutsch", en: "English" };
@@ -500,7 +640,15 @@ function showRating(item) {
   // the page. Everything is sent together with the last step, so a reload never leaves a half-finished clip.
   const steps = item.steps && item.steps.length ? item.steps : ["paq"];
   const scales = item.scales || {};
-  setProgress("rate_label", { n: item.n_done + 1, total: item.n_total });
+  // Initial progress update for this clip
+  // n_done is 0-indexed clip number, item.n_total is total clips in this module
+  // For PAQ module, each clip has clipSteps steps, so total clip steps = item.n_total × clipSteps
+  const clipSteps = S.clipSteps || 1;
+  const totalClipSteps = item.n_total * clipSteps;
+  setProgress("rate_label", { n: item.n_done + 1, total: totalClipSteps }, {
+    current: S.currentStep,
+    total: S.totalSteps
+  });
   const rows = item.item_order.map((k) => `<tr data-key="${k}">
       <th scope="row" class="term" data-term="${k}">${esc(termOf(k))}</th>
       ${[1, 2, 3, 4, 5].map((n) => `<td><input type="radio" name="${k}" value="${n}" aria-label="${n}"></td>`).join("")}
@@ -584,6 +732,10 @@ function showRating(item) {
   };
   const nextStep = () => {
     idx += 1;
+    // Update progress bar after each clip step is completed
+    // Each step in the steps array represents one step within the current clip
+    // n_done is 0-indexed, so we use idx (which is the number of steps completed for this clip)
+    updateClipProgress(idx, steps.length);
     if (idx >= steps.length) return finishClip();
     showSteps();
     document.getElementById(`step-${steps[idx]}`).scrollIntoView({ block: "nearest" });
@@ -670,7 +822,30 @@ async function showNextPart(next) {
     await createSession({}, true);                          // the next session now, so that a reload continues in the new part
   } catch (e) { return showError(e); }
   const n = S.modules.indexOf(next) + 1;
-  render(`<div class="panel part"><h1>${tx("part_title", { n, total: S.modules.length })}</h1><p>${tx("part_text")}</p>
+  const totalModules = S.modules.length;
+  
+  // Calculate completed steps from previous modules
+  const runModules = S.cfg.modules || ["paq"];
+  let completed = 0;
+  for (let i = 0; i < runModules.length; i++) {
+    if (runModules[i] === next) break;
+    if (runModules[i] === "paq") {
+      const clipsPerParticipant = S.cfg.stimuli?.clips_per_participant || 0;
+      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
+      completed += clips * (S.cfg.clip_steps || 1);
+    } else {
+      completed += 1;
+    }
+  }
+  
+  // Update progress bar for the new module
+  S.currentStep = completed;
+  setProgress("part_title", { n: n, total: totalModules }, {
+    current: S.currentStep,
+    total: S.totalSteps
+  });
+  
+  render(`<div class="panel part"><h1>${tx("part_title", { n, total: totalModules })}</h1><p>${tx("part_text")}</p>
     <div class="actions"><button class="primary" id="go">${tx("start")}</button></div></div>`);
   document.getElementById("go").onclick = () => (S.hooks.instructions || showInstructions)();
 }
@@ -679,6 +854,14 @@ async function showNextPart(next) {
 async function showEnd() {
   const next = S.modules[S.modules.indexOf(S.module) + 1];
   if (next) return showNextPart(next);
+  
+  // Update progress bar to 100% before showing the end screen
+  S.currentStep = S.totalSteps;
+  setProgress("end_title", {}, {
+    current: S.currentStep,
+    total: S.totalSteps
+  });
+  
   store.del("paq_pid"); store.del("paq_person"); store.del("paq_profile");
   setProgress(null);
   render(`<div class="panel"><h1>${tx("end_title")}</h1><p>${tx("end_text")}</p>
