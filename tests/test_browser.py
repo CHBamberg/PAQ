@@ -235,3 +235,41 @@ def test_saved_session_of_another_group_is_not_resumed(site, pw):
         page.wait_for_selector("#yes", timeout=15000)
     finally:
         ctx.close()
+
+
+def test_progress_bar_structure(site, pw):
+    """The visual progress bar is present in the DOM and has the correct structure."""
+    ctx, page = new_page(pw, "desktop")
+    try:
+        page.goto(f"{site['url']}/?c={CODE}&lang=en")
+        page.wait_for_selector("#consent")
+        page.check("#consent"); page.click("#go")
+        page.wait_for_selector("input[name=age_group]")
+        for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
+            page.check(f"input[name={name}][value='{val}']")
+        page.click("#go")
+        page.wait_for_selector("input[name=device]")
+        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+        page.click("#go")
+        page.wait_for_selector("#play")
+        page.click("#play")
+        page.wait_for_function("!document.getElementById('go').disabled", timeout=15000)
+        page.click("#go")
+        page.wait_for_selector("ol.muted")
+        page.click("#go")
+
+        # At the first rating page, check that progress bar exists and has a width
+        page.wait_for_selector("#paq", state="attached", timeout=15000)
+
+        # Check that the progress element has the progress-bar element
+        progress_bar = page.query_selector(".progress .progress-bar")
+        assert progress_bar is not None, "Progress bar element not found"
+        
+        # Check that progress bar has data-progress attribute set (on the parent .progress element)
+        progress_el = page.query_selector("#progress")
+        progress_val = progress_el.get_attribute("data-progress")
+        assert progress_val is not None, "Progress bar not initialized"
+        assert float(progress_val) >= 0, "Progress bar value is not valid"
+        
+    finally:
+        ctx.close()
