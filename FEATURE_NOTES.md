@@ -211,6 +211,17 @@ python -m pytest tests -q                                 # full suite
 3. In the admin area, open **Report** and download `participants.csv`. The session should show `resident`/`visitor`/`na` and `lay`/`expert`/`na` as answered, or empty cells if skipped.
 4. On the analysis page, the panels "Resident or visitor (ISO A.2)" and "Lay or expert (ISO A.2)" count the included sessions per answer.
 
+### Required-field markers
+
+- **What is marked:** A `<span class="req" aria-hidden="true">*</span>` is shown after the question label of every input that the page validates as required:
+  - Participant identifier (`showIdentifier()`, `#ext_id`) when shown.
+  - Demographics (`showDemographics()`): the five standard `DEMO` questions (`age_group`, `gender`, `first_language`, `sound_expertise`, `residence`), plus the two Annex A.2 questions (`site_relation`, `participant_type`) when `interface.annex_a2_required` is `true` (default).
+  - Listening situation (`showAbout()`): `device` and `env` only (headphone model `#hp` and `hear` are optional and unmarked).
+  - Consent (`showConsent()`) is not marked.
+- **Legend text:** `<p class="muted req-legend">${tx("required_legend")}</p>` at the top of each of those three pages, using `required_legend` in `public/static/texts.json` (`"* required"` in `en`, `"* Pflichtangabe"` in `de`).
+- **CSS:** `.req` (colored with `var(--warn)`) and `.req-legend` in `public/static/style.css`.
+- **Setting:** `interface.annex_a2_required` (`false` removes the `*` and `aria-required="true"` from `site_relation` and `participant_type`).
+
 ## Task 5-8: (pending)
 
 To be documented as each task completes.
