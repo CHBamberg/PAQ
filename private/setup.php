@@ -77,6 +77,23 @@ if (in_array('--reset-data', $argv, true)) {
 }
 try {
     paq_init_db($cfg);
+    
+    // Add comments table if it doesn't exist (migration for existing installations)
+    $pdoM = paq_db($cfg);
+    try {
+        $pdoM->query('SELECT 1 FROM comments LIMIT 1');
+    } catch (Throwable $e) {
+        $schemaFile = $cfg['_private_dir'] . '/schema.' . (paq_is_sqlite($pdoM) ? 'sqlite' : 'mysql') . '.sql';
+        $schema = file_get_contents($schemaFile);
+        $stmts = array_filter(array_map('trim', explode(';', preg_replace('/--[^\n]*/', '', $schema))));
+        foreach ($stmts as $stmt) {
+            if (stripos($stmt, 'CREATE TABLE IF NOT EXISTS comments') !== false) {
+                try { $pdoM->exec($stmt); } catch (Throwable $e) {}
+                break;
+            }
+        }
+    }
+    
     if ($driver === 'sqlite') {
         $db = paq_path($cfg, $cfg['server']['db_path']);
         @chmod($db, 0600);

@@ -64,6 +64,7 @@ function paq_load_config(string $privateDir, bool $checkFiles = true): array {
         'max_mean_abs_diff' => 1.5];
     $raw['stimuli'] = ($raw['stimuli'] ?? []) + ['volume_seconds' => 15];
     $raw['rgt'] = ($raw['rgt'] ?? []) + RGT_DEFAULTS;
+    $raw['comment'] = ($raw['comment'] ?? []) + ['max_length' => 500, 'optional' => true, 'per_clip' => true];
     $raw['iso_angles'] = $raw['iso_angles'] ?? [];
     $raw['_private_dir'] = $privateDir;
     paq_validate_config($raw, $checkFiles);
@@ -185,6 +186,12 @@ function paq_validate_config(array $c, bool $checkFiles): void {
         if (!is_numeric($r[$k]) || $r[$k] < 0 || $r[$k] > 1) $e[] = "[rgt] $k must be between 0 and 1";
     if (!in_array($r['similarity_backend'], ['embedding', 'text'], true)) $e[] = '[rgt] similarity_backend must be "embedding" or "text"';
     if (!preg_match('~^[A-Za-z0-9._/-]+$~', (string)$r['embedding_model'])) $e[] = '[rgt] embedding_model contains invalid characters';
+
+    $cm = $c['comment'];
+    if (!is_int($cm['max_length']) || $cm['max_length'] < 100 || $cm['max_length'] > 5000)
+        $e[] = '[comment] max_length must be between 100 and 5000';
+    if (!is_bool($cm['optional'])) $e[] = '[comment] optional must be true or false';
+    if (!is_bool($cm['per_clip'])) $e[] = '[comment] per_clip must be true or false';
 
     $drv = $c['server']['db_driver'];
     if (!in_array($drv, ['mysql', 'sqlite'], true)) $e[] = '[server] db_driver must be "mysql" or "sqlite"';

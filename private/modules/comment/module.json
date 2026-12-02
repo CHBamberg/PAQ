@@ -1,0 +1,18 @@
+{
+  "id": "comment",
+  "name": "Free-text comment",
+  "short_name": "Comment",
+  "description": "Participants can leave optional text comments after each soundscape rating or at the end of the survey.",
+  "status": "ready",
+  "default_enabled": false,
+  "order": 100,
+  "kind": "clip_step",
+  "settings": [
+    {"key": "comment.max_length", "type": "int", "min": 100, "max": 5000, "group": "Settings", "label": "Maximum comment length",
+     "help": "Maximum number of characters in a comment (default 500)."},
+    {"key": "comment.optional", "type": "bool", "group": "Settings", "label": "Optional input",
+     "help": "If on, participants can skip the comment field (default true)."},
+    {"key": "comment.per_clip", "type": "bool", "group": "Settings", "label": "Comment per soundscape",
+     "help": "If on, a comment field appears after each soundscape rating. If off, one comment at the end (default true)."}
+  ]
+}

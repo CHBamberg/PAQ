@@ -149,3 +149,4 @@ if PAQ and the grid are both ticked, participants do them one after the other (P
 `time_limit_min` (minutes from the first triad; match the duration told to participants). Calibrate with a pilot in interviewer mode: compare `auto_is_new`
 with the interviewer's `judged_new` and the `similarity_score` in the constructs CSV, then raise the threshold if too many different constructs are flagged as
 repetitions, lower it if repetitions are missed. Change the values in admin > Settings (per group in admin > Groups).
+

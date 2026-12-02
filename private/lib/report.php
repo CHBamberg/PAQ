@@ -329,14 +329,25 @@ function paq_interview_seconds(PDO $pdo): array {
     return $res;
 }
 
+/** participant_id => comment_text (or empty string if no comment). */
+function paq_comments(PDO $pdo): array {
+    $res = [];
+    try {
+        foreach ($pdo->query('SELECT participant_id, comment_text FROM comments') as $r)
+            $res[$r['participant_id']] = $r['comment_text'] ?? '';
+    } catch (Throwable $e) {}
+    return $res;
+}
+
 function paq_export_ratings($out, PDO $pdo, array $cfg): void {
     $all = paq_load_all($pdo, $cfg);
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
     paq_csv_row($out, array_merge(['participant_id', 'person_id', 'external_id', 'group', 'language', 'excluded', 'finished', 'order_index', 'clip_id',
-        'filename', 'is_repeat'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s'], paq_scale_columns($cfg), ['session_flags']));
+        'filename', 'is_repeat'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s'], paq_scale_columns($cfg), ['comment', 'session_flags']));
     $iv = paq_interview_seconds($pdo);
     $sc = paq_scale_answers($pdo);
+    $cm = paq_comments($pdo);
     foreach ($all['presentations'] as $r) {
         if (!$r['rated']) continue;
         $p = $all['participants'][$r['participant_id']];
@@ -345,7 +356,7 @@ function paq_export_ratings($out, PDO $pdo, array $cfg): void {
             $p['stop_reason'] === 'completed' ? 1 : 0, $r['order_index'], $r['clip_id'],
             $all['clips'][$r['clip_id']]['filename'] ?? '', (int)$r['is_repeat']],
             array_map(fn($k) => $r[$k], PAQ_KEYS),
-            [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $iv[$r['presentation_id']] ?? ''], paq_scale_cells($cfg, $sc[$r['presentation_id']] ?? []), [$flags]));
+            [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $iv[$r['presentation_id']] ?? ''], paq_scale_cells($cfg, $sc[$r['presentation_id']] ?? []), [$cm[$p['participant_id']] ?? ''], [$flags]));
     }
 }
 

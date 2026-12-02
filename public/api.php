@@ -385,6 +385,51 @@ case 'POST response':
     }
     out(['done' => $done, 'stop_reason' => $done ? 'completed' : null]);
 
+case 'POST comment':
+    $b = body();
+    $pid = (string)($b['participant_id'] ?? '');
+    paq_begin($pdo);
+    try {
+        $p = participant($pdo, $pid, true);
+        if ($p['finished_at']) throw new DomainException('409|session already finished');
+        
+        $maxLen = (int)($cfg['comment']['max_length'] ?? 500);
+        $optional = (bool)($cfg['comment']['optional'] ?? true);
+        $commentTextRaw = $b['comment_text'] ?? null;
+        
+        // Validate: if not optional and no text provided
+        if (!$optional && ($commentTextRaw === null || trim((string)$commentTextRaw) === '')) {
+            throw new DomainException('400|comment required');
+        }
+        
+        // Validate: if text provided but too long
+        if ($commentTextRaw !== null) {
+            $commentTextRaw = (string)$commentTextRaw;
+            if (mb_strlen($commentTextRaw) > $maxLen) {
+                throw new DomainException('400|comment too long');
+            }
+        }
+        
+        // Process comment: null if empty and optional, otherwise trimmed text
+        $commentText = $commentTextRaw === null ? null : trim($commentTextRaw);
+        if ($commentText === '' && $optional) {
+            $commentText = null;
+        }
+        
+        $pdo->prepare('INSERT INTO comments (participant_id, comment_text, logged_at) VALUES (?,?,?)')
+            ->execute([$pid, $commentText, paq_now()]);
+        paq_commit($pdo);
+    } catch (DomainException $e) {
+        paq_rollback($pdo);
+        [$code, $msg] = explode('|', $e->getMessage(), 2);
+        fail((int)$code, $msg);
+    } catch (Throwable $e) {
+        paq_rollback($pdo);
+        error_log('[paq] comment: ' . $e->getMessage());
+        fail(500, 'could not save the comment');
+    }
+    out(['ok' => true]);
+
 default:
     fail(404, 'unknown route');
 }
