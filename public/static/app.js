@@ -354,6 +354,19 @@ async function init() {
       if (!st.finished && (!S.code || norm(st.access_code) === norm(S.code))) {
         S.personId = store.get("paq_person");
         try { S.profile = JSON.parse(store.get("paq_profile") || "null"); } catch { S.profile = null; }
+        // Initialize progress based on completed clips from resumed session
+        // st.clips_done tells us how many clips were already completed
+        const clipsDone = st.clips_done || 0;
+        const totalClips = calculateTotalSteps(S.cfg);
+        S.currentStep = clipsDone;
+        S.completedBeforeCurrent = clipsDone;
+        S.totalSteps = totalClips;
+        // Update progress bar to reflect resumed position
+        const resumePct = totalClips > 0 ? (clipsDone / totalClips) * 100 : 0;
+        const progressEl = document.getElementById("progress");
+        const fullBar = document.getElementById("progress-bar-full");
+        if (progressEl) progressEl.dataset.progress = resumePct.toFixed(1);
+        if (fullBar) fullBar.style.width = resumePct.toFixed(1) + "%";
         if (st.module && st.module !== S.module) await useModule(st.module);   // the person was in a later module
         return showResume(saved);
       }
@@ -720,6 +733,9 @@ function showRating(item) {
       const res = await api("response", { method: "POST", body: {
         participant_id: S.pid, presentation_id: item.presentation_id, ratings, scales: answers, language: S.lang, rt_ms: paqMs } });
       audio.pause(); active.clear();
+      // Update progress after clip is successfully submitted (item.n_done is 0-indexed clip number)
+      // After completing clip 0, we're at 1/N progress; after clip 1, we're at 2/N, etc.
+      updateClipProgress(item.n_done, item.n_total);
       if (res.done) showEnd(); else loadNext();
     } catch (e) {
       document.querySelectorAll(".step button.primary").forEach((b) => { b.disabled = false; });
@@ -729,10 +745,7 @@ function showRating(item) {
   };
   const nextStep = () => {
     idx += 1;
-    // Update progress bar after each clip step is completed
-    // Each step in the steps array represents one step within the current clip
-    // n_done is 0-indexed, so we use idx (which is the number of steps completed for this clip)
-    updateClipProgress(idx, steps.length);
+    // Don't update progress here - progress advances per CLIP, not per rating step
     if (idx >= steps.length) return finishClip();
     showSteps();
     document.getElementById(`step-${steps[idx]}`).scrollIntoView({ block: "nearest" });
