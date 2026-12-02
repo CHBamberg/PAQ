@@ -7,7 +7,7 @@ Updated after each feature is approved and merged.
 
 ## Task 1: Visual Progress Bar
 
-**Status:** ✅ Merged to `orch/paq-features`
+**Status:** ✅ CLOSED - approved and merged to `orch/paq-features`
 **Branch:** `task/1-progress`
 **Commits:** `cd54629` (merge), `d04d566`, `1d0cd10`, `54bc935`, `c151b66`, `cd7c3fe`, `ffe940d`, `293f306`, `bc8e732`
 
@@ -41,7 +41,7 @@ python -m pytest tests/test_browser.py -v -k progress
 
 ## Task 2: Free-text Comment Module
 
-**Status:** ✅ Approved and merged to `orch/paq-features` (`d6e68c5`)
+**Status:** ✅ CLOSED - approved and merged to `orch/paq-features` (`d6e68c5`)
 **Branch:** `task/2-comment`
 **Commits:** `969335b` (initial), `82531cf` (API fixes), `7d5c5b0` (UI fixes)
 
@@ -85,7 +85,7 @@ python -m pytest tests/test_comment.py -v
 
 ## Task 3: ISO source-of-judgment metadata
 
-**Status:** ✅ Implemented on `task/3-iso-source`, awaiting review (not yet merged to `orch/paq-features`)
+**Status:** ✅ CLOSED - approved and merged to `orch/paq-features` (`f74b424`)
 **Branch:** `task/3-iso-source`
 
 ### How it works
@@ -141,7 +141,7 @@ python -m pytest tests -x -q --ignore=tests/test_browser.py   # full suite
 
 ## Task 4: ISO Annex A.2 participant classification
 
-**Status:** Implemented on `task/4-annex-a2`, awaiting review (not yet merged to `orch/paq-features`)
+**Status:** ✅ CLOSED - approved and merged to `orch/paq-features` (includes required-by-default and required-field markers)
 **Branch:** `task/4-annex-a2`
 
 ### How it works
@@ -222,7 +222,11 @@ python -m pytest tests -q                                 # full suite
 - **CSS:** `.req` (colored with `var(--warn)`) and `.req-legend` in `public/static/style.css`.
 - **Setting:** `interface.annex_a2_required` (`false` removes the `*` and `aria-required="true"` from `site_relation` and `participant_type`).
 
-## Task 5-8: (pending)
+## Task 5: Direct circumplex (x/y) rating
+
+**Status:** in progress (branch `task/5-circumplex`)
+
+## Task 6-8: (pending)
 
 To be documented as each task completes.
 
