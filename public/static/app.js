@@ -329,6 +329,8 @@ async function init() {
   } catch (e) { return showError(e); }
   S.hooks = S.impl[S.module] || {};
   await loadTexts(S.cfg.texts);
+  // Initialize progress tracking for the first module (so progress bar works from the start)
+  initModuleProgress(S.cfg, S.module);
   if (S.cfg.test_group) {                   // a tester must not forget that listening is not enforced
     const bar = document.createElement("div");
     bar.className = "testbar";
