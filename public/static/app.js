@@ -679,8 +679,8 @@ function showRating(item) {
       const optional = S.cfg.comment?.optional ?? true;
       return `<div class="step comment" id="step-comment" hidden>
       <h2>${tx("comment_label")}${optional ? ` <span class="muted">(${tx("comment_optional")})</span>` : ""}</h2>
-      <textarea id="comment-input" maxlength="${maxLen}" placeholder="${tx("comment_placeholder")}"></textarea>
-      <p class="note" id="comment-counter" class="muted">${tx("comment_counter", { n: 0, max: maxLen })}</p>
+      <textarea id="comment-input" maxlength="${maxLen}" placeholder="${t("comment_placeholder")}" style="width:80%;min-height:100px"></textarea>
+      <p class="note muted" id="comment-counter">${t("comment_counter", { n: 0, max: maxLen })}</p>
       <p class="note" id="msg-comment" hidden></p>
       <div class="actions"><span class="spacer"></span><button class="primary" id="comment-next">${tx(steps[steps.length - 1] === "comment" ? "rate_submit" : "rate_next")}</button></div></div>`;
     }
@@ -771,7 +771,7 @@ function showRating(item) {
     const counter = document.getElementById("comment-counter");
     const updateCounter = () => {
       const n = commentInput.value.length;
-      if (counter) counter.textContent = tx("comment_counter", { n: n, max: maxLen });
+      if (counter) counter.textContent = t("comment_counter", { n: n, max: maxLen });
     };
     commentInput.addEventListener("input", updateCounter);
     updateCounter(); // initial count
