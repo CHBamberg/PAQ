@@ -261,15 +261,82 @@ def test_progress_bar_structure(site, pw):
         # At the first rating page, check that progress bar exists and has a width
         page.wait_for_selector("#paq", state="attached", timeout=15000)
 
-        # Check that the progress element has the progress-bar element
-        progress_bar = page.query_selector(".progress .progress-bar")
-        assert progress_bar is not None, "Progress bar element not found"
+        # Check that the full-width progress bar element exists
+        full_bar = page.query_selector("#progress-bar-full")
+        assert full_bar is not None, "Full-width progress bar element not found"
         
-        # Check that progress bar has data-progress attribute set (on the parent .progress element)
+        # Check that progress element has data-progress attribute set
         progress_el = page.query_selector("#progress")
         progress_val = progress_el.get_attribute("data-progress")
         assert progress_val is not None, "Progress bar not initialized"
         assert float(progress_val) >= 0, "Progress bar value is not valid"
+        
+        # Check that progress bar width is set via inline style
+        bar_width = full_bar.get_attribute("style")
+        assert "width" in bar_width, "Progress bar width not set"
+        
+    finally:
+        ctx.close()
+
+
+def test_progress_bar_advances_per_clip(site, pw):
+    """Progress bar advances per CLIP (soundscape), not per individual rating step."""
+    ctx, page = new_page(pw, "desktop")
+    try:
+        page.goto(f"{site['url']}/?c={CODE}&lang=en")
+        page.wait_for_selector("#consent")
+        page.check("#consent"); page.click("#go")
+        # Skip identifier and demographics for speed
+        page.wait_for_selector("input[name=age_group]")
+        for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
+            page.check(f"input[name={name}][value='{val}']")
+        page.click("#go")
+        page.wait_for_selector("input[name=device]")
+        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+        page.click("#go")
+        page.wait_for_selector("#play")
+        page.click("#play")
+        page.wait_for_function("!document.getElementById('go').disabled", timeout=15000)
+        page.click("#go")
+        page.wait_for_selector("ol.muted")
+        page.click("#go")
+        
+        # First clip: check initial progress (should be 0% or small %)
+        page.wait_for_selector("#paq", state="attached", timeout=15000)
+        progress_el = page.query_selector("#progress")
+        initial_progress = float(progress_el.get_attribute("data-progress") or "0")
+        assert initial_progress < 20, f"Initial progress {initial_progress}% too high for first clip"
+        
+        # Complete first clip
+        for i, k in enumerate(KEYS):
+            page.check(f"input[name={k}][value='{(i * 2 + 1) % 5 + 1}']")
+        page.click("#submit")
+        
+        # Second clip: progress should have advanced
+        page.wait_for_selector("#paq", state="attached", timeout=15000)
+        progress_el = page.query_selector("#progress")
+        progress_after_clip1 = float(progress_el.get_attribute("data-progress") or "0")
+        # With N_CLIPS=5, after clip 1 we should be at ~20%
+        assert progress_after_clip1 >= 15, f"Progress {progress_after_clip1}% too low after clip 1"
+        assert progress_after_clip1 <= 30, f"Progress {progress_after_clip1}% too high after clip 1"
+        
+        # Complete second clip
+        page.wait_for_function("!document.getElementById('submit').disabled", timeout=15000)
+        for i, k in enumerate(KEYS):
+            page.check(f"input[name={k}][value='{(i * 2 + 2) % 5 + 1}']")
+        page.click("#submit")
+        
+        # Third clip: progress should advance further
+        page.wait_for_selector("#paq", state="attached", timeout=15000)
+        progress_el = page.query_selector("#progress")
+        progress_after_clip2 = float(progress_el.get_attribute("data-progress") or "0")
+        # With N_CLIPS=5, after clip 2 we should be at ~40%
+        assert progress_after_clip2 >= 35, f"Progress {progress_after_clip2}% too low after clip 2"
+        assert progress_after_clip2 <= 50, f"Progress {progress_after_clip2}% too high after clip 2"
+        
+        # Verify progress is increasing
+        assert progress_after_clip2 > progress_after_clip1 > initial_progress, \
+            f"Progress not increasing: {initial_progress}% -> {progress_after_clip1}% -> {progress_after_clip2}%"
         
     finally:
         ctx.close()
