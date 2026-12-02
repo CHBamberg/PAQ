@@ -42,7 +42,9 @@ CREATE TABLE IF NOT EXISTS participants (
     exclusion_reason   TEXT,
     environment_source TEXT NOT NULL DEFAULT 'recorded',   -- ISO/TS 12913-2 A.3: real | recorded | virtual
     environment_indoor INTEGER,                             -- 1 indoor, 0 outdoor, NULL unspecified
-    study_type         TEXT NOT NULL DEFAULT 'laboratory'  -- ISO/TS 12913-2 A.3: field | laboratory
+    study_type         TEXT NOT NULL DEFAULT 'laboratory', -- ISO/TS 12913-2 A.3: field | laboratory
+    site_relation     TEXT,                                -- ISO/TS 12913-2 A.2: resident | visitor | na (NULL = not answered)
+    participant_type  TEXT                                 -- ISO/TS 12913-2 A.2: lay | expert | na (NULL = not answered)
 );
 
 CREATE TABLE IF NOT EXISTS presentations (

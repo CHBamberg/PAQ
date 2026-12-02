@@ -201,8 +201,9 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
     // demographics of the included sessions
     $demo = [];
     // (environment_source, environment_indoor, study_type: ISO/TS 12913-2 A.3, always filled in by the session)
+    // (site_relation, participant_type: ISO/TS 12913-2 A.2; empty when the participant did not answer)
     foreach (['age_group', 'gender', 'first_language', 'sound_expertise', 'residence', 'listening_device', 'listening_environment', 'language',
-              'environment_source', 'environment_indoor', 'study_type'] as $f) {
+              'environment_source', 'environment_indoor', 'study_type', 'site_relation', 'participant_type'] as $f) {
         $cnt = [];
         foreach ($included as $p) {
             $v = $f === 'environment_indoor' ? paq_indoor_label($p[$f] ?? null) : ($p[$f] ?? null);
@@ -373,7 +374,7 @@ function paq_export_participants($out, PDO $pdo, array $cfg): void {
     $cols = ['participant_id', 'person_id', 'external_id', 'group', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason',
         'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
         'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'environment_source', 'environment_indoor',
-        'study_type', 'config_version', 'excluded', 'exclusion_reason'];
+        'study_type', 'site_relation', 'participant_type', 'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_rated', 'repeat_diff', 'flags']));
     foreach ($all['participants'] as $id => $p) {
         $rows = $byPart[$id] ?? [];

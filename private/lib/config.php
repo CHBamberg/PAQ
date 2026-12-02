@@ -88,7 +88,7 @@ function paq_load_config(string $privateDir, bool $checkFiles = true): array {
     $raw['access'] = ($raw['access'] ?? []) + ['require_code' => false, 'codes_file' => 'access_codes.csv',
         'max_sessions_per_ip_hour' => 0, 'min_play_fraction' => 0.0, 'site_url' => ''];
     $raw['interface'] = ($raw['interface'] ?? []) + ['pause_when_hidden' => false, 'pause_on_blur' => false,
-        'demographics' => false, 'listening_situation' => false, 'show_credits' => true,
+        'demographics' => false, 'annex_a2_required' => true, 'listening_situation' => false, 'show_credits' => true,
         'participant_id' => 'off', 'participant_id_param' => 'pid'];
     $raw['paq'] = ($raw['paq'] ?? []) + ['terms_file' => 'data/paq_terms.csv', 'item_order' => 'participant',
         'require_verified_terms' => false];
@@ -276,6 +276,7 @@ function paq_public_config(array $c): array {
         'interface' => ['pause_when_hidden' => (bool)$c['interface']['pause_when_hidden'],
                         'pause_on_blur' => (bool)$c['interface']['pause_on_blur'],
                         'demographics' => (bool)$c['interface']['demographics'],
+                        'annex_a2_required' => (bool)$c['interface']['annex_a2_required'],
                         'listening_situation' => (bool)$c['interface']['listening_situation'],
                         'show_credits' => (bool)$c['interface']['show_credits'],
                         'participant_id' => (string)$c['interface']['participant_id'],

@@ -42,7 +42,9 @@ CREATE TABLE IF NOT EXISTS participants (
     exclusion_reason   VARCHAR(500) NULL,
     environment_source VARCHAR(10) NOT NULL DEFAULT 'recorded',    -- ISO/TS 12913-2 A.3: real | recorded | virtual
     environment_indoor TINYINT NULL,                                -- 1 indoor, 0 outdoor, NULL unspecified
-    study_type         VARCHAR(12) NOT NULL DEFAULT 'laboratory'   -- ISO/TS 12913-2 A.3: field | laboratory
+    study_type         VARCHAR(12) NOT NULL DEFAULT 'laboratory',  -- ISO/TS 12913-2 A.3: field | laboratory
+    site_relation      VARCHAR(10) NULL,                           -- ISO/TS 12913-2 A.2: resident | visitor | na
+    participant_type   VARCHAR(10) NULL                            -- ISO/TS 12913-2 A.2: lay | expert | na
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- One row per recording a participant is asked to rate (including repeats for the attention check)

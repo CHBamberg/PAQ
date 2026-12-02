@@ -106,6 +106,17 @@ try {
             line('ok', "participants.$col added (ISO/TS 12913-2 metadata)");
         }
     }
+
+    // ISO/TS 12913-2 Annex A.2 classification (resident or visitor, lay or expert): nullable, unanswered sessions stay NULL
+    $annexA2 = ['site_relation' => 'VARCHAR(10) NULL', 'participant_type' => 'VARCHAR(10) NULL'];
+    if (paq_is_sqlite($pdoM)) $annexA2 = ['site_relation' => 'TEXT NULL', 'participant_type' => 'TEXT NULL'];
+    foreach ($annexA2 as $col => $type) {
+        try { $pdoM->query("SELECT $col FROM participants LIMIT 1"); }
+        catch (Throwable $e) {
+            $pdoM->exec("ALTER TABLE participants ADD COLUMN $col $type");
+            line('ok', "participants.$col added (ISO/TS 12913-2 Annex A.2)");
+        }
+    }
     
     if ($driver === 'sqlite') {
         $db = paq_path($cfg, $cfg['server']['db_path']);

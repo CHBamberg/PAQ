@@ -41,6 +41,8 @@ def test_paq_then_repertory_grid(site, pw):
         page.wait_for_selector("input[name=age_group]")
         for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
             page.check(f"input[name={name}][value='{val}']")
+        page.check("input[name=site_relation][value=resident]")
+        page.check("input[name=participant_type][value=lay]")
         page.click("#go")
         page.wait_for_selector("input[name=device]")
         page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")

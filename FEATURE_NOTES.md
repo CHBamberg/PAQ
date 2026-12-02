@@ -139,7 +139,90 @@ python -m pytest tests -x -q --ignore=tests/test_browser.py   # full suite
 5. Optionally, open the analysis page: the three panels "Judged environment: source", "Judged environment: indoor / outdoor" and "Study type" count the included sessions per value.
 6. Set the settings back before collecting real data, and keep a note of the values used for each period (they are stored per session anyway).
 
-## Task 4-8: (pending)
+## Task 4: ISO Annex A.2 participant classification
+
+**Status:** Implemented on `task/4-annex-a2`, awaiting review (not yet merged to `orch/paq-features`)
+**Branch:** `task/4-annex-a2`
+
+### How it works
+
+- ISO/TS 12913-2:2018 Annex A.2 asks a study to report how its participants are classified. Two items are added to the demographics page, after the existing questions:
+  - **Resident or visitor** of the study site: `site_relation`
+  - **Lay or expert** (acoustics, noise or soundscapes): `participant_type`
+- Both are **required by default**, like the five other demographics questions: the page does not continue until each has an answer, and it shows the same "please answer every question" message. "Prefer not to say" (`na`) is a valid answer and counts as answered. A study can switch the two back to optional with the setting `interface.annex_a2_required` (below); then an unanswered question is stored as `NULL`.
+- **Enforcement is frontend-only.** The check is in `showDemographics()` in `public/static/app.js`. The server (`POST session`) does not require the two answers: sessions without them are accepted and stored as `NULL`. This is deliberate: the API is also called directly (scripts, older clients, the test suite), and rejecting a session there would lose the whole session over an optional classification. The price is that a session can be created without the answers if the page is bypassed; the report then shows them as `(missing)`.
+- The answers are sent with the other demographics in `POST session` and stored on the `participants` row of that session. Only the listed values are kept: anything else (including a value edited in the browser) is stored as `NULL`. The check is `annex_a2()` in `public/api.php`.
+- The values are exported as the columns `site_relation` and `participant_type` in `participants.csv` (an unanswered item is an empty cell) and counted as panels on the analysis page (unanswered = `(missing)`).
+- Scope: PAQ sessions only. The RGT module (`private/lib/rgt_api.php`, `rgt_participants`) does not record these two items yet. Sessions created before this change have `NULL` for both.
+
+### Settings
+
+One setting, in admin > Settings (group "Interface"). The file default is the line `annex_a2_required` in `[interface]` of `private/config.ini`; a value saved in the admin is stored in the database and wins:
+
+| Key | Default | Allowed values | Effect |
+|-----|---------|----------------|--------|
+| `interface.annex_a2_required` | `true` | `true` / `false` | `true`: both questions must be answered on the demographics page before the participant continues. `false`: both are optional; an unanswered question is sent as `""` and stored as `NULL`. Either way, `na` is a valid answer. Only the browser checks this; see "Enforcement is frontend-only" above. The setting has no effect when the demographics page is off (`interface.demographics = false`). |
+
+It is a global setting only: it is not in `PAQ_GROUP_KEYS`, so a `[group.NAME]` section cannot change it.
+
+The values themselves are fixed in the code and in the questionnaire texts.
+
+| Column | Allowed values | Question (English text; German in `texts.json`) |
+|--------|----------------|--------------------------------------------------|
+| `site_relation` | `resident`, `visitor`, `na`, or `NULL` (not answered) | "Do you live at the study site?": Yes, I live here (`resident`) / No, I am a visitor (`visitor`) / Prefer not to say (`na`) |
+| `participant_type` | `lay`, `expert`, `na`, or `NULL` (not answered) | "Are you an expert in acoustics, noise or soundscapes?": No, I am a lay person (`lay`) / Yes, I am an expert (`expert`) / Prefer not to say (`na`) |
+
+Page ids and field names: `input[name=site_relation]` and `input[name=participant_type]` (radios). Texts: `demo_site_relation_*` and `demo_participant_type_*` in `public/static/texts.json`. The "please answer" message is the existing `demo_missing`.
+
+### Change history
+
+- **cf4394c**: the two questions were added as optional (no check on the page; unanswered = `NULL`).
+- **This change**: required by default, with `interface.annex_a2_required` to make them optional again (`false`). Default `true` means that sessions started after this change without an answer can only come from a bypassed page or a direct API call.
+
+### Files changed
+
+- `private/schema.sqlite.sql`, `private/schema.mysql.sql` — nullable `site_relation` and `participant_type` on `participants`
+- `private/setup.php` — idempotent migration: adds the two columns to an existing `participants` table (same pattern as the ISO/TS 12913-2 migration)
+- `public/api.php` — `annex_a2()` whitelist; `POST session` stores the two values
+- `public/static/app.js` — `DEMO_OPTIONAL` (the two radio questions on the demographics page), the required check when `interface.annex_a2_required` is true, sent with the session
+- `public/static/texts.json` — de/en texts for the two questions
+- `private/lib/report.php` — `participants.csv` columns; counts on the analysis page
+- `private/report_template.html` — labels for the two counts
+- `private/modules/core/module.json` — the setting `interface.annex_a2_required` (admin > Settings, Interface)
+- `private/lib/config.php` — default `true`; exposed to the browser as `interface.annex_a2_required` in `paq_public_config`
+- `private/config.ini` — the line `annex_a2_required = true` in `[interface]`
+- `tests/test_annex_a2.py` — schema, migration, valid and invalid values, CSV and report, default of the setting
+- `tests/test_annex_a2_browser.py` — browser: answers are stored, texts are translated, required by default (blocks until both are answered, "na" counts), optional when the setting is `false`
+- Browser tests that fill the demographics page now also answer the two questions (`site_relation=resident`, `participant_type=lay`): `tests/test_browser.py`, `tests/test_interview_browser.py`, `tests/test_sequence_browser.py`, `tests/test_rgt_browser.py`, `tests/test_live_survey.py`. (`tests/test_annex_a2_browser.py` answers them in its own helper.)
+
+### Tests
+
+```bash
+python -m pytest tests/test_annex_a2.py -v
+python -m pytest tests/test_annex_a2_browser.py -v        # needs playwright + chromium
+python -m pytest tests -q                                 # full suite
+```
+
+### Manual check
+
+1. Run `php private/setup.php` (adds the two columns to an existing database).
+2. Open a survey link (`?c=CODE`), and on the demographics page check that the two new questions appear below the others. Leave one of them unanswered and press Next: the page must stay, with the message. Answer both (or "Prefer not to say") and continue.
+2a. Optional mode: in admin > Settings set "ISO Annex A.2 questions required" to off, save, and repeat step 2 with both left unanswered: the page must continue. Set it back on afterwards.
+3. In the admin area, open **Report** and download `participants.csv`. The session should show `resident`/`visitor`/`na` and `lay`/`expert`/`na` as answered, or empty cells if skipped.
+4. On the analysis page, the panels "Resident or visitor (ISO A.2)" and "Lay or expert (ISO A.2)" count the included sessions per answer.
+
+### Required-field markers
+
+- **What is marked:** A `<span class="req" aria-hidden="true">*</span>` is shown after the question label of every input that the page validates as required:
+  - Participant identifier (`showIdentifier()`, `#ext_id`) when shown.
+  - Demographics (`showDemographics()`): the five standard `DEMO` questions (`age_group`, `gender`, `first_language`, `sound_expertise`, `residence`), plus the two Annex A.2 questions (`site_relation`, `participant_type`) when `interface.annex_a2_required` is `true` (default).
+  - Listening situation (`showAbout()`): `device` and `env` only (headphone model `#hp` and `hear` are optional and unmarked).
+  - Consent (`showConsent()`) is not marked.
+- **Legend text:** `<p class="muted req-legend">${tx("required_legend")}</p>` at the top of each of those three pages, using `required_legend` in `public/static/texts.json` (`"* required"` in `en`, `"* Pflichtangabe"` in `de`).
+- **CSS:** `.req` (colored with `var(--warn)`) and `.req-legend` in `public/static/style.css`.
+- **Setting:** `interface.annex_a2_required` (`false` removes the `*` and `aria-required="true"` from `site_relation` and `participant_type`).
+
+## Task 5-8: (pending)
 
 To be documented as each task completes.
 

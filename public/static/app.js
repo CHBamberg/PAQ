@@ -443,13 +443,16 @@ function showWelcome() {
 
 const afterIdentifier = () => (S.cfg.interface.demographics ? showDemographics() : showAbout());
 
+const REQ = '<span class="req" aria-hidden="true">*</span>';
+const reqLegend = () => `<p class="muted req-legend">${tx("required_legend")}</p>`;
+
 // ------------------------------------------------------------------ participant identifier (optional, off by default)
 
 /** The participant types the identifier they were given (interface.participant_id = "ask", or "url" without a valid link parameter). */
 function showIdentifier(problem = false) {
-  render(`<div class="panel"><h1>${tx("id_title")}</h1><p>${tx("id_text")}</p>
-    <label class="block" for="ext_id">${tx("id_label")}</label>
-    <input type="text" id="ext_id" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false">
+  render(`<div class="panel"><h1>${tx("id_title")}</h1><p>${tx("id_text")}</p>${reqLegend()}
+    <label class="block" for="ext_id">${tx("id_label")}${REQ}</label>
+    <input type="text" id="ext_id" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-required="true">
     <p class="note" id="msg" ${problem ? "" : "hidden"}>${tx("id_invalid")}</p>
     <div class="actions"><button class="primary" id="go">${tx("next")}</button></div></div>`);
   const input = document.getElementById("ext_id");
@@ -474,12 +477,24 @@ const DEMO = {
   residence: ["city", "town", "rural", "na"],
 };
 
+// ISO/TS 12913-2 Annex A.2 classification. Required on the page while interface.annex_a2_required is true (default);
+// when it is false, an unanswered question is sent as "" and stored as NULL. The server never requires them.
+const DEMO_OPTIONAL = {
+  site_relation: ["resident", "visitor", "na"],
+  participant_type: ["lay", "expert", "na"],
+};
+
 function showDemographics() {
-  const group = (field) => `<label class="block">${tx(`demo_${field}_q`)}</label>
-    <div class="radios">${DEMO[field].map((v) =>
+  const annexRequired = S.cfg.interface.annex_a2_required !== false;   // default true
+  const group = (field) => {
+    const opts = DEMO[field] || DEMO_OPTIONAL[field];
+    const req = Object.prototype.hasOwnProperty.call(DEMO, field) || annexRequired;
+    return `<label class="block">${tx(`demo_${field}_q`)}${req ? REQ : ""}</label>
+    <div class="radios"${req ? ' role="radiogroup" aria-required="true"' : ""}>${opts.map((v) =>
       `<label><input type="radio" name="${field}" value="${v}"> ${tx(`demo_${field}_${v}`)}</label>`).join("")}</div>`;
-  render(`<div class="panel"><h1>${tx("demo_title")}</h1><p>${tx("demo_text")}</p>
-    ${Object.keys(DEMO).map(group).join("")}
+  };
+  render(`<div class="panel"><h1>${tx("demo_title")}</h1><p>${tx("demo_text")}</p>${reqLegend()}
+    ${[...Object.keys(DEMO), ...Object.keys(DEMO_OPTIONAL)].map(group).join("")}
     <input type="text" id="lang_other" maxlength="100" autocomplete="off" hidden>
     <p class="note" id="msg" hidden></p>
     <div class="actions"><button class="primary" id="go">${tx("next")}</button></div></div>`);
@@ -496,6 +511,12 @@ function showDemographics() {
       d[f] = c.value;
     }
     d.first_language_other = d.first_language === "other" ? other.value.trim() : "";
+    const required = S.cfg.interface.annex_a2_required !== false;   // default true
+    for (const f of Object.keys(DEMO_OPTIONAL)) {
+      const c = app.querySelector(`input[name=${f}]:checked`);
+      if (!c && required) { const m = document.getElementById("msg"); setText(m, "demo_missing"); m.hidden = false; return; }
+      d[f] = c ? c.value : "";                       // "" is stored as NULL by the server
+    }
     S.demographics = d;
     showAbout();
   };
@@ -504,16 +525,16 @@ function showDemographics() {
 function showAbout() {
   if (!S.cfg.interface.listening_situation) return createSession({});
   render(`<div class="panel"><h1>${tx("about_title")}</h1>
-    <p>${tx("setting_text")}</p>
-    <label class="block">${tx("device_q")}</label>
-    <div class="radios">
+    <p>${tx("setting_text")}</p>${reqLegend()}
+    <label class="block">${tx("device_q")}${REQ}</label>
+    <div class="radios" role="radiogroup" aria-required="true">
       <label><input type="radio" name="device" value="headphones"> ${tx("device_headphones")}</label>
       <label><input type="radio" name="device" value="speakers"> ${tx("device_speakers")}</label>
     </div>
     <label class="block" for="hp">${tx("device_model_q")}</label>
     <input type="text" id="hp" maxlength="200" autocomplete="off">
-    <label class="block">${tx("environment_q")}</label>
-    <div class="radios">
+    <label class="block">${tx("environment_q")}${REQ}</label>
+    <div class="radios" role="radiogroup" aria-required="true">
       <label><input type="radio" name="env" value="quiet"> ${tx("environment_quiet")}</label>
       <label><input type="radio" name="env" value="some_noise"> ${tx("environment_some")}</label>
       <label><input type="radio" name="env" value="noisy"> ${tx("environment_noisy")}</label>

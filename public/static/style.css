@@ -55,6 +55,8 @@ h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; font-weight: 600; }
 p { margin: 0 0 1rem; }
 a { color: var(--accent); }
 .muted { color: var(--muted); }
+.req { color: var(--warn); margin-left: .2rem; }
+.req-legend { font-size: .9rem; margin: -.4rem 0 .75rem; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.5rem 1.75rem; }
 .panel + .panel { margin-top: 1rem; }
 .note { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: .6rem .9rem; font-size: .95rem; }
