@@ -394,11 +394,27 @@ case 'POST comment':
         if ($p['finished_at']) throw new DomainException('409|session already finished');
         
         $maxLen = (int)($cfg['comment']['max_length'] ?? 500);
-        $commentText = str_or_null($b['comment_text'] ?? null, $maxLen);
         $optional = (bool)($cfg['comment']['optional'] ?? true);
+        $commentTextRaw = $b['comment_text'] ?? null;
         
-        if ($commentText === null && !$optional) throw new DomainException('400|comment required');
-        if ($commentText !== null && $commentText === '') throw new DomainException('400|comment empty');
+        // Validate: if not optional and no text provided
+        if (!$optional && ($commentTextRaw === null || trim((string)$commentTextRaw) === '')) {
+            throw new DomainException('400|comment required');
+        }
+        
+        // Validate: if text provided but too long
+        if ($commentTextRaw !== null) {
+            $commentTextRaw = (string)$commentTextRaw;
+            if (mb_strlen($commentTextRaw) > $maxLen) {
+                throw new DomainException('400|comment too long');
+            }
+        }
+        
+        // Process comment: null if empty and optional, otherwise trimmed text
+        $commentText = $commentTextRaw === null ? null : trim($commentTextRaw);
+        if ($commentText === '' && $optional) {
+            $commentText = null;
+        }
         
         $pdo->prepare('INSERT INTO comments (participant_id, comment_text, logged_at) VALUES (?,?,?)')
             ->execute([$pid, $commentText, paq_now()]);
