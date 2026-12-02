@@ -353,22 +353,7 @@ async function init() {
       if (!st.finished && (!S.code || norm(st.access_code) === norm(S.code))) {
         S.personId = store.get("paq_person");
         try { S.profile = JSON.parse(store.get("paq_profile") || "null"); } catch { S.profile = null; }
-        // Fetch the next item to get clips_done (n_done) and total clips (n_total)
-        const next = await api("next", { query: { pid: saved } });
-        if (!next.done) {
-          // n_done is 0-indexed: if n_done=1, we've completed 1 clip (clip 0)
-          const clipsDone = next.item.n_done;
-          const totalClips = next.item.n_total;
-          S.currentStep = clipsDone;
-          S.completedBeforeCurrent = clipsDone;
-          S.totalSteps = totalClips;
-          // Update progress bar to reflect resumed position
-          const resumePct = totalClips > 0 ? (clipsDone / totalClips) * 100 : 0;
-          const progressEl = document.getElementById("progress");
-          const fullBar = document.getElementById("progress-bar-full");
-          if (progressEl) progressEl.dataset.progress = resumePct.toFixed(1);
-          if (fullBar) fullBar.style.width = Math.max(2, resumePct).toFixed(1) + "%";
-        }
+        // Progress will be initialized in loadNext() from the actual API response
         if (st.module && st.module !== S.module) await useModule(st.module);   // the person was in a later module
         return showResume(saved);
       }
@@ -580,10 +565,6 @@ async function createSession(extra, followUp = false) {
       store.set("paq_pid", S.pid); store.set("paq_person", S.personId);
       store.set("paq_profile", JSON.stringify(S.profile));
     }
-    // Initialize progress tracking for fresh sessions (not follow-ups or resumed)
-    if (!followUp && !S.totalSteps) {
-      initModuleProgress(S.cfg, S.module);
-    }
     if (followUp) return;
     showVolume();
   } catch (e) {
@@ -644,6 +625,18 @@ async function loadNext() {
   try {
     const res = await api("next", { query: { pid: S.pid } });
     if (res.done) return showEnd();
+    // Initialize progress from actual API values on first clip
+    if (!S.totalSteps) {
+      S.totalSteps = res.item.n_total;
+      S.currentStep = res.item.n_done;  // clips already completed
+      S.completedBeforeCurrent = res.item.n_done;
+      // Update progress bar to show starting position
+      const startPct = res.item.n_total > 0 ? (res.item.n_done / res.item.n_total) * 100 : 0;
+      const progressEl = document.getElementById("progress");
+      const fullBar = document.getElementById("progress-bar-full");
+      if (progressEl) progressEl.dataset.progress = startPct.toFixed(1);
+      if (fullBar) fullBar.style.width = Math.max(2, startPct).toFixed(1) + "%";
+    }
     showRating(res.item);
   } catch (e) { showError(e); }
 }
