@@ -123,6 +123,8 @@ function setProgress(key, vars = {}, progressData = null) {
     const { current, total } = progressData;
     const pct = total > 0 ? Math.min(100, Math.max(0, (current / total) * 100)) : 0;
     el.dataset.progress = pct;
+    // Show percentage as number in the progress text
+    el.textContent = Math.round(pct) + "%";
     // Update the full-width progress bar below header
     const fullBar = document.getElementById("progress-bar-full");
     if (fullBar) {
@@ -132,7 +134,8 @@ function setProgress(key, vars = {}, progressData = null) {
 }
 
 /** Calculate total steps across all modules.
- *  Total = (PAQ clips × PAQ clip steps) + (block modules - 1, since first module has instructions page)
+ *  Progress advances per CLIP (soundscape), not per individual rating within a clip.
+ *  Total = PAQ clips + block modules
  *  Block modules don't have clip steps - they're counted as 1 step each.
  */
 function calculateTotalSteps(cfg) {
@@ -142,14 +145,12 @@ function calculateTotalSteps(cfg) {
   for (let i = 0; i < runModules.length; i++) {
     const mod = runModules[i];
     if (mod === "paq") {
-      // PAQ: clips × steps per clip
+      // PAQ: count clips only (progress advances per soundscape, not per rating)
       const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
-      // Get clip steps from platform_clip_steps (includes PAQ + any clip steps like interview, prss, etc.)
-      const clipSteps = cfg.clip_steps || 1;  // default to 1 if not available
       // If clips_per_participant is 0, we use the configured clips file
       // For the progress bar, we'll use clips_per_participant if > 0, otherwise estimate
       const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;  // estimate if all clips
-      total += clips * clipSteps;
+      total += clips;
     } else {
       // Block modules (RGT, etc.): count as 1 step each
       total += 1;
@@ -183,20 +184,11 @@ function getClipStepsCount(cfg, module) {
 
 /** Initialize progress tracking when a module starts. */
 function initModuleProgress(cfg, module) {
-  // Calculate total steps for all modules
+  // Calculate total steps for all modules (clips, not individual ratings)
   S.totalSteps = calculateTotalSteps(cfg);
   
-  // Get clip steps for current module
+  // Get clip steps for current module (still needed for internal tracking)
   S.clipSteps = getClipStepsCount(cfg, module);
-  
-  // Ensure progress bar element exists in DOM
-  const progressEl = document.getElementById("progress");
-  if (progressEl && !document.getElementById("progress-bar")) {
-    const bar = document.createElement("span");
-    bar.className = "progress-bar";
-    bar.id = "progress-bar";
-    progressEl.appendChild(bar);
-  }
   
   // Calculate completed steps from previous modules
   const runModules = cfg.modules || ["paq"];
@@ -207,7 +199,7 @@ function initModuleProgress(cfg, module) {
     if (mod === "paq") {
       const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
       const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
-      completed += clips * (cfg.clip_steps || 1);
+      completed += clips;  // count clips, not clip × steps
     } else {
       completed += 1;
     }
@@ -219,6 +211,7 @@ function initModuleProgress(cfg, module) {
   // Initial progress bar update - show starting progress (may be > 0 if not first module)
   // Use a small minimum progress to ensure the bar is visible even at start
   const startPct = S.totalSteps > 0 ? Math.max(2, (completed / S.totalSteps) * 100) : 0;
+  const progressEl = document.getElementById("progress");
   if (progressEl) {
     progressEl.dataset.progress = startPct.toFixed(1);
   }
@@ -231,15 +224,12 @@ function initModuleProgress(cfg, module) {
 
 /** Update progress when a clip is completed. */
 function updateClipProgress(nDone, nTotal) {
-  // nDone: 0-indexed clip number in current module
+  // nDone: 0-indexed clip number in current module (0 = first clip just completed)
   // nTotal: total clips in current module
   
-  // Calculate total clips in current module (from API)
-  // For PAQ, this is nTotal from the API response
-  // For other modules, we'll need different logic
-  
-  const clipProgress = nDone * S.clipSteps;
-  S.currentStep = S.completedBeforeCurrent + clipProgress;
+  // Progress advances per CLIP (soundscape), not per individual rating
+  // After completing clip 0 (first clip), we're at 1/nTotal progress
+  S.currentStep = S.completedBeforeCurrent + (nDone + 1);
   
   // Update progress bar
   setProgress("rate_label", { n: nDone + 1, total: nTotal }, {
