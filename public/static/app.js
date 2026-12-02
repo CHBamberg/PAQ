@@ -218,9 +218,12 @@ function initModuleProgress(cfg, module) {
   S.completedBeforeCurrent = completed;
   S.currentStep = completed;
   
-  // Initial progress bar update (0%)
+  // Initial progress bar update - show starting progress (may be > 0 if not first module)
+  // Use a small minimum progress to ensure the bar is visible even at start
+  const startPct = S.totalSteps > 0 ? Math.max(2, (completed / S.totalSteps) * 100) : 0;
   if (progressEl) {
-    progressEl.dataset.progress = "0";
+    progressEl.dataset.progress = startPct.toFixed(1);
+    progressEl.style.setProperty("--progress", startPct.toFixed(1));
   }
 }
 
