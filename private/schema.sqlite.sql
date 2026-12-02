@@ -153,6 +153,15 @@ CREATE TABLE IF NOT EXISTS group_clips (
     PRIMARY KEY (gcode, module_id, clip_id)
 );
 
+-- Comment responses: one row per participant, containing the comment text (if any).
+CREATE TABLE IF NOT EXISTS comments (
+    comment_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id  TEXT NOT NULL REFERENCES participants(participant_id),
+    comment_text    TEXT,
+    logged_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_comments_participant ON comments (participant_id);
+
 -- ---------------------------------------------------------------------------
 -- Repertory grid module (RGT): triadic elicitation of constructs. The recordings are the platform's clips.
 

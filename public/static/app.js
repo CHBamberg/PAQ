@@ -674,6 +674,16 @@ function showRating(item) {
     if (id === "interview") return `<div class="step interview" id="step-interview" hidden>
       <h2>${tx("interview_title")}</h2><p>${tx("interview_text")}</p>
       <div class="actions"><button class="primary" id="interview-done">${tx("interview_button")}</button></div></div>`;
+    if (id === "comment") {
+      const maxLen = S.cfg.comment?.max_length ?? 500;
+      const optional = S.cfg.comment?.optional ?? true;
+      return `<div class="step comment" id="step-comment" hidden>
+      <h2>${tx("comment_label")}${optional ? ` <span class="muted">(${tx("comment_optional")})</span>` : ""}</h2>
+      <textarea id="comment-input" maxlength="${maxLen}" placeholder="${tx("comment_placeholder")}"></textarea>
+      <p class="note" id="comment-counter" class="muted">${tx("comment_counter", { n: 0, max: maxLen })}</p>
+      <p class="note" id="msg-comment" hidden></p>
+      <div class="actions"><span class="spacer"></span><button class="primary" id="comment-next">${tx(steps[steps.length - 1] === "comment" ? "rate_submit" : "rate_next")}</button></div></div>`;
+    }
     const sc = scales[id];
     if (!sc) return "";
     const pts = Array.from({ length: sc.points }, (_, i) => i + 1);
@@ -729,6 +739,11 @@ function showRating(item) {
   };
   const finishClip = async () => {
     try {
+      // Send comment if present
+      if (answers.comment !== undefined && answers.comment !== "") {
+        await api("comment", { method: "POST", body: {
+          participant_id: S.pid, comment_text: answers.comment } });
+      }
       const res = await api("response", { method: "POST", body: {
         participant_id: S.pid, presentation_id: item.presentation_id, ratings, scales: answers, language: S.lang, rt_ms: paqMs } });
       audio.pause(); active.clear();
@@ -749,8 +764,39 @@ function showRating(item) {
     showSteps();
     document.getElementById(`step-${steps[idx]}`).scrollIntoView({ block: "nearest" });
   };
+  // Comment counter update
+  const commentInput = document.getElementById("comment-input");
+  if (commentInput) {
+    const maxLen = parseInt(commentInput.maxLength);
+    const counter = document.getElementById("comment-counter");
+    const updateCounter = () => {
+      const n = commentInput.value.length;
+      if (counter) counter.textContent = tx("comment_counter", { n: n, max: maxLen });
+    };
+    commentInput.addEventListener("input", updateCounter);
+    updateCounter(); // initial count
+  }
+  
   const ivBtn = document.getElementById("interview-done");
   if (ivBtn) ivBtn.onclick = async () => { ivBtn.disabled = true; await logStep("done"); nextStep(); };
+  
+  // Comment step handler
+  const commentNextBtn = document.getElementById("comment-next");
+  if (commentNextBtn) {
+    commentNextBtn.onclick = () => {
+      const optional = S.cfg.comment?.optional ?? true;
+      const commentText = commentInput.value.trim();
+      if (!optional && commentText === "") {
+        showMsg("msg-comment", tx("comment_required"));
+        commentInput.focus();
+        return;
+      }
+      answers.comment = commentText;
+      document.getElementById("comment-next").disabled = true;
+      nextStep();
+    };
+  }
+  
   for (const id of steps) {
     const sc = scales[id];
     if (!sc) continue;

@@ -165,6 +165,15 @@ CREATE TABLE IF NOT EXISTS group_clips (
     PRIMARY KEY (gcode, module_id, clip_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Comment responses: one row per participant, containing the comment text (if any).
+CREATE TABLE IF NOT EXISTS comments (
+    comment_id      INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    participant_id  VARCHAR(32) NOT NULL,
+    comment_text    MEDIUMTEXT NULL,
+    logged_at       VARCHAR(40) NOT NULL,
+    FOREIGN KEY (participant_id) REFERENCES participants(participant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ---------------------------------------------------------------------------
 -- Repertory grid module (RGT): triadic elicitation of constructs. The recordings are the platform's clips.
 
