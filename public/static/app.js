@@ -117,19 +117,17 @@ function showError(e) {
 function setProgress(key, vars = {}, progressData = null) {
   const el = document.getElementById("progress");
   if (!key) { delete el.dataset.i18n; el.textContent = ""; el.dataset.progress = "0"; return; }
-  // Preserve the progress bar element if it exists
-  const progressBar = el.querySelector(".progress-bar");
   setText(el, key, vars);
-  // Re-add the progress bar element if it was removed
-  if (progressBar && !el.querySelector(".progress-bar")) {
-    el.appendChild(progressBar);
-  }
-  // Update visual progress bar if data provided
+  // Update full-width progress bar if data provided
   if (progressData) {
     const { current, total } = progressData;
     const pct = total > 0 ? Math.min(100, Math.max(0, (current / total) * 100)) : 0;
     el.dataset.progress = pct;
-    el.style.setProperty("--progress", pct);
+    // Update the full-width progress bar below header
+    const fullBar = document.getElementById("progress-bar-full");
+    if (fullBar) {
+      fullBar.style.width = pct.toFixed(1) + "%";
+    }
   }
 }
 
@@ -223,7 +221,11 @@ function initModuleProgress(cfg, module) {
   const startPct = S.totalSteps > 0 ? Math.max(2, (completed / S.totalSteps) * 100) : 0;
   if (progressEl) {
     progressEl.dataset.progress = startPct.toFixed(1);
-    progressEl.style.setProperty("--progress", startPct.toFixed(1));
+  }
+  // Update the full-width progress bar below header
+  const fullBar = document.getElementById("progress-bar-full");
+  if (fullBar) {
+    fullBar.style.width = Math.max(2, startPct).toFixed(1) + "%";
   }
 }
 
