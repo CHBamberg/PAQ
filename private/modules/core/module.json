@@ -10,6 +10,12 @@
     {"key": "study.languages", "type": "enum_multi", "options": ["de", "en"], "group": "Study", "label": "Offered languages",
      "help": "Every language needs the eight PAQ terms (Content > PAQ terms) and interface texts."},
     {"key": "study.default_language", "type": "enum", "options": ["de", "en"], "group": "Study", "label": "Default language"},
+    {"key": "study.environment_source", "type": "enum", "options": ["real", "recorded", "virtual"], "group": "Study", "label": "Judged environment: source",
+     "help": "ISO/TS 12913-2 clause 5 b) and Annex A.3. real: the participant judges the place itself; recorded: a sound recording of it; virtual: a simulated or synthesised environment. Stored with every session. Default: recorded."},
+    {"key": "study.environment_indoor", "type": "enum", "options": ["unspecified", "indoor", "outdoor"], "group": "Study", "label": "Judged environment: indoor or outdoor",
+     "help": "Stored with every session (indoor = 1, outdoor = 0, unspecified = empty). Default: unspecified."},
+    {"key": "study.study_type", "type": "enum", "options": ["field", "laboratory"], "group": "Study", "label": "Study type",
+     "help": "field: the participant is in the environment or the recordings are played in situ; laboratory: all sessions are run in a laboratory or online. Stored with every session. Default: laboratory."},
 
     {"key": "access.require_code", "per_group": false, "type": "bool", "group": "Access", "label": "Group code required",
      "help": "On: a session can only start from an invitation link with a valid group code."},

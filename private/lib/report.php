@@ -200,9 +200,14 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
 
     // demographics of the included sessions
     $demo = [];
-    foreach (['age_group', 'gender', 'first_language', 'sound_expertise', 'residence', 'listening_device', 'listening_environment', 'language'] as $f) {
+    // (environment_source, environment_indoor, study_type: ISO/TS 12913-2 A.3, always filled in by the session)
+    foreach (['age_group', 'gender', 'first_language', 'sound_expertise', 'residence', 'listening_device', 'listening_environment', 'language',
+              'environment_source', 'environment_indoor', 'study_type'] as $f) {
         $cnt = [];
-        foreach ($included as $p) { $v = $p[$f] ?? null; $cnt[$v === null || $v === '' ? '(missing)' : $v] = ($cnt[$v === null || $v === '' ? '(missing)' : $v] ?? 0) + 1; }
+        foreach ($included as $p) {
+            $v = $f === 'environment_indoor' ? paq_indoor_label($p[$f] ?? null) : ($p[$f] ?? null);
+            $cnt[$v === null || $v === '' ? '(missing)' : $v] = ($cnt[$v === null || $v === '' ? '(missing)' : $v] ?? 0) + 1;
+        }
         ksort($cnt);
         $demo[$f] = $cnt;
     }
@@ -367,12 +372,14 @@ function paq_export_participants($out, PDO $pdo, array $cfg): void {
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
     $cols = ['participant_id', 'person_id', 'external_id', 'group', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason',
         'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
-        'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'config_version', 'excluded', 'exclusion_reason'];
+        'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'environment_source', 'environment_indoor',
+        'study_type', 'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_rated', 'repeat_diff', 'flags']));
     foreach ($all['participants'] as $id => $p) {
         $rows = $byPart[$id] ?? [];
         $d = paq_repeat_diff($rows);
-        paq_csv_row($out, array_merge(array_map(fn($c) => $p[$c] ?? '', $cols),
+        // environment_indoor is written as words (indoor | outdoor | unspecified), not as the database value 1 / 0 / NULL
+        paq_csv_row($out, array_merge(array_map(fn($c) => $c === 'environment_indoor' ? paq_indoor_label($p[$c] ?? null) : ($p[$c] ?? ''), $cols),
             [count(array_filter($rows, fn($r) => $r['rated'])), $d === null ? '' : round($d, 2), implode(' ', paq_flags($cfg, $p, $rows))]));
     }
 }

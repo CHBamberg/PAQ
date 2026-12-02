@@ -275,18 +275,20 @@ case 'POST session':
         if (!$names) { paq_rollback($pdo); fail(503, 'no_clips'); }
         $volumeUrl = 'audio/' . rawurlencode($names[random_int(0, count($names) - 1)]);
         $snapshot = $cfg; unset($snapshot['_private_dir']);
+        $iso = paq_iso_metadata($cfg);                 // ISO/TS 12913-2 A.3, from the settings of this session's group
         $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,
             headphones_model, hearing_problems, config_version, config_snapshot, user_agent, access_code,
             listening_device, listening_environment, age_group, gender, first_language, first_language_other,
-            sound_expertise, residence, person_id, external_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
+            sound_expertise, residence, person_id, external_id, environment_source, environment_indoor, study_type)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
             $pid, $invited, $lang, paq_now(),
             str_or_null($b['headphones_model'] ?? null, 200), str_or_null($b['hearing_problems'] ?? null, 200),
             (string)$cfg['study']['config_version'], json_encode($snapshot, JSON_UNESCAPED_UNICODE),
             str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500), $code,
             in_array($b['listening_device'] ?? null, ['headphones', 'speakers'], true) ? $b['listening_device'] : null,
             in_array($b['listening_environment'] ?? null, ['quiet', 'some_noise', 'noisy'], true) ? $b['listening_environment'] : null,
-            ...demographics($b), $person ?? $pid, $extId]);
+            ...demographics($b), $person ?? $pid, $extId,
+            $iso['environment_source'], paq_indoor_db($iso['environment_indoor']), $iso['study_type']]);
         $ins = $pdo->prepare('INSERT INTO presentations (participant_id, order_index, clip_id, is_repeat, repeat_of, item_order)
             VALUES (?,?,?,?,?,?)');
         $ids = [];                                   // order_index => presentation_id
