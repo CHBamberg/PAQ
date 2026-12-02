@@ -30,6 +30,8 @@
     {"key": "interface.pause_when_hidden", "type": "bool", "group": "Interface", "label": "Pause when the tab is hidden"},
     {"key": "interface.pause_on_blur", "type": "bool", "group": "Interface", "label": "Pause when the window loses focus"},
     {"key": "interface.demographics", "type": "bool", "group": "Interface", "label": "Demographic questions page"},
+    {"key": "interface.annex_a2_required", "type": "bool", "group": "Interface", "label": "ISO Annex A.2 questions required",
+     "help": "On (default): the two Annex A.2 questions (resident or visitor, lay or expert) must be answered on the demographics page before the participant continues. Off: they are optional and an unanswered question is stored as empty. Either way, 'Prefer not to say' is a valid answer. Only the browser checks this; the server accepts sessions without these answers. Needs the demographics page to be on."},
     {"key": "interface.listening_situation", "type": "bool", "group": "Interface", "label": "Listening-situation page"},
     {"key": "interface.show_credits", "type": "bool", "group": "Interface", "label": "Show sound credits on the end page",
      "help": "Text: public/credits.html"},

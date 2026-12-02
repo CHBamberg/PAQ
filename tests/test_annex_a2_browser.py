@@ -4,9 +4,10 @@
     pytest tests/test_annex_a2_browser.py
 
 A simulated participant answers the two radio questions in headless Chromium (English and German), goes on to the
-volume page (the session is created there) and the test checks the stored values. It also checks that the two
-questions are optional: a participant who skips them can still continue. The tests are skipped if Playwright or
-its browser is not installed.
+volume page (the session is created there) and the test checks the stored values. By default (interface.annex_a2_required
+= true) the page does not continue until both are answered. With the setting false they are optional: a participant who
+skips them can still continue and the session stores NULL. The tests are skipped if Playwright or its browser is not
+installed.
 """
 from __future__ import annotations
 
@@ -80,16 +81,26 @@ def new_page(pw):
     return ctx, page
 
 
-def to_volume_page(page, site, lang, answers):
-    """Demographics (required questions answered), the listening situation, then the volume page. answers: name -> value."""
+@pytest.fixture(autouse=True)
+def default_setting(site):
+    """Each test starts with the default: the setting is not stored, so the two questions are required."""
+    with sqlite3.connect(site["db"]) as c:
+        c.execute("DELETE FROM settings WHERE skey = ?", ("interface.annex_a2_required",))
+
+
+def to_volume_page(page, site, lang, answers=None, go=True):
+    """Demographics, the listening situation, then the volume page. answers: name -> value, clicked on the
+    demographics page in addition to the five standard questions. go=False: stop on the demographics page."""
     page.goto(f"{site['url']}/?c={CODE}&lang={lang}")
     page.wait_for_selector("#consent")
     page.check("#consent"); page.click("#go")
     page.wait_for_selector("input[name=age_group]")
     for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
         page.check(f"input[name={name}][value='{val}']")
-    for name, val in answers.items():
+    for name, val in (answers or {}).items():
         page.check(f"input[name={name}][value='{val}']")
+    if not go:
+        return
     page.click("#go")
     page.wait_for_selector("input[name=device]")
     page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
@@ -134,19 +145,57 @@ def test_labels_are_translated(site, pw):
         ctx.close()
 
 
-def test_questions_are_optional(site, pw):
-    """Skipping both questions does not block the page; the session stores NULL for them."""
+def test_required_by_default(site, pw):
+    """With the setting at its default the page does not continue while either question is unanswered, shows the
+    message, and continues once both are answered."""
     ctx, page = new_page(pw)
     try:
-        to_volume_page(page, site, "en", {})
+        to_volume_page(page, site, "en", go=False)
+        page.click("#go")                                              # nothing of the two answered
+        page.wait_for_selector("#msg", state="visible")
+        assert "Please answer every question" in page.inner_text("#msg")
+        assert page.locator("input[name=age_group]").first.is_visible() and page.locator("input[name=device]").count() == 0
+        page.check("input[name=site_relation][value=resident]")
+        page.click("#go")                                              # participant_type still missing
+        page.wait_for_selector("#msg", state="visible")
+        assert page.locator("input[name=device]").count() == 0
+        page.check("input[name=participant_type][value=lay]")
+        page.click("#go")
+        page.wait_for_selector("input[name=device]")
+        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+        page.click("#go")
+        page.wait_for_selector("#play")
+        assert page.problems == []
+    finally:
+        ctx.close()
+    assert stored(site, newest_participant(site)) == ("resident", "lay")
+
+
+def test_na_is_a_valid_answer(site, pw):
+    """'Prefer not to say' counts as answered when the questions are required."""
+    ctx, page = new_page(pw)
+    try:
+        to_volume_page(page, site, "en", {"site_relation": "na", "participant_type": "na"})
+    finally:
+        ctx.close()
+    assert stored(site, newest_participant(site)) == ("na", "na")
+
+
+def test_optional_when_setting_is_false(site, pw):
+    """With interface.annex_a2_required = false, skipping both questions does not block the page; NULL is stored."""
+    set_setting(site, "interface.annex_a2_required", "false")
+    ctx, page = new_page(pw)
+    try:
+        to_volume_page(page, site, "en")
         assert page.problems == []
     finally:
         ctx.close()
     assert stored(site, newest_participant(site)) == (None, None)
 
 
-def test_one_answer_only(site, pw):
-    """One of the two answered, the other skipped: only the answered one is stored."""
+def test_one_answer_only_when_setting_is_false(site, pw):
+    """Setting false, one of the two answered, the other skipped: only the answered one is stored."""
+    set_setting(site, "interface.annex_a2_required", "false")
     ctx, page = new_page(pw)
     try:
         to_volume_page(page, site, "en", {"participant_type": "lay"})

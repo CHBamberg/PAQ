@@ -11,6 +11,7 @@ import csv
 import http.cookiejar
 import io
 import json
+import shutil
 import sqlite3
 import subprocess
 import urllib.error
@@ -159,6 +160,23 @@ def test_participants_csv_has_the_columns(env):
     assert (mine["site_relation"], mine["participant_type"]) == ("visitor", "expert")
     none = next(r for r in rows if r["participant_id"] == unanswered)
     assert (none["site_relation"], none["participant_type"]) == ("", "")
+
+
+def test_required_setting_defaults_to_true_and_is_listed(tmp_path):
+    """interface.annex_a2_required is true when config.ini has no line for it, and module.json lists it as a bool
+    in the Interface group. (The browser test checks that the browser receives it.)"""
+    if shutil.which("php") is None:
+        pytest.skip("the php command is not installed")
+    ini = [line for line in (ROOT / "private" / "config.ini").read_text(encoding="utf-8").splitlines()
+           if not line.startswith("annex_a2_required")]
+    (tmp_path / "config.ini").write_text("\n".join(ini) + "\n", encoding="utf-8")
+    script = "require $argv[1] . '/lib/config.php'; $c = paq_load_config($argv[2], false); echo json_encode($c['interface']['annex_a2_required']);"
+    run = subprocess.run(["php", "-r", script, str(ROOT / "private"), str(tmp_path)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert run.stdout.strip() == "true"
+    module = json.loads((ROOT / "private" / "modules" / "core" / "module.json").read_text(encoding="utf-8"))
+    setting = next(s for s in module["settings"] if s["key"] == "interface.annex_a2_required")
+    assert setting["type"] == "bool" and setting["group"] == "Interface"
 
 
 def test_report_page_counts_the_answers(env):

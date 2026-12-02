@@ -103,6 +103,8 @@ def run_survey(page, url, ext_id=None):
     no_overflow(page, "demographics", screens)
     for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
         page.check(f"input[name={name}][value='{val}']")
+    page.check("input[name=site_relation][value=resident]")
+    page.check("input[name=participant_type][value=lay]")
     page.click("#go")
     page.wait_for_selector("input[name=device]")
     no_overflow(page, "listening situation", screens)
@@ -247,6 +249,8 @@ def test_progress_bar_structure(site, pw):
         page.wait_for_selector("input[name=age_group]")
         for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
             page.check(f"input[name={name}][value='{val}']")
+        page.check("input[name=site_relation][value=resident]")
+        page.check("input[name=participant_type][value=lay]")
         page.click("#go")
         page.wait_for_selector("input[name=device]")
         page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
@@ -290,6 +294,8 @@ def test_progress_bar_advances_per_clip(site, pw):
         page.wait_for_selector("input[name=age_group]")
         for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
             page.check(f"input[name={name}][value='{val}']")
+        page.check("input[name=site_relation][value=resident]")
+        page.check("input[name=participant_type][value=lay]")
         page.click("#go")
         page.wait_for_selector("input[name=device]")
         page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")

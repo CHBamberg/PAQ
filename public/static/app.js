@@ -474,7 +474,8 @@ const DEMO = {
   residence: ["city", "town", "rural", "na"],
 };
 
-// ISO/TS 12913-2 Annex A.2 classification. Optional: not required on the page; an unanswered question is sent as NULL.
+// ISO/TS 12913-2 Annex A.2 classification. Required on the page while interface.annex_a2_required is true (default);
+// when it is false, an unanswered question is sent as "" and stored as NULL. The server never requires them.
 const DEMO_OPTIONAL = {
   site_relation: ["resident", "visitor", "na"],
   participant_type: ["lay", "expert", "na"],
@@ -505,8 +506,10 @@ function showDemographics() {
       d[f] = c.value;
     }
     d.first_language_other = d.first_language === "other" ? other.value.trim() : "";
+    const required = S.cfg.interface.annex_a2_required !== false;   // default true
     for (const f of Object.keys(DEMO_OPTIONAL)) {
       const c = app.querySelector(`input[name=${f}]:checked`);
+      if (!c && required) { const m = document.getElementById("msg"); setText(m, "demo_missing"); m.hidden = false; return; }
       d[f] = c ? c.value : "";                       // "" is stored as NULL by the server
     }
     S.demographics = d;

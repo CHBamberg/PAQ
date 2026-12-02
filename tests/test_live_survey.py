@@ -104,6 +104,8 @@ def test_fill_in_the_survey(request, pw):
                 def demographics():
                     for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"), ("sound_expertise", "hobby"), ("residence", "city")]:
                         page.check(f"input[name={name}][value='{val}']")
+                    page.check("input[name=site_relation][value=resident]")
+                    page.check("input[name=participant_type][value=lay]")
                     page.click("#go")
                 leave_page(page, demographics)
             elif page.query_selector("input[name=device]"):
