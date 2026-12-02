@@ -139,7 +139,60 @@ python -m pytest tests -x -q --ignore=tests/test_browser.py   # full suite
 5. Optionally, open the analysis page: the three panels "Judged environment: source", "Judged environment: indoor / outdoor" and "Study type" count the included sessions per value.
 6. Set the settings back before collecting real data, and keep a note of the values used for each period (they are stored per session anyway).
 
-## Task 4-8: (pending)
+## Task 4: ISO Annex A.2 participant classification
+
+**Status:** Implemented on `task/4-annex-a2`, awaiting review (not yet merged to `orch/paq-features`)
+**Branch:** `task/4-annex-a2`
+
+### How it works
+
+- ISO/TS 12913-2:2018 Annex A.2 asks a study to report how its participants are classified. Two items are added to the demographics page, after the existing questions:
+  - **Resident or visitor** of the study site: `site_relation`
+  - **Lay or expert** (acoustics, noise or soundscapes): `participant_type`
+- Both are **optional** on the page: they are not part of the required-answer check that the other demographics use, so a participant who skips them can continue. An unanswered question is stored as `NULL`. The "Prefer not to say" option (`na`) is a real answer and is stored as `na`.
+- The answers are sent with the other demographics in `POST session` and stored on the `participants` row of that session. Only the listed values are kept: anything else (including a value edited in the browser) is stored as `NULL`. The check is `annex_a2()` in `public/api.php`.
+- The values are exported as the columns `site_relation` and `participant_type` in `participants.csv` (an unanswered item is an empty cell) and counted as panels on the analysis page (unanswered = `(missing)`).
+- Scope: PAQ sessions only. The RGT module (`private/lib/rgt_api.php`, `rgt_participants`) does not record these two items yet. Sessions created before this change have `NULL` for both.
+
+### Settings
+
+No settings. The values are fixed in the code and in the questionnaire texts.
+
+| Column | Allowed values | Question (English text; German in `texts.json`) |
+|--------|----------------|--------------------------------------------------|
+| `site_relation` | `resident`, `visitor`, `na`, or `NULL` (not answered) | "Do you live at the study site?": Yes, I live here (`resident`) / No, I am a visitor (`visitor`) / Prefer not to say (`na`) |
+| `participant_type` | `lay`, `expert`, `na`, or `NULL` (not answered) | "Are you an expert in acoustics, noise or soundscapes?": No, I am a lay person (`lay`) / Yes, I am an expert (`expert`) / Prefer not to say (`na`) |
+
+Page ids and field names: `input[name=site_relation]` and `input[name=participant_type]` (radios). Texts: `demo_site_relation_*` and `demo_participant_type_*` in `public/static/texts.json`.
+
+### Files changed
+
+- `private/schema.sqlite.sql`, `private/schema.mysql.sql` — nullable `site_relation` and `participant_type` on `participants`
+- `private/setup.php` — idempotent migration: adds the two columns to an existing `participants` table (same pattern as the ISO/TS 12913-2 migration)
+- `public/api.php` — `annex_a2()` whitelist; `POST session` stores the two values
+- `public/static/app.js` — `DEMO_OPTIONAL` (two optional radio questions on the demographics page), sent with the session
+- `public/static/texts.json` — de/en texts for the two questions
+- `private/lib/report.php` — `participants.csv` columns; counts on the analysis page
+- `private/report_template.html` — labels for the two counts
+- `tests/test_annex_a2.py` — schema, migration, valid and invalid values, CSV and report
+- `tests/test_annex_a2_browser.py` — browser test: answers are stored, texts are translated, the questions are optional
+
+### Tests
+
+```bash
+python -m pytest tests/test_annex_a2.py -v
+python -m pytest tests/test_annex_a2_browser.py -v        # needs playwright + chromium
+python -m pytest tests -q                                 # full suite
+```
+
+### Manual check
+
+1. Run `php private/setup.php` (adds the two columns to an existing database).
+2. Open a survey link (`?c=CODE`), and on the demographics page check that the two new questions appear below the others. Answer them, or leave them, and continue.
+3. In the admin area, open **Report** and download `participants.csv`. The session should show `resident`/`visitor`/`na` and `lay`/`expert`/`na` as answered, or empty cells if skipped.
+4. On the analysis page, the panels "Resident or visitor (ISO A.2)" and "Lay or expert (ISO A.2)" count the included sessions per answer.
+
+## Task 5-8: (pending)
 
 To be documented as each task completes.
 

@@ -474,12 +474,21 @@ const DEMO = {
   residence: ["city", "town", "rural", "na"],
 };
 
+// ISO/TS 12913-2 Annex A.2 classification. Optional: not required on the page; an unanswered question is sent as NULL.
+const DEMO_OPTIONAL = {
+  site_relation: ["resident", "visitor", "na"],
+  participant_type: ["lay", "expert", "na"],
+};
+
 function showDemographics() {
-  const group = (field) => `<label class="block">${tx(`demo_${field}_q`)}</label>
-    <div class="radios">${DEMO[field].map((v) =>
+  const group = (field) => {
+    const opts = DEMO[field] || DEMO_OPTIONAL[field];
+    return `<label class="block">${tx(`demo_${field}_q`)}</label>
+    <div class="radios">${opts.map((v) =>
       `<label><input type="radio" name="${field}" value="${v}"> ${tx(`demo_${field}_${v}`)}</label>`).join("")}</div>`;
+  };
   render(`<div class="panel"><h1>${tx("demo_title")}</h1><p>${tx("demo_text")}</p>
-    ${Object.keys(DEMO).map(group).join("")}
+    ${[...Object.keys(DEMO), ...Object.keys(DEMO_OPTIONAL)].map(group).join("")}
     <input type="text" id="lang_other" maxlength="100" autocomplete="off" hidden>
     <p class="note" id="msg" hidden></p>
     <div class="actions"><button class="primary" id="go">${tx("next")}</button></div></div>`);
@@ -496,6 +505,10 @@ function showDemographics() {
       d[f] = c.value;
     }
     d.first_language_other = d.first_language === "other" ? other.value.trim() : "";
+    for (const f of Object.keys(DEMO_OPTIONAL)) {
+      const c = app.querySelector(`input[name=${f}]:checked`);
+      d[f] = c ? c.value : "";                       // "" is stored as NULL by the server
+    }
     S.demographics = d;
     showAbout();
   };

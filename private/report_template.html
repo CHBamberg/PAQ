@@ -127,7 +127,8 @@ $("#kpis").innerHTML = [[K.started, "sessions started"], [K.finished, "finished"
 // demographics
 const DEMO = {age_group: "Age", gender: "Gender", first_language: "First language", sound_expertise: "Sound expertise", residence: "Lives in",
   listening_device: "Listening device", listening_environment: "Surroundings", language: "Language",
-  environment_source: "Judged environment: source (ISO A.3)", environment_indoor: "Judged environment: indoor / outdoor", study_type: "Study type"};
+  environment_source: "Judged environment: source (ISO A.3)", environment_indoor: "Judged environment: indoor / outdoor", study_type: "Study type",
+  site_relation: "Resident or visitor (ISO A.2)", participant_type: "Lay or expert (ISO A.2)"};
 $("#demo").innerHTML = Object.entries(DEMO).map(([k, t]) => {
   const e = Object.entries(D.demographics[k] || {}); const max = Math.max(1, ...e.map((x) => x[1]));
   return `<div class="panel"><b>${t}</b>${e.map(([v, n]) => `<div class="bar"><i style="width:${Math.round(100 * n / max)}px"></i>${esc(v)} <span class="muted">${n}</span></div>`).join("") || '<div class="muted">no data</div>'}</div>`;
