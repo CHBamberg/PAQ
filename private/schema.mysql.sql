@@ -39,7 +39,10 @@ CREATE TABLE IF NOT EXISTS participants (
     person_id          VARCHAR(32) NULL,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
     external_id        VARCHAR(40) NULL,  -- identifier typed or passed by the participant (only if interface.participant_id is not "off")
     excluded           TINYINT NOT NULL DEFAULT 0,
-    exclusion_reason   VARCHAR(500) NULL
+    exclusion_reason   VARCHAR(500) NULL,
+    environment_source VARCHAR(10) NOT NULL DEFAULT 'recorded',    -- ISO/TS 12913-2 A.3: real | recorded | virtual
+    environment_indoor TINYINT NULL,                                -- 1 indoor, 0 outdoor, NULL unspecified
+    study_type         VARCHAR(12) NOT NULL DEFAULT 'laboratory'   -- ISO/TS 12913-2 A.3: field | laboratory
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- One row per recording a participant is asked to rate (including repeats for the attention check)

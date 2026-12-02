@@ -93,6 +93,19 @@ try {
             }
         }
     }
+
+    // ISO/TS 12913-2 source-of-judgment columns on participants (migration for existing installations; a column that
+    // exists is left alone, so running setup.php again changes nothing). Old sessions get the defaults.
+    $isoType = paq_is_sqlite($pdoM)
+        ? ['environment_source' => "TEXT NOT NULL DEFAULT 'recorded'", 'environment_indoor' => 'INTEGER NULL', 'study_type' => "TEXT NOT NULL DEFAULT 'laboratory'"]
+        : ['environment_source' => "VARCHAR(10) NOT NULL DEFAULT 'recorded'", 'environment_indoor' => 'TINYINT NULL', 'study_type' => "VARCHAR(12) NOT NULL DEFAULT 'laboratory'"];
+    foreach ($isoType as $col => $type) {
+        try { $pdoM->query("SELECT $col FROM participants LIMIT 1"); }
+        catch (Throwable $e) {
+            $pdoM->exec("ALTER TABLE participants ADD COLUMN $col $type");
+            line('ok', "participants.$col added (ISO/TS 12913-2 metadata)");
+        }
+    }
     
     if ($driver === 'sqlite') {
         $db = paq_path($cfg, $cfg['server']['db_path']);

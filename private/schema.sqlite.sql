@@ -39,7 +39,10 @@ CREATE TABLE IF NOT EXISTS participants (
     person_id          TEXT,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
     external_id        TEXT,  -- identifier typed or passed by the participant (only if interface.participant_id is not "off")
     excluded           INTEGER NOT NULL DEFAULT 0,
-    exclusion_reason   TEXT
+    exclusion_reason   TEXT,
+    environment_source TEXT NOT NULL DEFAULT 'recorded',   -- ISO/TS 12913-2 A.3: real | recorded | virtual
+    environment_indoor INTEGER,                             -- 1 indoor, 0 outdoor, NULL unspecified
+    study_type         TEXT NOT NULL DEFAULT 'laboratory'  -- ISO/TS 12913-2 A.3: field | laboratory
 );
 
 CREATE TABLE IF NOT EXISTS presentations (

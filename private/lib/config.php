@@ -23,6 +23,38 @@ const RGT_DEFAULTS = [
     'embedding_model' => 'Xenova/paraphrase-multilingual-MiniLM-L12-v2', 'interviewer_enabled' => true,
 ];
 
+/**
+ * ISO/TS 12913-2:2018 clause 5 b) and Annex A.3: source of the judged environment, indoor/outdoor and study type.
+ * Stored on every session (participants.environment_source, environment_indoor, study_type). Invalid values in
+ * the configuration fall back to the defaults (see paq_iso_metadata), they never stop the site.
+ */
+const ISO_META_OPTIONS = [
+    'environment_source' => ['real', 'recorded', 'virtual'],
+    'environment_indoor' => ['unspecified', 'indoor', 'outdoor'],
+    'study_type' => ['field', 'laboratory'],
+];
+const ISO_META_DEFAULTS = ['environment_source' => 'recorded', 'environment_indoor' => 'unspecified', 'study_type' => 'laboratory'];
+
+/** The three ISO metadata settings of the effective configuration, invalid values replaced by the defaults. */
+function paq_iso_metadata(array $cfg): array {
+    $out = [];
+    foreach (ISO_META_DEFAULTS as $k => $def) {
+        $v = $cfg['study'][$k] ?? null;
+        $out[$k] = in_array($v, ISO_META_OPTIONS[$k], true) ? $v : $def;
+    }
+    return $out;
+}
+
+/** Database value of environment_indoor: 1 indoor, 0 outdoor, null unspecified. */
+function paq_indoor_db(string $v): ?int {
+    return $v === 'indoor' ? 1 : ($v === 'outdoor' ? 0 : null);
+}
+
+/** Setting value of an environment_indoor database value (for reports and exports). */
+function paq_indoor_label($v): string {
+    return $v === null || $v === '' ? 'unspecified' : ((int)$v === 1 ? 'indoor' : 'outdoor');
+}
+
 function paq_split_list(string $v): array {
     return array_values(array_filter(array_map('trim', explode('|', $v)), fn($x) => $x !== ''));
 }
@@ -65,6 +97,7 @@ function paq_load_config(string $privateDir, bool $checkFiles = true): array {
     $raw['stimuli'] = ($raw['stimuli'] ?? []) + ['volume_seconds' => 15];
     $raw['rgt'] = ($raw['rgt'] ?? []) + RGT_DEFAULTS;
     $raw['comment'] = ($raw['comment'] ?? []) + ['max_length' => 500, 'optional' => true, 'per_clip' => true];
+    $raw['study'] = ($raw['study'] ?? []) + ISO_META_DEFAULTS;
     $raw['iso_angles'] = $raw['iso_angles'] ?? [];
     $raw['_private_dir'] = $privateDir;
     paq_validate_config($raw, $checkFiles);
@@ -260,7 +293,8 @@ function paq_public_config(array $c): array {
 /** Keys that a [group.NAME] section may change. */
 const PAQ_GROUP_KEYS = ['interface.pause_when_hidden', 'interface.pause_on_blur', 'access.min_play_fraction',
     'access.max_sessions_per_ip_hour', 'stimuli.clips_per_participant',
-    'rgt.max_triads', 'rgt.min_triads', 'rgt.consecutive_not_new', 'rgt.time_limit_min', 'rgt.no_difference_delay_s', 'rgt.thinking_prompts'];
+    'rgt.max_triads', 'rgt.min_triads', 'rgt.consecutive_not_new', 'rgt.time_limit_min', 'rgt.no_difference_delay_s', 'rgt.thinking_prompts',
+    'study.environment_source', 'study.environment_indoor', 'study.study_type'];
 
 /**
  * Settings for one group: [group.NAME] in config.ini, where NAME is the note of the
