@@ -17,6 +17,8 @@
     {"key": "stimuli.allow_replay", "type": "bool", "group": "Recordings", "label": "Allow replay after the end"},
     {"key": "stimuli.volume_seconds", "type": "float", "min": 1, "max": 120, "group": "Recordings", "label": "Volume page: seconds of a random clip"},
 
+    {"key": "paq.response_format", "type": "enum", "options": ["items", "circumplex"], "group": "PAQ items", "label": "Response format",
+     "help": "items = eight 5-point attributes (default); circumplex = one point placed directly on the 2D pleasant/eventful plane."},
     {"key": "paq.item_order", "type": "enum", "options": ["participant", "clip", "none"], "group": "PAQ items", "label": "Order of the eight items",
      "help": "participant = random, same for all clips of a participant; clip = new random order for every clip; none = fixed ISO order."},
     {"key": "paq.require_verified_terms", "type": "bool", "group": "PAQ items", "label": "Offer only languages with verified terms",

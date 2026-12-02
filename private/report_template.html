@@ -173,7 +173,17 @@ function drawResults() {
     const pts = D.item_keys.map((k, i) => r.items[k] == null ? null : P(ang[i], (r.items[k] - 1) / 4 * R));
     if (pts.every((p) => p)) s += `<polygon points="${pts.map((p) => p.join(",")).join(" ")}" fill="${col}" fill-opacity=".12" stroke="${col}" stroke-width="1.5"><title>${esc(r.filename)}: mean of the eight items</title></polygon>`;
     pts.forEach((p, i) => { if (p) s += `<circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="${ATTR_COL[i]}" stroke="${col}" stroke-width="1"/>`; });
-    if (r.iso_pleasant != null) {
+    if (r.iso_items && r.iso_items.iso_pleasant != null) {
+      const x = r.iso_items.iso_pleasant * R, y = -r.iso_items.iso_eventful * R;
+      s += `<path d="M${x},${y - 6} L${x + 6},${y} L${x},${y + 6} L${x - 6},${y} Z" fill="${col}" stroke="#000" stroke-width="1.2"><title>${esc(r.filename)} (items, n=${r.iso_items.n}): ISOPleasant ${f(r.iso_items.iso_pleasant)}, ISOEventful ${f(r.iso_items.iso_eventful)}</title></path>`
+        + `<text x="${x + 8}" y="${y + 3}" style="font-weight:600">${esc(r.clip_id)}</text>`;
+    }
+    if (r.iso_circumplex && r.iso_circumplex.iso_pleasant != null) {
+      const x = r.iso_circumplex.iso_pleasant * R, y = -r.iso_circumplex.iso_eventful * R;
+      s += `<circle cx="${x}" cy="${y}" r="5.5" fill="${col}" stroke="#fff" stroke-width="1.6"><title>${esc(r.filename)} (circumplex, n=${r.iso_circumplex.n}): ISOPleasant ${f(r.iso_circumplex.iso_pleasant)}, ISOEventful ${f(r.iso_circumplex.iso_eventful)}</title></circle>`
+        + (r.iso_items ? "" : `<text x="${x + 8}" y="${y + 3}" style="font-weight:600">${esc(r.clip_id)}</text>`);
+    }
+    if (!r.iso_items && !r.iso_circumplex && r.iso_pleasant != null) {
       const x = r.iso_pleasant * R, y = -r.iso_eventful * R;
       s += `<path d="M${x},${y - 6} L${x + 6},${y} L${x},${y + 6} L${x - 6},${y} Z" fill="${col}" stroke="#000" stroke-width="1.2"><title>${esc(r.filename)} (n=${r.n}): ISOPleasant ${f(r.iso_pleasant)}, ISOEventful ${f(r.iso_eventful)}</title></path>`
         + `<text x="${x + 8}" y="${y + 3}" style="font-weight:600">${esc(r.clip_id)}</text>`;

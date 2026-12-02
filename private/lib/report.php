@@ -57,7 +57,7 @@ function paq_load_all(PDO $pdo, array $cfg): array {
 
     $items = implode(', ', array_map(fn($k) => "r.$k", PAQ_KEYS));
     $rows = $pdo->query("SELECT p.presentation_id, p.participant_id, p.order_index, p.clip_id, p.is_repeat, p.repeat_of,
-            $items, r.rt_ms, r.language AS rating_language, r.submitted_at, (r.rating_id IS NOT NULL) AS rated
+            $items, r.response_format, r.iso_pleasant, r.iso_eventful, r.rt_ms, r.language AS rating_language, r.submitted_at, (r.rating_id IS NOT NULL) AS rated
         FROM presentations p LEFT JOIN ratings r ON r.presentation_id = p.presentation_id
         ORDER BY p.participant_id, p.order_index")->fetchAll();
     $pres = [];
@@ -68,10 +68,17 @@ function paq_load_all(PDO $pdo, array $cfg): array {
         $r['is_repeat'] = (bool)$r['is_repeat'];
         $r['listen_s'] = $listen[$r['presentation_id']] ?? null;
         if ($r['rated']) {
-            $lang = $r['rating_language'] ?: ($parts[$r['participant_id']]['language'] ?? null);
-            $vals = [];
-            foreach (PAQ_KEYS as $k) { $r[$k] = (int)$r[$k]; $vals[$k] = $r[$k]; }
-            [$r['iso_pleasant'], $r['iso_eventful']] = paq_iso($vals, paq_angles($cfg, $lang));
+            $r['response_format'] = ($r['response_format'] ?? 'items') === 'circumplex' ? 'circumplex' : 'items';
+            if ($r['response_format'] === 'circumplex') {
+                foreach (PAQ_KEYS as $k) $r[$k] = null;
+                $r['iso_pleasant'] = $r['iso_pleasant'] !== null ? round((float)$r['iso_pleasant'], 3) : null;
+                $r['iso_eventful'] = $r['iso_eventful'] !== null ? round((float)$r['iso_eventful'], 3) : null;
+            } else {
+                $lang = $r['rating_language'] ?: ($parts[$r['participant_id']]['language'] ?? null);
+                $vals = [];
+                foreach (PAQ_KEYS as $k) { $r[$k] = (int)$r[$k]; $vals[$k] = $r[$k]; }
+                [$r['iso_pleasant'], $r['iso_eventful']] = paq_iso($vals, paq_angles($cfg, $lang));
+            }
         }
         $pres[] = $r;
     }
@@ -92,15 +99,17 @@ function paq_flags(array $cfg, array $p, array $rows): array {
     $short = array_filter($rated, fn($r) => $r['listen_s'] !== null && $r['listen_s'] < 0.8 * $dur);
     if ($short) $flags[] = 'short_listening';
 
-    $flat = 0; $vectors = []; $pairs = 0; $contra = 0;
+    $flat = 0; $vectors = []; $pairs = 0; $contra = 0; $itemRated = 0;
     foreach ($rated as $r) {
+        if (($r['response_format'] ?? 'items') !== 'items' || $r['pleasant'] === null) continue;
+        $itemRated++;
         $v = array_map(fn($k) => $r[$k], PAQ_KEYS);
         if (count(array_unique($v)) === 1) $flat++;
         $vectors[] = implode('', $v);
         foreach (PAQ_OPPOSITES as [$a, $b]) { $pairs++; if ($r[$a] >= 4 && $r[$b] >= 4) $contra++; }
     }
-    if (count($rated) >= 3 && $flat / count($rated) >= 0.5) $flags[] = 'straightlining';
-    if (count($rated) >= 3 && count(array_unique($vectors)) === 1) $flags[] = 'identical_ratings';
+    if ($itemRated >= 3 && $flat / $itemRated >= 0.5) $flags[] = 'straightlining';
+    if ($itemRated >= 3 && count(array_unique($vectors)) === 1) $flags[] = 'identical_ratings';
     if ($pairs && $contra / $pairs > 0.25) $flags[] = 'contradictory_pairs';
 
     $d = paq_repeat_diff($rows);
@@ -122,6 +131,7 @@ function paq_repeat_diff(array $rows): ?float {
         if (!$r['is_repeat'] || !$r['rated']) continue;
         $o = $byId[$r['repeat_of']] ?? null;
         if (!$o || !$o['rated']) continue;
+        if (($r['response_format'] ?? 'items') !== 'items' || ($o['response_format'] ?? 'items') !== 'items') continue;
         $diffs[] = array_sum(array_map(fn($k) => abs($r[$k] - $o[$k]), PAQ_KEYS)) / count(PAQ_KEYS);
     }
     return $diffs ? array_sum($diffs) / count($diffs) : null;
@@ -166,12 +176,25 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
     $stat = function (array $rows) {
         $out = ['n' => count($rows)];
         foreach (['iso_pleasant', 'iso_eventful'] as $f) {
-            $v = array_column($rows, $f);
+            $v = array_values(array_filter(array_column($rows, $f), fn($x) => $x !== null));
             $out[$f] = paq_r(paq_mean($v), 3);
             $out[$f . '_sd'] = paq_r(paq_sd($v), 3);
         }
+        $byFmt = ['items' => [], 'circumplex' => []];
+        foreach ($rows as $r) $byFmt[($r['response_format'] ?? 'items') === 'circumplex' ? 'circumplex' : 'items'][] = $r;
+        foreach (['items', 'circumplex'] as $fmt) {
+            $sub = $byFmt[$fmt];
+            $out['iso_' . $fmt] = $sub ? [
+                'n' => count($sub),
+                'iso_pleasant' => paq_r(paq_mean(array_values(array_filter(array_column($sub, 'iso_pleasant'), fn($x) => $x !== null))), 3),
+                'iso_eventful' => paq_r(paq_mean(array_values(array_filter(array_column($sub, 'iso_eventful'), fn($x) => $x !== null))), 3),
+            ] : null;
+        }
         $out['items'] = [];
-        foreach (PAQ_KEYS as $k) $out['items'][$k] = paq_r(paq_mean(array_column($rows, $k)), 2);
+        foreach (PAQ_KEYS as $k) {
+            $v = array_values(array_filter(array_column($rows, $k), fn($x) => $x !== null));
+            $out['items'][$k] = paq_r(paq_mean($v), 2);
+        }
         return $out;
     };
 
@@ -190,11 +213,11 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
         }
     }
 
-    // distributions of the answers (1..5) per item
+    // distributions of the answers (1..5) per item (skips circumplex rows where item columns are NULL)
     $dist = [];
     foreach (PAQ_KEYS as $k) {
         $d = [1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0];
-        foreach ($sel as $r) $d[$r[$k]]++;
+        foreach ($sel as $r) if ($r[$k] !== null && isset($d[$r[$k]])) $d[$r[$k]]++;
         $dist[$k] = array_values($d);
     }
 
@@ -350,7 +373,7 @@ function paq_export_ratings($out, PDO $pdo, array $cfg): void {
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
     paq_csv_row($out, array_merge(['participant_id', 'person_id', 'external_id', 'group', 'language', 'excluded', 'finished', 'order_index', 'clip_id',
-        'filename', 'is_repeat'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s'], paq_scale_columns($cfg), ['comment', 'session_flags']));
+        'filename', 'is_repeat', 'response_format'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s'], paq_scale_columns($cfg), ['comment', 'session_flags']));
     $iv = paq_interview_seconds($pdo);
     $sc = paq_scale_answers($pdo);
     $cm = paq_comments($pdo);
@@ -360,8 +383,8 @@ function paq_export_ratings($out, PDO $pdo, array $cfg): void {
         $flags = implode(' ', paq_flags($cfg, $p, $byPart[$r['participant_id']]));
         paq_csv_row($out, array_merge([$p['participant_id'], $p['person_id'], $p['external_id'] ?? '', $p['group'], $r['rating_language'] ?: $p['language'], $p['excluded'],
             $p['stop_reason'] === 'completed' ? 1 : 0, $r['order_index'], $r['clip_id'],
-            $all['clips'][$r['clip_id']]['filename'] ?? '', (int)$r['is_repeat']],
-            array_map(fn($k) => $r[$k], PAQ_KEYS),
+            $all['clips'][$r['clip_id']]['filename'] ?? '', (int)$r['is_repeat'], $r['response_format'] ?? 'items'],
+            array_map(fn($k) => $r[$k] ?? '', PAQ_KEYS),
             [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $iv[$r['presentation_id']] ?? ''], paq_scale_cells($cfg, $sc[$r['presentation_id']] ?? []), [$cm[$p['participant_id']] ?? ''], [$flags]));
     }
 }
