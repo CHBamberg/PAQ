@@ -13,6 +13,7 @@ const S = {
   invited: ["online", "in_person"].includes(params.get("invited")) ? params.get("invited") : null,
   code: null,          // group code from the invitation link (?c=...)
   volumeUrl: null,      // random study clip for the volume-setting page
+  volumeDone: false,    // true once the participant has completed the volume page
   demographics: null,
   module: "paq",        // the module this link runs (from the configuration)
   mode: "online",       // RGT only: "interviewer" with ?mode=interviewer
@@ -635,7 +636,7 @@ function showVolume() {
     if (audio.paused) audio.play().catch(audioFailed);
     else audio.pause();
   };
-  go.onclick = () => { audio.pause(); active.clear(); (S.hooks.instructions || showInstructions)(); };
+  go.onclick = () => { audio.pause(); active.clear(); S.volumeDone = true; (S.hooks.instructions || showInstructions)(); };
 }
 
 /** A sound could not be loaded or played: say so instead of failing silently. */
@@ -1017,7 +1018,7 @@ async function showNextPart(next) {
   
   render(`<div class="panel part"><h1>${tx("part_title", { n, total: totalModules })}</h1><p>${tx("part_text")}</p>
     <div class="actions"><button class="primary" id="go">${tx("start")}</button></div></div>`);
-  document.getElementById("go").onclick = () => (S.hooks.instructions || showInstructions)();
+  document.getElementById("go").onclick = () => (S.volumeUrl && !S.volumeDone ? showVolume() : (S.hooks.instructions || showInstructions)());
 }
 
 /** The module is finished: if another module follows, start it after a short page; otherwise the end page. */

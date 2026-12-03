@@ -112,8 +112,8 @@ function survey_validate_answers(array $questions, array $given): array {
     return $out;
 }
 
-/** Handle one API request for a survey module (never returns). */
-function survey_serve(array $cfg, PDO $pdo, string $route, string $method, string $module): never {
+/** Handle one API request for a survey module. */
+function survey_serve(array $cfg, PDO $pdo, string $route, string $method, string $module): void {
     $mods = platform_modules($cfg['_private_dir']);
     $m = $mods[$module] ?? null;
     $info = $m['_survey'] ?? ['valid' => false, 'questions' => []];
@@ -152,12 +152,24 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
         $lang = in_array($b['language'] ?? null, paq_offered_languages($cfg), true)
             ? $b['language'] : ($info['languages'][0] ?? 'en');
         $invited = in_array($b['invited_mode'] ?? null, ['online', 'in_person'], true) ? $b['invited_mode'] : null;
+        $iso = paq_iso_metadata($cfg);
         paq_begin($pdo);
         try {
             $pdo->prepare('INSERT INTO survey_sessions (participant_id, module_id, person_id, external_id, access_code,
-                invited_mode, language, started_at, config_version, user_agent) VALUES (?,?,?,?,?,?,?,?,?,?)')
-                ->execute([$pid, $module, $person ?? $pid, $extId, $code, $invited, $lang, paq_now(),
-                    (string)$cfg['study']['config_version'], str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500)]);
+                invited_mode, language, started_at, headphones_model, hearing_problems, listening_device, listening_environment,
+                age_group, gender, first_language, first_language_other, sound_expertise, residence,
+                site_relation, participant_type, environment_source, environment_indoor, study_type,
+                config_version, user_agent) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute([
+                    $pid, $module, $person ?? $pid, $extId, $code, $invited, $lang, paq_now(),
+                    str_or_null($b['headphones_model'] ?? null, 200),
+                    str_or_null($b['hearing_problems'] ?? null, 200),
+                    in_array($b['listening_device'] ?? null, ['headphones', 'speakers'], true) ? $b['listening_device'] : null,
+                    in_array($b['listening_environment'] ?? null, ['quiet', 'some_noise', 'noisy'], true) ? $b['listening_environment'] : null,
+                    ...demographics($b), ...annex_a2($b),
+                    $iso['environment_source'], paq_indoor_db($iso['environment_indoor']), $iso['study_type'],
+                    (string)$cfg['study']['config_version'], str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500),
+                ]);
             if ($person === null) paq_ip_record($pdo, $cfg);
             paq_commit($pdo);
         } catch (Throwable $e) {

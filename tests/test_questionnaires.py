@@ -5,6 +5,7 @@ import csv
 import http.cookiejar
 import io
 import json
+import re
 import sqlite3
 import subprocess
 import urllib.error
@@ -120,9 +121,13 @@ def test_example_survey_api_validation_persistence_and_csv_export(env):
     assert cfg["module"] == "example_survey" and cfg["module_enabled"] is True
     assert [q["type"] for q in cfg["questions"]] == ["single", "multiple", "scale", "text"]
 
-    # Start session
+    # Start session with demographics + listening situation
     s, sess = call(env, "session", "POST", {
         "module": "example_survey", "language": "en", "access_code": "TSTGCODE",
+        "listening_device": "headphones", "listening_environment": "quiet",
+        "age_group": "25-34", "gender": "na", "first_language": "en",
+        "sound_expertise": "hobby", "residence": "city",
+        "site_relation": "resident", "participant_type": "lay",
     })
     assert s == 200 and sess["volume_url"] is None
     pid = sess["participant_id"]
@@ -170,9 +175,23 @@ def test_example_survey_api_validation_persistence_and_csv_export(env):
     assert mine["noticed_sounds"] == "birds|water"
     assert mine["comfort"] == "5"
     assert mine["notes"].startswith("'")  # formula-safe
+    assert mine["age_group"] == "25-34"
+    assert mine["site_relation"] == "resident"
+    assert mine["participant_type"] == "lay"
+    assert mine["environment_source"] == "recorded"
+    assert mine["environment_indoor"] == "unspecified"
+    assert mine["study_type"] == "laboratory"
 
     # Long CSV export
     with op.open(f"{env['url']}/report.php?download=survey_long") as r:
         assert r.status == 200
         long_rows = list(csv.DictReader(io.StringIO(r.read().decode("utf-8-sig"))))
     assert any(x["participant_id"] == pid and x["question_id"] == "comfort" and x["answer_text"] == "5" for x in long_rows)
+
+
+def test_php80_compatibility_guard():
+    """New survey PHP code avoids PHP 8.1+ syntax/functions (website runs PHP 8.0.30)."""
+    for rel in ("private/lib/survey_api.php",):
+        src = (ROOT / rel).read_text(encoding="utf-8")
+        assert not re.search(r"\):\s*never\b", src), f"{rel} uses PHP 8.1 'never' return type"
+        assert not re.search(r"\b(readonly\s+|enum\s+\w+|array_is_list\s*\()", src), f"{rel} uses PHP 8.1+ syntax"

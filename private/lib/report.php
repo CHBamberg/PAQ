@@ -417,7 +417,11 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
     $qTypes = array_column($questions, 'type', 'id');
 
     $names = paq_group_names($cfg);
-    paq_csv_row($out, array_merge(['participant_id', 'person_id', 'external_id', 'group', 'language', 'started_at', 'finished_at', 'stop_reason', 'excluded'], $qIds));
+    $metaCols = ['participant_id', 'person_id', 'external_id', 'group', 'language', 'started_at', 'finished_at', 'stop_reason',
+        'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
+        'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'site_relation', 'participant_type',
+        'environment_source', 'environment_indoor', 'study_type', 'excluded'];
+    paq_csv_row($out, array_merge($metaCols, $qIds));
 
     $st = $pdo->prepare('SELECT * FROM survey_sessions WHERE module_id = ? ORDER BY started_at');
     $st->execute([$module]);
@@ -443,7 +447,13 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
         }
         paq_csv_row($out, array_merge([
             $s['participant_id'], $s['person_id'] ?? '', $s['external_id'] ?? '', $grp, $s['language'],
-            $s['started_at'], $s['finished_at'] ?? '', $s['stop_reason'] ?? '', (int)$s['excluded'],
+            $s['started_at'], $s['finished_at'] ?? '', $s['stop_reason'] ?? '',
+            $s['headphones_model'] ?? '', $s['listening_device'] ?? '', $s['listening_environment'] ?? '',
+            $s['age_group'] ?? '', $s['gender'] ?? '', $s['first_language'] ?? '', $s['first_language_other'] ?? '',
+            $s['sound_expertise'] ?? '', $s['residence'] ?? '', $s['hearing_problems'] ?? '',
+            $s['site_relation'] ?? '', $s['participant_type'] ?? '',
+            $s['environment_source'] ?? '', paq_indoor_label($s['environment_indoor'] ?? null), $s['study_type'] ?? '',
+            (int)$s['excluded'],
         ], $cells));
     }
 }

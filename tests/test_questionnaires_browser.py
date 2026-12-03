@@ -169,3 +169,70 @@ def test_paq_then_survey_and_resume_in_browser(env, pw):
         assert page.problems == []
     finally:
         ctx.close()
+
+
+def test_survey_then_paq_preserves_metadata_and_runs_volume(env, pw):
+    """Reverse direction (example_survey -> paq): preserves demographics/ISO metadata and runs volume page before PAQ."""
+    audio = env["base"] / "public" / "audio"
+    audio.mkdir(exist_ok=True)
+    with wave.open(str(audio / "q_01.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+        w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(2 * math.pi * 440 * i / 8000))) for i in range(16000)))
+    with sqlite3.connect(env["db"]) as c:
+        c.execute("DELETE FROM clip_use"); c.execute("DELETE FROM clips")
+        c.execute("INSERT INTO clips (clip_id, filename) VALUES (1, 'q_01.wav')")
+        c.execute("INSERT INTO clip_use (clip_id, module_id) VALUES (1, 'paq')")
+    set_setting(env, "device.block_mobile", "false")
+    set_setting(env, "attention.enabled", "false")
+    set_setting(env, "stimuli.clips_per_participant", "1")
+    set_setting(env, "modules.enabled", '["example_survey", "paq"]')
+
+    ctx, page = new_page(pw)
+    try:
+        page.goto(f"{env['url']}/?c=TSTGCODE&lang=en")
+        page.wait_for_selector("#consent")
+        page.check("#consent"); page.click("#go")
+
+        page.wait_for_selector("input[name=age_group]")
+        for name, val in [("age_group", "35-44"), ("gender", "female"), ("first_language", "en"),
+                          ("sound_expertise", "hobby"), ("residence", "town"),
+                          ("site_relation", "visitor"), ("participant_type", "expert")]:
+            page.check(f"input[name={name}][value='{val}']")
+        page.click("#go")
+
+        page.wait_for_selector("input[name=device]")
+        page.check("input[name=device][value=headphones]")
+        page.check("input[name=env][value=quiet]")
+        page.click("#go")
+
+        # Part 1: Survey (no volume page yet)
+        page.wait_for_selector("input[name=sq_visit_purpose]")
+        page.check("input[name=sq_visit_purpose][value=walk]")
+        page.check("input[name=sq_noticed_sounds][value=birds]")
+        page.check("input[name=sq_comfort][value='5']")
+        page.click("#submit")
+
+        # Part 2: PAQ -> Continue -> Volume page must appear!
+        page.wait_for_selector(".panel.part", timeout=10000)
+        page.click("#go")
+        page.wait_for_selector("#play")
+        page.click("#play")
+        page.wait_for_function("!document.getElementById('go').disabled", timeout=15000)
+        page.click("#go")
+
+        page.wait_for_selector("ol.muted")
+        page.click("#go")
+        page.wait_for_selector("#paq")
+        for k in ["pleasant", "vibrant", "eventful", "chaotic", "annoying", "monotonous", "uneventful", "calm"]:
+            page.check(f"input[name={k}][value='4']")
+        page.click("#submit")
+
+        page.wait_for_function("document.querySelector('h1') && /thank|dank/i.test(document.querySelector('h1').textContent)", timeout=10000)
+
+        srow = db(env, "SELECT participant_id, age_group, site_relation, participant_type, environment_source, study_type FROM survey_sessions ORDER BY started_at DESC LIMIT 1")[0]
+        prow = db(env, "SELECT person_id, age_group, site_relation, participant_type FROM participants ORDER BY started_at DESC LIMIT 1")[0]
+        assert srow[1:] == ("35-44", "visitor", "expert", "recorded", "laboratory")
+        assert prow[0] == srow[0] and prow[1:] == ("35-44", "visitor", "expert")
+        assert page.problems == []
+    finally:
+        ctx.close()

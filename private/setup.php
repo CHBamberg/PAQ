@@ -172,6 +172,34 @@ try {
             }
         }
     }
+
+    // Survey sessions: idempotent migration for demographics, listening situation, and ISO metadata columns
+    $surveyMetaCols = paq_is_sqlite($pdoM)
+        ? [
+            'headphones_model' => 'TEXT NULL', 'hearing_problems' => 'TEXT NULL',
+            'listening_device' => 'TEXT NULL', 'listening_environment' => 'TEXT NULL',
+            'age_group' => 'TEXT NULL', 'gender' => 'TEXT NULL', 'first_language' => 'TEXT NULL',
+            'first_language_other' => 'TEXT NULL', 'sound_expertise' => 'TEXT NULL', 'residence' => 'TEXT NULL',
+            'site_relation' => 'TEXT NULL', 'participant_type' => 'TEXT NULL',
+            'environment_source' => "TEXT NOT NULL DEFAULT 'recorded'", 'environment_indoor' => 'INTEGER NULL',
+            'study_type' => "TEXT NOT NULL DEFAULT 'laboratory'",
+        ]
+        : [
+            'headphones_model' => 'VARCHAR(200) NULL', 'hearing_problems' => 'VARCHAR(200) NULL',
+            'listening_device' => 'VARCHAR(30) NULL', 'listening_environment' => 'VARCHAR(30) NULL',
+            'age_group' => 'VARCHAR(20) NULL', 'gender' => 'VARCHAR(20) NULL', 'first_language' => 'VARCHAR(20) NULL',
+            'first_language_other' => 'VARCHAR(100) NULL', 'sound_expertise' => 'VARCHAR(30) NULL', 'residence' => 'VARCHAR(30) NULL',
+            'site_relation' => 'VARCHAR(10) NULL', 'participant_type' => 'VARCHAR(10) NULL',
+            'environment_source' => "VARCHAR(10) NOT NULL DEFAULT 'recorded'", 'environment_indoor' => 'TINYINT NULL',
+            'study_type' => "VARCHAR(12) NOT NULL DEFAULT 'laboratory'",
+        ];
+    foreach ($surveyMetaCols as $col => $type) {
+        try { $pdoM->query("SELECT $col FROM survey_sessions LIMIT 1"); }
+        catch (Throwable $e) {
+            $pdoM->exec("ALTER TABLE survey_sessions ADD COLUMN $col $type");
+            line('ok', "survey_sessions.$col added");
+        }
+    }
     
     if ($driver === 'sqlite') {
         $db = paq_path($cfg, $cfg['server']['db_path']);
