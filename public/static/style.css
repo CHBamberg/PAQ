@@ -98,6 +98,16 @@ input[type=text] {
 .paq input[type=radio] { width: 1.3rem; height: 1.3rem; accent-color: var(--accent); cursor: pointer; }
 .paq tbody tr:hover { background: var(--accent-soft); }
 .paq.locked { opacity: .5; pointer-events: none; }
+.circumplex-wrap { display: flex; flex-direction: column; align-items: center; gap: .5rem; margin: .75rem 0; }
+.circumplex-wrap.locked { opacity: .5; pointer-events: none; }
+.circumplex-svg {
+  width: min(100%, 400px); height: auto; display: block; touch-action: none;
+  cursor: crosshair; user-select: none; border-radius: var(--radius);
+}
+.circumplex-svg:focus-visible { outline: 3px solid #8fc1ad; outline-offset: 3px; }
+.circumplex-svg text { font-size: 11px; fill: var(--ink); }
+.circumplex-svg text.quad { font-size: 10px; fill: var(--muted); font-style: italic; }
+.circumplex-readout { font-size: .88rem; min-height: 1.3em; text-align: center; }
 .anchors { display: flex; justify-content: space-between; gap: 1rem; font-size: .8rem; color: var(--muted); margin-top: .5rem; }
 .paq.scale7 { table-layout: fixed; }
 .paq.scale7 thead th { width: 9%; }

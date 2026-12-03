@@ -356,13 +356,30 @@ case 'POST response':
         if ($chk->fetch()) throw new DomainException('409|already rated');
         if ($cfg['stimuli']['require_full_play'] && !paq_fully_played($pdo, $cfg, (int)$it['presentation_id']))
             throw new DomainException('400|the recording must be played to the end');
-        $r = $b['ratings'] ?? null;
-        if (!is_array($r)) throw new DomainException('400|ratings missing');
-        $vals = [];
-        foreach (PAQ_KEYS as $k) {
-            $v = $r[$k] ?? null;
-            if (!is_int($v) || $v < 1 || $v > 5) throw new DomainException("400|rating for $k must be a whole number from 1 to 5");
-            $vals[] = $v;
+        $fmt = paq_response_format($cfg);
+        $vals = null;
+        $isoP = null;
+        $isoE = null;
+        if ($fmt === 'circumplex') {
+            $isoP = $b['iso_pleasant'] ?? null;
+            $isoE = $b['iso_eventful'] ?? null;
+            foreach (['iso_pleasant' => $isoP, 'iso_eventful' => $isoE] as $k => $v) {
+                if ((!is_int($v) && !is_float($v)) || !is_finite((float)$v))
+                    throw new DomainException("400|$k must be a finite number");
+                if ((float)$v < -1.0 || (float)$v > 1.0)
+                    throw new DomainException("400|$k must be between -1 and 1");
+            }
+            $isoP = round((float)$isoP, 4);
+            $isoE = round((float)$isoE, 4);
+        } else {
+            $r = $b['ratings'] ?? null;
+            if (!is_array($r)) throw new DomainException('400|ratings missing');
+            $vals = [];
+            foreach (PAQ_KEYS as $k) {
+                $v = $r[$k] ?? null;
+                if (!is_int($v) || $v < 1 || $v > 5) throw new DomainException("400|rating for $k must be a whole number from 1 to 5");
+                $vals[] = $v;
+            }
         }
         // rating scales of the other modules on this clip page (e.g. PRSS-SF): all items are required; not asked for repeated recordings
         $scaleRows = [];
@@ -378,9 +395,15 @@ case 'POST response':
             }
         }
         $lang = in_array($b['language'] ?? null, paq_offered_languages($cfg), true) ? $b['language'] : null;
-        $pdo->prepare('INSERT INTO ratings (presentation_id, ' . implode(', ', PAQ_KEYS) . ', rt_ms, language, submitted_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], ...$vals,
-            isset($b['rt_ms']) ? (int)$b['rt_ms'] : null, $lang, paq_now()]);
+        $rtMs = isset($b['rt_ms']) ? (int)$b['rt_ms'] : null;
+        $now = paq_now();
+        if ($fmt === 'circumplex') {
+            $pdo->prepare('INSERT INTO ratings (presentation_id, response_format, iso_pleasant, iso_eventful, rt_ms, language, submitted_at)
+                VALUES (?,?,?,?,?,?,?)')->execute([$it['presentation_id'], 'circumplex', $isoP, $isoE, $rtMs, $lang, $now]);
+        } else {
+            $pdo->prepare('INSERT INTO ratings (presentation_id, ' . implode(', ', PAQ_KEYS) . ', response_format, rt_ms, language, submitted_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], ...$vals, 'items', $rtMs, $lang, $now]);
+        }
         foreach ($scaleRows as [$mid, $k, $v])
             $pdo->prepare('INSERT INTO scale_answers (presentation_id, module_id, item_key, value, submitted_at) VALUES (?,?,?,?,?)')->execute([$it['presentation_id'], $mid, $k, $v, paq_now()]);
         $done = count_remaining($pdo, $pid) === 0;

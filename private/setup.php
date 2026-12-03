@@ -117,6 +117,61 @@ try {
             line('ok', "participants.$col added (ISO/TS 12913-2 Annex A.2)");
         }
     }
+
+    // Circumplex response format: ratings.response_format, iso_pleasant, iso_eventful, and nullable PAQ item columns
+    $circCols = paq_is_sqlite($pdoM)
+        ? ['response_format' => "TEXT NOT NULL DEFAULT 'items'", 'iso_pleasant' => 'REAL NULL', 'iso_eventful' => 'REAL NULL']
+        : ['response_format' => "VARCHAR(16) NOT NULL DEFAULT 'items'", 'iso_pleasant' => 'DOUBLE NULL', 'iso_eventful' => 'DOUBLE NULL'];
+    foreach ($circCols as $col => $type) {
+        try { $pdoM->query("SELECT $col FROM ratings LIMIT 1"); }
+        catch (Throwable $e) {
+            $pdoM->exec("ALTER TABLE ratings ADD COLUMN $col $type");
+            line('ok', "ratings.$col added (circumplex format)");
+        }
+    }
+    if (paq_is_sqlite($pdoM)) {
+        $colsInfo = $pdoM->query('PRAGMA table_info(ratings)')->fetchAll();
+        $hasNotNull = false;
+        foreach ($colsInfo as $ci) {
+            if (in_array($ci['name'], PAQ_KEYS, true) && (int)$ci['notnull'] === 1) { $hasNotNull = true; break; }
+        }
+        if ($hasNotNull) {
+            $pdoM->exec('PRAGMA foreign_keys = OFF');
+            $pdoM->beginTransaction();
+            try {
+                $pdoM->exec("CREATE TABLE ratings_new (
+                    rating_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    presentation_id INTEGER NOT NULL UNIQUE REFERENCES presentations(presentation_id),
+                    pleasant INTEGER, vibrant INTEGER, eventful INTEGER, chaotic INTEGER,
+                    annoying INTEGER, monotonous INTEGER, uneventful INTEGER, calm INTEGER,
+                    response_format TEXT NOT NULL DEFAULT 'items',
+                    iso_pleasant REAL, iso_eventful REAL,
+                    rt_ms INTEGER, language TEXT, submitted_at TEXT NOT NULL)");
+                $copyCols = 'rating_id, presentation_id, ' . implode(', ', PAQ_KEYS) . ', response_format, iso_pleasant, iso_eventful, rt_ms, language, submitted_at';
+                $pdoM->exec("INSERT INTO ratings_new ($copyCols) SELECT $copyCols FROM ratings");
+                $pdoM->exec('DROP TABLE ratings');
+                $pdoM->exec('ALTER TABLE ratings_new RENAME TO ratings');
+                $pdoM->commit();
+                line('ok', 'ratings item columns made nullable (circumplex format)');
+            } catch (Throwable $e) {
+                $pdoM->rollBack();
+                $pdoM->exec('PRAGMA foreign_keys = ON');
+                throw $e;
+            }
+            $pdoM->exec('PRAGMA foreign_keys = ON');
+        }
+    } else {
+        $stNull = $pdoM->prepare("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ratings' AND IS_NULLABLE = 'NO'");
+        $stNull->execute();
+        $nonNull = $stNull->fetchAll(PDO::FETCH_COLUMN);
+        foreach (PAQ_KEYS as $col) {
+            if (in_array($col, $nonNull, true)) {
+                $pdoM->exec("ALTER TABLE ratings MODIFY COLUMN $col TINYINT NULL");
+                line('ok', "ratings.$col made nullable (circumplex format)");
+            }
+        }
+    }
     
     if ($driver === 'sqlite') {
         $db = paq_path($cfg, $cfg['server']['db_path']);

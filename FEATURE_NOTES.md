@@ -224,7 +224,53 @@ python -m pytest tests -q                                 # full suite
 
 ## Task 5: Direct circumplex (x/y) rating
 
-**Status:** in progress (branch `task/5-circumplex`)
+**Status:** ✅ Implemented on `task/5-circumplex` (GitHub issue #5)
+
+### How it works
+
+- Offers an alternative 2D circumplex response format (`circumplex`) alongside the standard eight-item table (`items`, default).
+- When `paq.response_format` is `circumplex`, the PAQ rating step renders an accessible SVG square (`x` = `ISOPleasant` in `[-1, 1]`, `y` = `ISOEventful` in `[-1, 1]`) with axis pole labels (`unpleasant`/`pleasant`, `uneventful`/`eventful`) and quadrant labels (`vibrant`, `chaotic`, `monotonous`, `calm`) in German and English (`data-i18n` directly on SVG `<text>` elements so foreign-content HTML parsing does not break out of `<svg>`).
+- Participants place one point by explicit click, tap, drag, or arrow keys (`ArrowLeft`/`Right`/`Up`/`Down`, `Shift` for larger steps, `Home` for `(0, 0)`); hovering without pressing does not place a point. The marker (`#circumplex-marker`) is revealed via `removeAttribute("hidden")` and stays visible on language switch. The submit button stays disabled until the recording is heard (when `stimuli.require_full_play` is on) **and** a point is placed, preventing progression to subsequent clip steps or modules until `POST response` succeeds.
+- `POST response` validates `iso_pleasant` and `iso_eventful` as finite numbers in `[-1, 1]` (rejecting missing, non-numeric, or out-of-range values with HTTP `400`), stores `response_format = 'circumplex'` with `iso_pleasant` and `iso_eventful` in `ratings`, and leaves the eight item columns `NULL`. `items` mode is unchanged.
+- In `private/lib/report.php` and `private/report_template.html`, `circumplex` rows use their stored `iso_pleasant`/`iso_eventful` directly, item summaries/distributions skip `NULL` rows, `ratings.csv` includes `response_format`, and the report circumplex plot renders item-projected points (diamonds) and direct circumplex points (circles) distinctly when both exist.
+
+### Settings
+
+| Key | Default | Allowed values | Per-group | Effect |
+|-----|---------|----------------|-----------|--------|
+| `paq.response_format` | `items` | `items`, `circumplex` | Yes (`PAQ_GROUP_KEYS`) | `items`: eight 5-point scales; `circumplex`: single 2D `(ISOPleasant, ISOEventful)` point. Invalid values fall back to `items`. |
+
+### Data model
+
+- `ratings.response_format`: `TEXT NOT NULL DEFAULT 'items'` (SQLite) / `VARCHAR(16) NOT NULL DEFAULT 'items'` (MySQL).
+- `ratings.iso_pleasant`, `ratings.iso_eventful`: `REAL` (SQLite) / `DOUBLE NULL` (MySQL); populated for `circumplex` rows, `NULL` for `items` rows.
+- `ratings.pleasant` .. `ratings.calm`: nullable (`INTEGER` / `TINYINT NULL`); `NULL` for `circumplex` rows.
+- `private/setup.php`: idempotently adds the three columns and relaxes `NOT NULL` on the eight item columns (table rebuild in SQLite if needed; `MODIFY COLUMN` in MySQL).
+
+### Files changed
+
+- `private/modules/paq/module.json`, `private/lib/config.php` — `paq.response_format` setting, validation fallback, `paq_public_config`, `PAQ_GROUP_KEYS`
+- `private/schema.sqlite.sql`, `private/schema.mysql.sql`, `private/setup.php` — schema & idempotent migration
+- `public/static/app.js`, `public/static/style.css`, `public/static/texts.json` — circumplex SVG UI, pointer/touch/keyboard input, `de`/`en` texts
+- `public/api.php` — `POST response` circumplex validation and storage
+- `private/lib/report.php`, `private/report_template.html` — mixed-format report stats, `ratings.csv` `response_format` column, distinct plot markers
+- `tests/test_circumplex.py`, `tests/test_circumplex_browser.py` — API, migration, export/report, and Playwright tests
+
+### Tests & manual verification
+
+```bash
+python -m pytest tests/test_circumplex.py tests/test_circumplex_browser.py -v
+python -m pytest tests -q
+```
+
+1. Run `php private/setup.php` (adds new columns and makes item columns nullable).
+2. In admin > Settings (or per-group), set **Response format** to `circumplex`, save, and complete a short survey placing points on the SVG.
+3. Open **Report** and download `ratings.csv`: circumplex rows show `response_format=circumplex`, empty item cells, and `iso_pleasant`/`iso_eventful` in `[-1, 1]`.
+
+### Known limitations
+
+- `paq_repeat_diff()` skips `circumplex` repeat pairs (since `max_mean_abs_diff` is calibrated on the 1..5 item scale).
+- `items`-mode plausibility flags (`straightlining`, `identical_ratings`, `contradictory_pairs`) apply only to `items` rows.
 
 ## Task 6-8: (pending)
 

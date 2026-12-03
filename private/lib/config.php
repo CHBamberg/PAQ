@@ -55,6 +55,14 @@ function paq_indoor_label($v): string {
     return $v === null || $v === '' ? 'unspecified' : ((int)$v === 1 ? 'indoor' : 'outdoor');
 }
 
+const PAQ_RESPONSE_FORMATS = ['items', 'circumplex'];
+
+/** Response format for the PAQ step: 'items' (default) or 'circumplex'; invalid values fall back to 'items'. */
+function paq_response_format(array $cfg): string {
+    $v = $cfg['paq']['response_format'] ?? 'items';
+    return in_array($v, PAQ_RESPONSE_FORMATS, true) ? $v : 'items';
+}
+
 function paq_split_list(string $v): array {
     return array_values(array_filter(array_map('trim', explode('|', $v)), fn($x) => $x !== ''));
 }
@@ -91,7 +99,7 @@ function paq_load_config(string $privateDir, bool $checkFiles = true): array {
         'demographics' => false, 'annex_a2_required' => true, 'listening_situation' => false, 'show_credits' => true,
         'participant_id' => 'off', 'participant_id_param' => 'pid'];
     $raw['paq'] = ($raw['paq'] ?? []) + ['terms_file' => 'data/paq_terms.csv', 'item_order' => 'participant',
-        'require_verified_terms' => false];
+        'response_format' => 'items', 'require_verified_terms' => false];
     $raw['attention'] = ($raw['attention'] ?? []) + ['enabled' => false, 'n_repeats' => 1, 'min_gap' => 3,
         'max_mean_abs_diff' => 1.5];
     $raw['stimuli'] = ($raw['stimuli'] ?? []) + ['volume_seconds' => 15];
@@ -270,6 +278,7 @@ function paq_public_config(array $c): array {
         'clip_duration_s' => $c['stimuli']['clip_duration_s'],
         'require_full_play' => (bool)$c['stimuli']['require_full_play'],
         'allow_replay' => (bool)($c['stimuli']['allow_replay'] ?? true),
+        'response_format' => paq_response_format($c),
         'items' => $items,
         'block_mobile' => (bool)$c['device']['block_mobile'],
         'require_code' => (bool)$c['access']['require_code'],
@@ -293,7 +302,7 @@ function paq_public_config(array $c): array {
 
 /** Keys that a [group.NAME] section may change. */
 const PAQ_GROUP_KEYS = ['interface.pause_when_hidden', 'interface.pause_on_blur', 'access.min_play_fraction',
-    'access.max_sessions_per_ip_hour', 'stimuli.clips_per_participant',
+    'access.max_sessions_per_ip_hour', 'stimuli.clips_per_participant', 'paq.response_format',
     'rgt.max_triads', 'rgt.min_triads', 'rgt.consecutive_not_new', 'rgt.time_limit_min', 'rgt.no_difference_delay_s', 'rgt.thinking_prompts',
     'study.environment_source', 'study.environment_indoor', 'study.study_type'];
 

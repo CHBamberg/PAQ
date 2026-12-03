@@ -666,6 +666,7 @@ const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 
 function showRating(item) {
   const full = S.cfg.require_full_play;
+  const isCircumplex = S.cfg.response_format === "circumplex";
   // The steps on the page of this clip, in the order set for the group, e.g. ["interview", "paq", "prss"]. The player stays on
   // the page. Everything is sent together with the last step, so a reload never leaves a half-finished clip.
   const steps = item.steps && item.steps.length ? item.steps : ["paq"];
@@ -683,15 +684,36 @@ function showRating(item) {
       <th scope="row" class="term" data-term="${k}">${esc(termOf(k))}</th>
       ${[1, 2, 3, 4, 5].map((n) => `<td><input type="radio" name="${k}" value="${n}" aria-label="${n}"></td>`).join("")}
     </tr>`).join("");
-  const stepHtml = (id) => {
-    if (id === "paq") return `<div class="step" id="step-paq" hidden>
-      <p class="prompt">${tx("rate_prompt")}</p>
+  const paqBody = isCircumplex ? `<p class="prompt" id="circumplex-prompt">${tx("circumplex_prompt")}</p>
+      <div class="circumplex-wrap ${full ? "locked" : ""}" id="circumplex-wrap">
+        <svg class="circumplex-svg" id="paq-circumplex" viewBox="-165 -135 330 270" tabindex="0" role="application" aria-labelledby="circumplex-prompt">
+          <rect x="-100" y="-100" width="200" height="200" fill="var(--field)" stroke="var(--line)" stroke-width="1.5"/>
+          <line x1="-100" y1="0" x2="100" y2="0" stroke="var(--line)" stroke-width="1"/>
+          <line x1="0" y1="-100" x2="0" y2="100" stroke="var(--line)" stroke-width="1"/>
+          <line x1="-100" y1="-100" x2="100" y2="100" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3" stroke-opacity=".6"/>
+          <line x1="-100" y1="100" x2="100" y2="-100" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3" stroke-opacity=".6"/>
+          <text x="0" y="-110" text-anchor="middle" data-i18n="circumplex_eventful">${esc(t("circumplex_eventful"))}</text>
+          <text x="0" y="120" text-anchor="middle" data-i18n="circumplex_uneventful">${esc(t("circumplex_uneventful"))}</text>
+          <text x="106" y="4" text-anchor="start" data-i18n="circumplex_pleasant">${esc(t("circumplex_pleasant"))}</text>
+          <text x="-106" y="4" text-anchor="end" data-i18n="circumplex_unpleasant">${esc(t("circumplex_unpleasant"))}</text>
+          <text class="quad" x="62" y="-72" text-anchor="middle" data-i18n="circumplex_vibrant">${esc(t("circumplex_vibrant"))}</text>
+          <text class="quad" x="-62" y="-72" text-anchor="middle" data-i18n="circumplex_chaotic">${esc(t("circumplex_chaotic"))}</text>
+          <text class="quad" x="-62" y="80" text-anchor="middle" data-i18n="circumplex_monotonous">${esc(t("circumplex_monotonous"))}</text>
+          <text class="quad" x="62" y="80" text-anchor="middle" data-i18n="circumplex_calm">${esc(t("circumplex_calm"))}</text>
+          <circle id="circumplex-marker" cx="0" cy="0" r="7" fill="var(--accent)" stroke="#fff" stroke-width="2" hidden/>
+        </svg>
+        <div class="muted circumplex-readout" id="circumplex-readout">${tx("circumplex_hint")}</div>
+      </div>`
+    : `<p class="prompt">${tx("rate_prompt")}</p>
       <table class="paq ${full ? "locked" : ""}" id="paq">
         <thead><tr><th></th>${[1, 2, 3, 4, 5].map((n) => `<th scope="col">${tx(`scale_${n}`)}</th>`).join("")}</tr></thead>
         <tbody>${rows}</tbody>
-      </table>
+      </table>`;
+  const stepHtml = (id) => {
+    if (id === "paq") return `<div class="step" id="step-paq" hidden>
+      ${paqBody}
       <p class="note" id="msg" hidden></p>
-      <div class="actions"><span class="spacer"></span><button class="primary" id="submit" ${full ? "disabled" : ""}>${tx(steps[steps.length - 1] === "paq" ? "rate_submit" : "rate_next")}</button></div></div>`;
+      <div class="actions"><span class="spacer"></span><button class="primary" id="submit" ${full || isCircumplex ? "disabled" : ""}>${tx(steps[steps.length - 1] === "paq" ? "rate_submit" : "rate_next")}</button></div></div>`;
     if (id === "interview") return `<div class="step interview" id="step-interview" hidden>
       <h2>${tx("interview_title")}</h2><p>${tx("interview_text")}</p>
       <div class="actions"><button class="primary" id="interview-done">${tx("interview_button")}</button></div></div>`;
@@ -734,6 +756,10 @@ function showRating(item) {
   const status = document.getElementById("status");
   const fill = document.getElementById("fill");
   const table = document.getElementById("paq");
+  const circWrap = document.getElementById("circumplex-wrap");
+  const circSvg = document.getElementById("paq-circumplex");
+  const circMarker = document.getElementById("circumplex-marker");
+  const circReadout = document.getElementById("circumplex-readout");
   const submit = document.getElementById("submit");
   if (full) setText(status, "rate_listen");
 
@@ -741,6 +767,52 @@ function showRating(item) {
   let heard = !full;
   let idx = 0;
   let ratings = null, paqMs = null, paqSince = null;
+  let point = null;
+  const setPoint = (x, y) => {
+    const cx = Math.round(Math.max(-1, Math.min(1, x)) * 10000) / 10000;
+    const cy = Math.round(Math.max(-1, Math.min(1, y)) * 10000) / 10000;
+    point = { iso_pleasant: cx, iso_eventful: cy };
+    if (circMarker) {
+      circMarker.setAttribute("cx", String(cx * 100));
+      circMarker.setAttribute("cy", String(-cy * 100));
+      circMarker.removeAttribute("hidden");
+    }
+    if (circReadout) circReadout.textContent = `x: ${cx.toFixed(2)}, y: ${cy.toFixed(2)}`;
+    if (submit && heard && ratings === null) submit.disabled = false;
+  };
+  if (circSvg) {
+    const moveFromEvent = (e) => {
+      if (!heard) return;
+      const ctm = circSvg.getScreenCTM();
+      if (!ctm) return;
+      const pt = circSvg.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      const u = pt.matrixTransform(ctm.inverse());
+      setPoint(u.x / 100, -u.y / 100);
+    };
+    let dragging = false;
+    circSvg.addEventListener("pointerdown", (e) => {
+      if (!heard) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      dragging = true;
+      circSvg.setPointerCapture(e.pointerId);
+      circSvg.focus();
+      moveFromEvent(e);
+    });
+    circSvg.addEventListener("pointermove", (e) => { if (dragging) moveFromEvent(e); });
+    circSvg.addEventListener("pointerup", () => { dragging = false; });
+    circSvg.addEventListener("pointercancel", () => { dragging = false; });
+    circSvg.addEventListener("keydown", (e) => {
+      if (!heard) return;
+      const step = e.shiftKey ? 0.1 : 0.05;
+      const cur = point || { iso_pleasant: 0, iso_eventful: 0 };
+      if (e.key === "ArrowLeft") { e.preventDefault(); setPoint(cur.iso_pleasant - step, cur.iso_eventful); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); setPoint(cur.iso_pleasant + step, cur.iso_eventful); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); setPoint(cur.iso_pleasant, cur.iso_eventful + step); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); setPoint(cur.iso_pleasant, cur.iso_eventful - step); }
+      else if (e.key === "Home") { e.preventDefault(); setPoint(0, 0); }
+    });
+  }
   const answers = {};
   let ivShown = false;
   const logStep = (event) => api("interview", { method: "POST", body: {
@@ -765,8 +837,10 @@ function showRating(item) {
         await api("comment", { method: "POST", body: {
           participant_id: S.pid, comment_text: answers.comment } });
       }
-      const res = await api("response", { method: "POST", body: {
-        participant_id: S.pid, presentation_id: item.presentation_id, ratings, scales: answers, language: S.lang, rt_ms: paqMs } });
+      const payload = isCircumplex
+        ? { participant_id: S.pid, presentation_id: item.presentation_id, iso_pleasant: ratings.iso_pleasant, iso_eventful: ratings.iso_eventful, scales: answers, language: S.lang, rt_ms: paqMs }
+        : { participant_id: S.pid, presentation_id: item.presentation_id, ratings, scales: answers, language: S.lang, rt_ms: paqMs };
+      const res = await api("response", { method: "POST", body: payload });
       audio.pause(); active.clear();
       // Update progress after clip is successfully submitted (item.n_done is 0-indexed clip number)
       // After completing clip 0, we're at 1/N progress; after clip 1, we're at 2/N, etc.
@@ -838,17 +912,22 @@ function showRating(item) {
     };
   }
   submit.onclick = () => {
-    const r = {};
-    for (const k of item.item_order) {
-      const c = table.querySelector(`input[name=${k}]:checked`);
-      if (!c) {
-        showMsg("msg", tx("rate_incomplete"));
-        table.querySelector(`tr[data-key=${k}]`).scrollIntoView({ block: "center" });
-        return;
+    if (isCircumplex) {
+      if (!point) { showMsg("msg", tx("circumplex_missing")); return; }
+      ratings = point;
+    } else {
+      const r = {};
+      for (const k of item.item_order) {
+        const c = table.querySelector(`input[name=${k}]:checked`);
+        if (!c) {
+          showMsg("msg", tx("rate_incomplete"));
+          table.querySelector(`tr[data-key=${k}]`).scrollIntoView({ block: "center" });
+          return;
+        }
+        r[k] = Number(c.value);
       }
-      r[k] = Number(c.value);
+      ratings = r;
     }
-    ratings = r;
     paqMs = paqSince === null ? null : Math.round(performance.now() - paqSince);
     submit.disabled = true;
     nextStep();
@@ -878,7 +957,8 @@ function showRating(item) {
     setText(play, "replay");
     play.disabled = !S.cfg.allow_replay;
     if (table) table.classList.remove("locked");
-    if (submit && ratings === null) submit.disabled = false;
+    if (circWrap) circWrap.classList.remove("locked");
+    if (submit && ratings === null && (!isCircumplex || point !== null)) submit.disabled = false;
     heard = true;
     showSteps();
   };

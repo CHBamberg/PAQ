@@ -66,14 +66,17 @@ CREATE TABLE IF NOT EXISTS presentations (
 CREATE TABLE IF NOT EXISTS ratings (
     rating_id       INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     presentation_id INT NOT NULL UNIQUE,
-    pleasant        TINYINT NOT NULL,
-    vibrant         TINYINT NOT NULL,
-    eventful        TINYINT NOT NULL,
-    chaotic         TINYINT NOT NULL,
-    annoying        TINYINT NOT NULL,
-    monotonous      TINYINT NOT NULL,
-    uneventful      TINYINT NOT NULL,
-    calm            TINYINT NOT NULL,
+    pleasant        TINYINT NULL,
+    vibrant         TINYINT NULL,
+    eventful        TINYINT NULL,
+    chaotic         TINYINT NULL,
+    annoying        TINYINT NULL,
+    monotonous      TINYINT NULL,
+    uneventful      TINYINT NULL,
+    calm            TINYINT NULL,
+    response_format VARCHAR(16) NOT NULL DEFAULT 'items',   -- items | circumplex
+    iso_pleasant    DOUBLE NULL,                              -- direct circumplex x (-1..1), NULL for items rows
+    iso_eventful    DOUBLE NULL,                              -- direct circumplex y (-1..1), NULL for items rows
     rt_ms           INT NULL,                      -- from the end of the recording (rating table unlocked) to saving the answer
     language        VARCHAR(10) NULL,              -- interface language when the answer was given
     submitted_at    VARCHAR(40) NOT NULL,
