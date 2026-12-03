@@ -224,7 +224,7 @@ python -m pytest tests -q                                 # full suite
 
 ## Task 5: Direct circumplex (x/y) rating
 
-**Status:** ✅ Implemented on `task/5-circumplex` (GitHub issue #5)
+**Status:** ✅ Approved & merged to `orch/paq-features` (`0e7a0cb`, GitHub issue #5)
 
 ### How it works
 
@@ -272,7 +272,53 @@ python -m pytest tests -q
 - `paq_repeat_diff()` skips `circumplex` repeat pairs (since `max_mean_abs_diff` is calibrated on the 1..5 item scale).
 - `items`-mode plausibility flags (`straightlining`, `identical_ratings`, `contradictory_pairs`) apply only to `items` rows.
 
-## Task 6-8: (pending)
+## Task 6: File-based module texts (phase 1)
+
+**Status:** ✅ Implemented on `task/6-module-texts` (GitHub issue #7)
+
+### How it works
+
+- Pilot modules `core` and `paq` store per-language interface texts in `private/modules/<id>/texts/<lang>.json` (`de` and `en`).
+- `platform_module_texts()` in `private/lib/platform.php` loads `core` first and other modules in sorted order, validating module IDs, language codes, keys (`/^[a-z0-9_.-]+$/i`), and values (non-empty strings, `<= 4000` chars). Malformed JSON files or invalid entries are logged and skipped without breaking the site.
+- **Precedence (lowest → highest):**
+  1. `public/static/texts.json` (legacy baseline / non-migrated modules and languages)
+  2. `private/modules/<id>/texts/<lang>.json` (`core` first, then module-specific files)
+  3. `text_overrides` database table (study-wide admin edits)
+  4. `group_texts` database table (per-group admin edits)
+- `platform_default_texts()` overlays `platform_module_texts()` on top of `public/static/texts.json`, so the admin Texts and Group Texts tabs compare against the module text files as defaults. `GET texts` (`api.php?r=texts`) serves the validated module text files to the browser, while `GET config` (`texts`) continues to carry only DB overrides (`text_overrides` < `group_texts`). `loadTexts(S.cfg.texts)` in `public/static/app.js` merges `static/texts.json` → `api.php?r=texts` → `S.cfg.texts`. No private files or secrets are exposed.
+- **Export / migration:** `scripts/export_module_texts.py` splits `public/static/texts.json` (and optionally SQLite `text_overrides` via `--db PATH`) into `private/modules/<id>/texts/<lang>.json`.
+
+### Configuration & CLI
+
+- No new `config.ini` or `module.json` settings; existing `study.languages`, `study.default_language`, and admin Texts / Group Texts tabs work unchanged.
+- Export script:
+  ```bash
+  python3 scripts/export_module_texts.py                       # exports core + paq (de, en)
+  python3 scripts/export_module_texts.py --db private/db/paq.sqlite  # merges SQLite text_overrides
+  ```
+
+### Files changed
+
+- `private/modules/core/texts/de.json`, `private/modules/core/texts/en.json` — 101 `core` text keys per language
+- `private/modules/paq/texts/de.json`, `private/modules/paq/texts/en.json` — 25 `paq` text keys per language
+- `scripts/export_module_texts.py` — export script from `texts.json` + optional SQLite `text_overrides`
+- `private/lib/platform.php` — `platform_merge_texts()`, `platform_module_texts()`, updated `platform_default_texts()` and `platform_apply_db()`
+- `tests/test_module_texts.py`, `tests/test_module_texts_browser.py` — export, validation, fallback, precedence, and Playwright tests
+
+### Tests
+
+```bash
+python -m pytest tests/test_module_texts.py tests/test_module_texts_browser.py -v
+python -m pytest tests -q
+```
+
+### Known limitations (phase 1)
+
+- Only `core` and `paq` (`de`, `en`) are exported to module files in phase 1; `rgt`, `interview`, `comment`, `prss`, and `ros` still read from `public/static/texts.json` as baseline.
+- `scripts/export_module_texts.py --db` supports SQLite databases (MySQL `text_overrides` are not read by the Python export script).
+- Admin edits still write to `text_overrides` / `group_texts` in the database rather than editing the JSON files on disk.
+
+## Task 7-8: (pending)
 
 To be documented as each task completes.
 

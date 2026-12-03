@@ -287,11 +287,68 @@ function platform_store_overrides(PDO $pdo, array $keys, array $overrides, ?stri
 
 // ------------------------------------------------------------------ interface texts
 
-/** Default texts: {lang: {key: text}} from public/static/texts.json. */
-function platform_default_texts(string $publicDir): array {
+/** Merge {lang: {key: text}} layers in order; later layers win per (lang, key). */
+function platform_merge_texts(array ...$layers): array {
+    $out = [];
+    foreach ($layers as $layer) {
+        foreach ($layer as $lang => $map) {
+            if (!is_array($map)) continue;
+            foreach ($map as $k => $v) $out[$lang][$k] = $v;
+        }
+    }
+    return $out;
+}
+
+/**
+ * Validated per-module, per-language text files from private/modules/<id>/texts/<lang>.json.
+ * Loads 'core' first, then other modules in sorted order. Invalid files or entries are logged and skipped.
+ */
+function platform_module_texts(string $privateDir, ?array $modules = null, ?array $langs = null): array {
+    $modDir = $privateDir . '/modules';
+    if (!is_dir($modDir)) return [];
+    $found = [];
+    foreach (glob($modDir . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+        $id = basename($dir);
+        if (!preg_match('/^[a-z0-9_-]+$/i', $id)) continue;
+        if ($modules !== null && !in_array($id, $modules, true)) continue;
+        $found[] = $id;
+    }
+    sort($found);
+    if (in_array('core', $found, true)) {
+        $found = array_merge(['core'], array_values(array_diff($found, ['core'])));
+    }
+    $out = [];
+    foreach ($found as $id) {
+        $tdir = "$modDir/$id/texts";
+        if (!is_dir($tdir)) continue;
+        foreach (glob($tdir . '/*.json') ?: [] as $file) {
+            $lang = basename($file, '.json');
+            if (!preg_match('/^[a-z0-9_-]+$/i', $lang)) continue;
+            if ($langs !== null && !in_array($lang, $langs, true)) continue;
+            $raw = json_decode((string)file_get_contents($file), true);
+            if (!is_array($raw)) {
+                error_log("[paq] invalid module text JSON ignored: $id/texts/$lang.json");
+                continue;
+            }
+            foreach ($raw as $k => $v) {
+                if (!is_string($k) || !preg_match('/^[a-z0-9_.-]+$/i', $k) || !is_string($v) || trim($v) === '' || mb_strlen($v) > 4000) {
+                    error_log("[paq] invalid text entry ignored in $id/texts/$lang.json: " . (string)$k);
+                    continue;
+                }
+                $out[$lang][$k] = $v;
+            }
+        }
+    }
+    return $out;
+}
+
+/** Default texts: {lang: {key: text}} from public/static/texts.json overlaid with module text files. */
+function platform_default_texts(string $publicDir, ?string $privateDir = null): array {
     $f = $publicDir . '/static/texts.json';
     $t = is_file($f) ? json_decode((string)file_get_contents($f), true) : null;
-    return is_array($t) ? $t : [];
+    $base = is_array($t) ? $t : [];
+    $priv = $privateDir ?? (is_dir(dirname($publicDir) . '/private') ? dirname($publicDir) . '/private' : null);
+    return $priv !== null ? platform_merge_texts($base, platform_module_texts($priv)) : $base;
 }
 
 /** Placeholders like {n} that a text must keep. */

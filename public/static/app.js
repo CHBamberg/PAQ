@@ -297,6 +297,10 @@ async function loadTexts(overrides) {
     const r = await fetch("static/texts.json", { cache: "no-cache" });
     if (r.ok) TEXT = await r.json();
   } catch { /* defaults stay empty; keys are shown */ }
+  try {
+    const m = await api("texts");
+    for (const l of Object.keys(m || {})) TEXT[l] = { ...(TEXT[l] || {}), ...m[l] };
+  } catch { /* fall back to static/texts.json */ }
   for (const l of Object.keys(overrides || {})) TEXT[l] = { ...(TEXT[l] || {}), ...overrides[l] };
 }
 

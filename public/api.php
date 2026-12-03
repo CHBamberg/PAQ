@@ -203,6 +203,9 @@ if ($pidModule !== null) $module = $pidModule;
 elseif ($route === 'config' && isset($_GET['module'])) $module = (string)$_GET['module'];
 elseif ($method === 'POST' && $route === 'session' && isset($raw['module'])) $module = (string)$raw['module'];
 if ($runModules && !in_array($module, $runModules, true)) fail(400, 'module not available');
+if ($route === 'texts' && $method === 'GET') {
+    out(platform_module_texts($cfg['_private_dir'], null, paq_offered_languages($cfg)));
+}
 if ($route === 'interviewer_check') {                 // the interviewer password is checked before anything is asked
     require_once $privateDir . '/lib/rgt_api.php';
     out(['ok' => in_array('rgt', $runModules, true) && (bool)$cfg['rgt']['interviewer_enabled'] && rgt_interviewer_ok($cfg)]);
