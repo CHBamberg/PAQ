@@ -407,3 +407,61 @@ function paq_export_participants($out, PDO $pdo, array $cfg): void {
             [count(array_filter($rows, fn($r) => $r['rated'])), $d === null ? '' : round($d, 2), implode(' ', paq_flags($cfg, $p, $rows))]));
     }
 }
+
+/** Export answers of one survey module (wide CSV: one row per session, one column per question). */
+function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
+    $mods = platform_modules($cfg['_private_dir']);
+    $m = $mods[$module] ?? null;
+    $questions = ($m && ($m['kind'] ?? '') === 'survey') ? ($m['_survey']['questions'] ?? []) : [];
+    $qIds = array_column($questions, 'id');
+    $qTypes = array_column($questions, 'type', 'id');
+
+    $names = paq_group_names($cfg);
+    paq_csv_row($out, array_merge(['participant_id', 'person_id', 'external_id', 'group', 'language', 'started_at', 'finished_at', 'stop_reason', 'excluded'], $qIds));
+
+    $st = $pdo->prepare('SELECT * FROM survey_sessions WHERE module_id = ? ORDER BY started_at');
+    $st->execute([$module]);
+    $sessions = $st->fetchAll();
+
+    $ansSt = $pdo->prepare('SELECT participant_id, question_id, answer_text FROM survey_answers WHERE module_id = ?');
+    $ansSt->execute([$module]);
+    $byPart = [];
+    foreach ($ansSt->fetchAll() as $r) $byPart[$r['participant_id']][$r['question_id']] = $r['answer_text'];
+
+    foreach ($sessions as $s) {
+        $code = (string)($s['access_code'] ?? '');
+        $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
+        $ans = $byPart[$s['participant_id']] ?? [];
+        $cells = [];
+        foreach ($qIds as $qid) {
+            $v = $ans[$qid] ?? null;
+            if ($v !== null && ($qTypes[$qid] ?? '') === 'multiple') {
+                $arr = json_decode((string)$v, true);
+                $v = is_array($arr) ? implode('|', $arr) : $v;
+            }
+            $cells[] = $v ?? '';
+        }
+        paq_csv_row($out, array_merge([
+            $s['participant_id'], $s['person_id'] ?? '', $s['external_id'] ?? '', $grp, $s['language'],
+            $s['started_at'], $s['finished_at'] ?? '', $s['stop_reason'] ?? '', (int)$s['excluded'],
+        ], $cells));
+    }
+}
+
+/** Export all survey_answers rows in long format. */
+function survey_export_long_csv($out, PDO $pdo, array $cfg): void {
+    $names = paq_group_names($cfg);
+    paq_csv_row($out, ['participant_id', 'module_id', 'person_id', 'external_id', 'group', 'language', 'question_id', 'answer_text', 'submitted_at']);
+    $rows = $pdo->query('SELECT s.participant_id, s.module_id, s.person_id, s.external_id, s.access_code, s.language,
+            a.question_id, a.answer_text, a.submitted_at
+        FROM survey_answers a JOIN survey_sessions s ON s.participant_id = a.participant_id
+        ORDER BY s.started_at, a.answer_id')->fetchAll();
+    foreach ($rows as $r) {
+        $code = (string)($r['access_code'] ?? '');
+        $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
+        paq_csv_row($out, [
+            $r['participant_id'], $r['module_id'], $r['person_id'] ?? '', $r['external_id'] ?? '', $grp,
+            $r['language'], $r['question_id'], $r['answer_text'] ?? '', $r['submitted_at'],
+        ]);
+    }
+}

@@ -252,6 +252,7 @@ function paq_validate_config(array $c, bool $checkFiles): void {
             if (count(array_unique(array_column($clips, 'filename'))) !== count($clips)) $e[] = 'clips_file lists a file name twice';
             $terms = paq_terms($c);
             foreach ($c['study']['languages'] as $l) {
+                if (!in_array($l, ['de', 'en'], true)) continue;
                 foreach (PAQ_KEYS as $k) {
                     if (($terms[$k][$l]['term'] ?? '') === '') $e[] = "paq_terms.csv: term for $k in language $l missing";
                 }
@@ -271,6 +272,9 @@ function paq_public_config(array $c): array {
     foreach (PAQ_KEYS as $k) {
         $items[] = ['key' => $k, 'terms' => array_map(fn($l) => $terms[$k][$l]['term'], array_combine($langs, $langs))];
     }
+    $mods = platform_modules($c['_private_dir']);
+    $kinds = [];
+    foreach ($c['_run_modules'] ?? [] as $id) $kinds[$id] = $mods[$id]['kind'] ?? 'block';
     return [
         'module' => 'paq',
         'languages' => $langs,
@@ -293,6 +297,7 @@ function paq_public_config(array $c): array {
         'group' => $c['_group'] ?? null,
         'test_group' => !empty($c['_test_group']),
         'modules' => $c['_run_modules'] ?? [],
+        'module_kinds' => $kinds,
         'interviewer_enabled' => in_array('rgt', $c['_run_modules'] ?? [], true) && !empty($c['rgt']['interviewer_enabled']),
         'module_enabled' => platform_module_enabled($c, 'paq'),
         'texts' => $c['_texts'] ?? new stdClass(),

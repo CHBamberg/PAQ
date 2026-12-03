@@ -87,11 +87,26 @@ function adm_module_cards(array $mods, array $on, bool $withHelp): string {
     $html = ''; $n = 0;
     foreach ($ids as $id) {
         $m = $mods[$id]; $ready = $m['status'] === 'ready'; $isOn = in_array($id, $on, true);
+        $surveyNote = '';
+        if (($m['kind'] ?? '') === 'survey' && isset($m['_survey'])) {
+            $sv = $m['_survey'];
+            if (!$sv['valid']) {
+                $surveyNote = '<p class="warn">Invalid questionnaire module (not offered): ' . adm_h(implode('; ', $sv['errors'])) . '</p>';
+            } else {
+                $langInfo = 'Languages: ' . adm_h(implode(', ', $sv['languages']));
+                if ($sv['lang_errors']) {
+                    $skipped = [];
+                    foreach ($sv['lang_errors'] as $l => $errs) $skipped[] = "$l (" . implode(', ', $errs) . ")";
+                    $langInfo .= ' &middot; <span class="warn">Skipped: ' . adm_h(implode('; ', $skipped)) . '</span>';
+                }
+                $surveyNote = '<p class="mut">' . $langInfo . '</p>';
+            }
+        }
         $html .= '<div class="card modcard" draggable="true"><span class="drag" title="drag to reorder" aria-hidden="true">&#8942;&#8942;</span> '
             . '<span class="mv"><button type="button" class="mvup" aria-label="move up">&#9650;</button><button type="button" class="mvdn" aria-label="move down">&#9660;</button></span> '
             . '<label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . ($isOn ? ' checked' : '') . ($ready ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
-            . ($ready ? ' &nbsp; <label class="mut">position <input type="number" name="order[' . adm_h($id) . ']" value="' . ($isOn ? ++$n : '') . '" min="1" max="99" style="width:4em" aria-label="position of ' . adm_h($m['name']) . '"></label>' : ' <span class="mut">not available yet</span>')
-            . ($withHelp ? '<p class="help">' . adm_h($m['description'] ?? '') . '</p>' : '') . '</div>';
+            . ($ready ? ' &nbsp; <label class="mut">position <input type="number" name="order[' . adm_h($id) . ']" value="' . ($isOn ? ++$n : '') . '" min="1" max="99" style="width:4em" aria-label="position of ' . adm_h($m['name']) . '"></label>' : ' <span class="mut">' . (($m['status'] ?? '') === 'invalid' ? 'invalid configuration' : 'not available yet') . '</span>')
+            . ($withHelp ? '<p class="help">' . adm_h($m['description'] ?? '') . '</p>' : '') . $surveyNote . '</div>';
     }
     return '<div class="mods">' . $html . '</div><p class="help">Drag the cards (or use the arrows) to change the order; the position numbers follow.</p>';
 }

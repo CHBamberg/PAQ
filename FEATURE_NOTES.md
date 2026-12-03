@@ -318,7 +318,52 @@ python -m pytest tests -q
 - `scripts/export_module_texts.py --db` supports SQLite databases (MySQL `text_overrides` are not read by the Python export script).
 - Admin edits still write to `text_overrides` / `group_texts` in the database rather than editing the JSON files on disk.
 
-## Task 7-8: (pending)
+## Task 7: Generic JSON questionnaire modules (`kind: "survey"`)
+
+**Status:** ✅ Implemented on `orch/questionnaire-files-task/1-questionnaires`
+
+### Researcher guide: adding a questionnaire module
+
+1. **Copy the template:** Copy `private/modules/example_survey/` to `private/modules/<id>/` (where `<id>` matches `/^[a-z][a-z0-9_-]{0,39}$/i`).
+2. **Edit `private/modules/<id>/module.json`** (JSON only):
+   - Set `"id": "<id>"` (must match the folder name), `"kind": "survey"`, `"status": "ready"`, `"default_enabled": false` (or `true`).
+   - Define `"questions"` (non-empty array). Supported question types:
+     - `"text"`: free text (`"required": true|false`, optional `"max_length"` `1..4000` default `500`, optional `"multiline": true|false`).
+     - `"single"`: single choice (`"required": true|false`, `"options": ["opt1", "opt2", ...]`).
+     - `"multiple"`: multiple choice (`"required": true|false`, `"options": ["opt1", "opt2", ...]`).
+     - `"scale"`: rating scale (`"required": true|false`, `"points": 2..11`, default `5`).
+3. **Create `private/modules/<id>/texts/en.json` (mandatory):**
+   - English is mandatory. If `texts/en.json` is missing, invalid JSON, or missing any required key, the module is marked `invalid` and **not offered** (errors are shown in Admin > Modules).
+   - Required keys:
+     - `"<id>_title"`: questionnaire page heading
+     - `"<id>_q_<qid>"`: question stem for each question
+     - `"<id>_q_<qid>_<opt>"`: label for each option on `single` / `multiple` questions
+     - `"<id>_q_<qid>_low"`, `"<id>_q_<qid>_high"`: endpoint labels for `scale` questions
+   - Optional key: `"<id>_intro"` (intro paragraph).
+4. **Add more languages (`private/modules/<id>/texts/<lang>.json`):**
+   - Any additional `<lang>.json` is discovered automatically and offered **only when** its JSON is valid and contains all required keys as non-empty strings (`<= 4000` chars), subject to `study.languages` in `config.ini` / Admin > Settings. Incomplete/invalid non-English files are skipped (reasons shown in Admin > Modules) without blocking the module.
+5. **Enable & order:** Enable the module globally in Admin > Modules or per group in Admin > Groups.
+6. **Export:** Download wide CSV (`report.php?download=survey&module=<id>`, also linked in Admin > Report) or long CSV (`report.php?download=survey_long`), both formula-injection-safe via `paq_csv_safe()`.
+
+### Data model & files changed
+
+- `private/schema.sqlite.sql`, `private/schema.mysql.sql`, `private/setup.php` — `survey_sessions` and `survey_answers` tables (`UNIQUE(participant_id, question_id)`), plus `--reset-data` support.
+- `private/lib/platform.php` — `platform_survey_inspect()`, `platform_modules()` validation, `platform_module_texts()` filtering invalid/incomplete survey languages.
+- `private/lib/survey_api.php`, `public/api.php` — `survey_serve()`, `survey_public_config()`, `survey_validate_answers()`, `survey_sessions` lookup for `pidForGroup`, `follow_up_person()`, and `external_id()`.
+- `private/lib/config.php`, `private/lib/rgt.php` — `module_kinds` in public config.
+- `private/lib/admin.php` — validation errors and language status in Admin > Modules.
+- `private/lib/report.php`, `public/report.php`, `public/admin.php` — `survey_export_csv()`, `survey_export_long_csv()`, download endpoints and Report tab links.
+- `public/static/survey.js`, `public/static/app.js` — generic participant renderer (`text`, `single`, `multiple`, `scale`), required validation, live language switching, and no-volume-page flow when a survey starts first.
+- `private/modules/example_survey/` — copyable working example (`en` and `de`, all 4 question types).
+- `tests/test_questionnaires.py`, `tests/test_questionnaires_browser.py` — discovery, validation, languages, API, export, and Playwright tests.
+
+### Known limitations
+
+- Questionnaires are single-page block modules (`kind: "survey"`); conditional/branching logic and clip-step survey questions are not implemented.
+- No dedicated HTML summary/chart page for `survey` modules yet (data is exported as wide/long CSV).
+- Adding a brand-new language code (beyond `de`/`en`) to the global language switcher requires adding that code to `study.languages` in `private/config.ini` (the Admin > Settings UI only lists `de`/`en` checkboxes in `core/module.json`).
+
+## Task 8: (pending)
 
 To be documented as each task completes.
 

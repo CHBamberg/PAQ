@@ -320,8 +320,17 @@ async function init() {
     if (ID_PATTERN.test(fromLink)) S.externalId = fromLink;
   }
   try {
-    // the steps of the other modules (static/rgt.js); texts keep working through the "<module>_<key>" rule in t()
-    for (const m of S.modules) if (m !== "paq") await import(`./${m}.js`);
+    // the steps of the other modules (static/rgt.js or generic static/survey.js); texts keep working through "<module>_<key>"
+    let surveyMod = null;
+    for (const m of S.modules) {
+      if (m === "paq") continue;
+      if (S.cfg.module_kinds && S.cfg.module_kinds[m] === "survey") {
+        if (!surveyMod) surveyMod = await import("./survey.js");
+        surveyMod.registerSurveyModule(m);
+      } else {
+        await import(`./${m}.js`);
+      }
+    }
   } catch (e) { return showError(e); }
   S.hooks = S.impl[S.module] || {};
   await loadTexts(S.cfg.texts);
@@ -591,6 +600,7 @@ async function createSession(extra, followUp = false) {
       store.set("paq_profile", JSON.stringify(S.profile));
     }
     if (followUp) return;
+    if (!res.volume_url && S.hooks.next) return S.hooks.next();
     showVolume();
   } catch (e) {
     if (followUp) throw e;

@@ -1,0 +1,18 @@
+{
+  "id": "example_survey",
+  "name": "Example Questionnaire (copyable template)",
+  "short_name": "Example Survey",
+  "description": "Copyable template for a file-based JSON questionnaire module (free text, single choice, multiple choice, and rating scale). Disabled by default.",
+  "kind": "survey",
+  "status": "ready",
+  "default_enabled": false,
+  "order": 30,
+  "content": ["texts"],
+  "questions": [
+    {"id": "visit_purpose", "type": "single", "required": true, "options": ["walk", "commute", "rest", "other"]},
+    {"id": "noticed_sounds", "type": "multiple", "required": true, "options": ["traffic", "voices", "birds", "water", "music"]},
+    {"id": "comfort", "type": "scale", "required": true, "points": 5},
+    {"id": "notes", "type": "text", "required": false, "multiline": true, "max_length": 500}
+  ],
+  "settings": []
+}

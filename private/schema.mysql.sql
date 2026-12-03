@@ -289,3 +289,36 @@ CREATE TABLE IF NOT EXISTS rgt_play_events (
     FOREIGN KEY (triad_id) REFERENCES rgt_triads(triad_id),
     FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Generic JSON questionnaire modules (kind = 'survey'): one session per module run, one row per question answered.
+
+CREATE TABLE IF NOT EXISTS survey_sessions (
+    participant_id   VARCHAR(32) NOT NULL PRIMARY KEY,
+    module_id        VARCHAR(40) NOT NULL,
+    person_id        VARCHAR(32) NULL,
+    external_id      VARCHAR(40) NULL,
+    access_code      VARCHAR(32) NULL,
+    invited_mode     VARCHAR(20) NULL,
+    language         VARCHAR(10) NOT NULL,
+    started_at       VARCHAR(40) NOT NULL,
+    finished_at      VARCHAR(40) NULL,
+    stop_reason      VARCHAR(30) NULL,
+    config_version   VARCHAR(40) NULL,
+    user_agent       VARCHAR(500) NULL,
+    excluded         TINYINT NOT NULL DEFAULT 0,
+    exclusion_reason VARCHAR(500) NULL,
+    KEY idx_survey_sessions_module (module_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS survey_answers (
+    answer_id        INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    participant_id   VARCHAR(32) NOT NULL,
+    module_id        VARCHAR(40) NOT NULL,
+    question_id      VARCHAR(40) NOT NULL,
+    answer_text      MEDIUMTEXT NULL,
+    submitted_at     VARCHAR(40) NOT NULL,
+    UNIQUE KEY uq_survey_answer (participant_id, question_id),
+    KEY idx_survey_answers_module (module_id),
+    FOREIGN KEY (participant_id) REFERENCES survey_sessions(participant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

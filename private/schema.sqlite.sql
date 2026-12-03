@@ -264,3 +264,35 @@ CREATE TABLE IF NOT EXISTS rgt_play_events (
 );
 CREATE INDEX IF NOT EXISTS idx_rgt_play_events_triad ON rgt_play_events (triad_id);
 CREATE INDEX IF NOT EXISTS idx_rgt_constructs_participant ON rgt_constructs (participant_id);
+
+-- ---------------------------------------------------------------------------
+-- Generic JSON questionnaire modules (kind = 'survey'): one session per module run, one row per question answered.
+
+CREATE TABLE IF NOT EXISTS survey_sessions (
+    participant_id   TEXT PRIMARY KEY,
+    module_id        TEXT NOT NULL,
+    person_id        TEXT,
+    external_id      TEXT,
+    access_code      TEXT,
+    invited_mode     TEXT,
+    language         TEXT NOT NULL,
+    started_at       TEXT NOT NULL,
+    finished_at      TEXT,
+    stop_reason      TEXT,
+    config_version   TEXT,
+    user_agent       TEXT,
+    excluded         INTEGER NOT NULL DEFAULT 0,
+    exclusion_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_survey_sessions_module ON survey_sessions (module_id);
+
+CREATE TABLE IF NOT EXISTS survey_answers (
+    answer_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id   TEXT NOT NULL REFERENCES survey_sessions(participant_id),
+    module_id        TEXT NOT NULL,
+    question_id      TEXT NOT NULL,
+    answer_text      TEXT,
+    submitted_at     TEXT NOT NULL,
+    UNIQUE (participant_id, question_id)
+);
+CREATE INDEX IF NOT EXISTS idx_survey_answers_module ON survey_answers (module_id);
