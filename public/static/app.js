@@ -684,22 +684,22 @@ function showRating(item) {
       <th scope="row" class="term" data-term="${k}">${esc(termOf(k))}</th>
       ${[1, 2, 3, 4, 5].map((n) => `<td><input type="radio" name="${k}" value="${n}" aria-label="${n}"></td>`).join("")}
     </tr>`).join("");
-  const paqBody = isCircumplex ? `<p class="prompt">${tx("circumplex_prompt")}</p>
+  const paqBody = isCircumplex ? `<p class="prompt" id="circumplex-prompt">${tx("circumplex_prompt")}</p>
       <div class="circumplex-wrap ${full ? "locked" : ""}" id="circumplex-wrap">
-        <svg class="circumplex-svg" id="paq-circumplex" viewBox="-165 -135 330 270" tabindex="0" role="application" aria-label="${esc(t("circumplex_prompt"))}">
+        <svg class="circumplex-svg" id="paq-circumplex" viewBox="-165 -135 330 270" tabindex="0" role="application" aria-labelledby="circumplex-prompt">
           <rect x="-100" y="-100" width="200" height="200" fill="var(--field)" stroke="var(--line)" stroke-width="1.5"/>
           <line x1="-100" y1="0" x2="100" y2="0" stroke="var(--line)" stroke-width="1"/>
           <line x1="0" y1="-100" x2="0" y2="100" stroke="var(--line)" stroke-width="1"/>
           <line x1="-100" y1="-100" x2="100" y2="100" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3" stroke-opacity=".6"/>
           <line x1="-100" y1="100" x2="100" y2="-100" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3" stroke-opacity=".6"/>
-          <text x="0" y="-110" text-anchor="middle">${tx("circumplex_eventful")}</text>
-          <text x="0" y="120" text-anchor="middle">${tx("circumplex_uneventful")}</text>
-          <text x="106" y="4" text-anchor="start">${tx("circumplex_pleasant")}</text>
-          <text x="-106" y="4" text-anchor="end">${tx("circumplex_unpleasant")}</text>
-          <text class="quad" x="62" y="-72" text-anchor="middle">${tx("circumplex_vibrant")}</text>
-          <text class="quad" x="-62" y="-72" text-anchor="middle">${tx("circumplex_chaotic")}</text>
-          <text class="quad" x="-62" y="80" text-anchor="middle">${tx("circumplex_monotonous")}</text>
-          <text class="quad" x="62" y="80" text-anchor="middle">${tx("circumplex_calm")}</text>
+          <text x="0" y="-110" text-anchor="middle" data-i18n="circumplex_eventful">${esc(t("circumplex_eventful"))}</text>
+          <text x="0" y="120" text-anchor="middle" data-i18n="circumplex_uneventful">${esc(t("circumplex_uneventful"))}</text>
+          <text x="106" y="4" text-anchor="start" data-i18n="circumplex_pleasant">${esc(t("circumplex_pleasant"))}</text>
+          <text x="-106" y="4" text-anchor="end" data-i18n="circumplex_unpleasant">${esc(t("circumplex_unpleasant"))}</text>
+          <text class="quad" x="62" y="-72" text-anchor="middle" data-i18n="circumplex_vibrant">${esc(t("circumplex_vibrant"))}</text>
+          <text class="quad" x="-62" y="-72" text-anchor="middle" data-i18n="circumplex_chaotic">${esc(t("circumplex_chaotic"))}</text>
+          <text class="quad" x="-62" y="80" text-anchor="middle" data-i18n="circumplex_monotonous">${esc(t("circumplex_monotonous"))}</text>
+          <text class="quad" x="62" y="80" text-anchor="middle" data-i18n="circumplex_calm">${esc(t("circumplex_calm"))}</text>
           <circle id="circumplex-marker" cx="0" cy="0" r="7" fill="var(--accent)" stroke="#fff" stroke-width="2" hidden/>
         </svg>
         <div class="muted circumplex-readout" id="circumplex-readout">${tx("circumplex_hint")}</div>
@@ -775,7 +775,7 @@ function showRating(item) {
     if (circMarker) {
       circMarker.setAttribute("cx", String(cx * 100));
       circMarker.setAttribute("cy", String(-cy * 100));
-      circMarker.hidden = false;
+      circMarker.removeAttribute("hidden");
     }
     if (circReadout) circReadout.textContent = `x: ${cx.toFixed(2)}, y: ${cy.toFixed(2)}`;
     if (submit && heard && ratings === null) submit.disabled = false;
@@ -793,6 +793,7 @@ function showRating(item) {
     let dragging = false;
     circSvg.addEventListener("pointerdown", (e) => {
       if (!heard) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       dragging = true;
       circSvg.setPointerCapture(e.pointerId);
       circSvg.focus();
