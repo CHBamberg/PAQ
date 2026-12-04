@@ -128,7 +128,7 @@ function paq_repeat_diff(array $rows): ?float {
     foreach ($rows as $r) $byId[$r['presentation_id']] = $r;
     $diffs = [];
     foreach ($rows as $r) {
-        if (!$r['is_repeat'] || !$r['rated']) continue;
+        if (!$r['is_repeat'] || !$r['rated'] || $r['repeat_of'] === null) continue;
         $o = $byId[$r['repeat_of']] ?? null;
         if (!$o || !$o['rated']) continue;
         if (($r['response_format'] ?? 'items') !== 'items' || ($o['response_format'] ?? 'items') !== 'items') continue;
@@ -147,15 +147,15 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
 
     $sessions = []; $included = [];
     foreach ($all['participants'] as $id => $p) {
+        $isTest = !empty($p['is_test']);
+        if ($isTest && empty($opt['include_test'])) continue;
+        if (($opt['groups'] ?? null) !== null && !in_array($p['group'], $opt['groups'], true)) continue;
         $rows = $byPart[$id] ?? [];
         $flags = paq_flags($cfg, $p, $rows);
-        $isTest = !empty($p['is_test']);
         $done = $p['finished_at'] !== null && $p['stop_reason'] === 'completed';
         $use = true;
-        if ($isTest && empty($opt['include_test'])) $use = false;
         if ((int)$p['excluded'] === 1 && empty($opt['include_marked'])) $use = false;
         if (!$done && empty($opt['include_unfinished'])) $use = false;
-        if (($opt['groups'] ?? null) !== null && !in_array($p['group'], $opt['groups'], true)) $use = false;   // group switched off
         $rated = count(array_filter($rows, fn($r) => $r['rated']));
         $sessions[] = [
             'id' => $id, 'external_id' => ($p['external_id'] ?? '') !== '' ? $p['external_id'] : null, 'group' => $p['group'], 'language' => $p['language'], 'started_at' => $p['started_at'],

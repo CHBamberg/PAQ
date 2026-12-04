@@ -382,7 +382,9 @@ function paq_code_uses(PDO $pdo): array {
         } catch (Throwable $e) { continue; }                           // table missing before setup.php has run
         foreach ($rows as $r) {
             $k = $r['person'];
-            $persons[$k] = ['code' => $r['access_code'], 'done' => ($persons[$k]['done'] ?? true) && $r['finished_at'] !== null];
+            $c = paq_normalise_code((string)$r['access_code']);
+            if ($c === '') continue;
+            $persons[$k] = ['code' => $c, 'done' => ($persons[$k]['done'] ?? true) && $r['finished_at'] !== null];
         }
     }
     $out = [];
