@@ -9,6 +9,7 @@ private/web_dir.txt
 private/config.local.ini
 public/private_path.php
 export/
+backups/
 /data/
 
 # Audio (created by scripts/, uploaded separately)
