@@ -269,7 +269,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
     $codeRows = paq_access_codes($cfg);
     try {
         foreach ($pdo->query('SELECT DISTINCT access_code FROM survey_sessions')->fetchAll(PDO::FETCH_COLUMN) as $ac) {
-            $code = (string)($ac ?? '');
+            $code = paq_normalise_code((string)($ac ?? ''));
             $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
             if (empty($opt['include_test']) && $isTest) continue;
             $groupNames[$code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)')] = true;
@@ -454,7 +454,7 @@ function paq_survey_report_data(PDO $pdo, array $cfg, array $opt): array {
         $started = $finished = 0;
         $includedPids = [];
         foreach ($st->fetchAll() as $s) {
-            $code = (string)($s['access_code'] ?? '');
+            $code = paq_normalise_code((string)($s['access_code'] ?? ''));
             $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
             $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
             if ($isTest && empty($opt['include_test'])) continue;
@@ -612,7 +612,7 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
     }
 
     $writeRow = function (array $s, ?array $p, array $ans) use ($out, $names, $clips, $listen, $qIds, $qTypes): void {
-        $code = (string)($s['access_code'] ?? '');
+        $code = paq_normalise_code((string)($s['access_code'] ?? ''));
         $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
         $presId = $p ? (int)$p['presentation_id'] : null;
         $cid = $p ? (int)$p['clip_id'] : null;
@@ -640,7 +640,7 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
     };
 
     foreach ($sessions as $s) {
-        $code = (string)($s['access_code'] ?? '');
+        $code = paq_normalise_code((string)($s['access_code'] ?? ''));
         $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
         $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
         if ($isTest && empty($opt['include_test'])) continue;
@@ -672,7 +672,7 @@ function survey_export_long_csv($out, PDO $pdo, array $cfg, array $opt = []): vo
         LEFT JOIN clips c ON c.clip_id = a.clip_id
         ORDER BY s.started_at, p.order_index, a.answer_id')->fetchAll();
     foreach ($rows as $r) {
-        $code = (string)($r['access_code'] ?? '');
+        $code = paq_normalise_code((string)($r['access_code'] ?? ''));
         $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
         $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
         if ($isTest && empty($opt['include_test'])) continue;

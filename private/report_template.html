@@ -56,8 +56,9 @@ select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6
 <p class="muted small" style="margin:8px 0 0">Create, edit, delete and configure groups in the admin area, tab <a href="admin.php?tab=groups" target="_top">Groups</a>. Add <code>&amp;lang=en</code> or <code>&amp;lang=de</code> to a link to set the start language.
 “started” counts every started session with the code, which is what the maximum refers to. </p>
 <!--ADMIN--></div>
-<h3>Overview</h3>
+<h3>PAQ overview</h3>
 <div class="kpis" id="kpis"></div>
+<div id="survey-kpis"></div>
 <h3>Demographics and listening situation (sessions included in the results)</h3>
 <div class="grid" id="demo"></div>
 <details class="panel"><summary>All sessions (one row each)</summary><div style="overflow-x:auto"><table id="t-people"></table></div></details>
@@ -123,11 +124,11 @@ if (D.groups_on !== null) {
   D.groups_on.forEach((g) => dlParams.append("g[]", g));
 }
 const dlQ = dlParams.toString() ? "&" + dlParams.toString() : "";
-let dlHtml = `<p><a href="report.php?download=ratings${esc(dlQ)}">ratings.csv</a> (one row per PAQ rating, with ISO coordinates and flags) · `
-  + `<a href="report.php?download=participants${esc(dlQ)}">participants.csv</a> (one row per PAQ participant, no browser string).</p>`;
+let dlHtml = `<p><b>PAQ:</b> <a href="report.php?download=ratings${esc(dlQ)}">paq_ratings.csv</a> (one row per PAQ rating, with ISO coordinates and flags) · `
+  + `<a href="report.php?download=participants${esc(dlQ)}">paq_participants.csv</a> (one row per PAQ participant, no browser string).</p>`;
 if (D.survey_modules && D.survey_modules.length) {
   dlHtml += `<p><b>Questionnaires:</b> ` + D.survey_modules.map((m) =>
-    `<a href="report.php?download=survey&amp;module=${encodeURIComponent(m.id)}${esc(dlQ)}">${esc(m.short_name)} (${esc(m.id)}.csv)</a>`
+    `<a href="report.php?download=survey&amp;module=${encodeURIComponent(m.id)}${esc(dlQ)}">${esc(m.short_name)} (survey_${esc(m.id)}.csv)</a>`
   ).join(" · ") + ` · <a href="report.php?download=survey_long${esc(dlQ)}">survey_long.csv</a> (all questionnaire answers, long format).</p>`;
 }
 dlHtml += `<p class="muted small">CSV exports follow the “include test groups” and “Groups” filters above (${D.options.include_test ? "test groups are currently <b>included</b>" : "test groups are currently <b>excluded</b>"}; unfinished, marked, and repeated rows remain in the CSVs with their status columns).</p>`;
@@ -135,8 +136,12 @@ $("#data-links").innerHTML = dlHtml;
 
 // questionnaire overview (filtered consistently by include_test, include_marked, include_unfinished, and Groups)
 if (!D.surveys || !D.surveys.length) {
+  $("#survey-kpis").innerHTML = "";
   $("#survey-results").innerHTML = '<div class="panel muted">No questionnaire modules configured.</div>';
 } else {
+  $("#survey-kpis").innerHTML = `<h3>Questionnaire overview</h3><div class="kpis">` + D.surveys.map((sv) =>
+    `<div class="kpi"><b>${sv.included}</b><span><a href="#s-surveys">${esc(sv.short_name)}</a> included (${sv.started} started, ${sv.finished} finished, ${sv.responses} responses)</span></div>`
+  ).join("") + `</div>`;
   $("#survey-results").innerHTML = D.surveys.map((sv) => {
     const kpis = `<div class="kpis" style="margin-bottom:10px">`
       + [[sv.started, "sessions started"], [sv.finished, "finished"], [sv.included, "included in results"], [sv.responses, "recording responses"]]

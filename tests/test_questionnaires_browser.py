@@ -335,3 +335,126 @@ def test_report_questionnaire_overview_browser_filters(env, pw):
         assert page.problems == []
     finally:
         ctx3.close()
+
+
+def test_admin_report_tab_paq_and_survey_test_groups_flow(env, pw):
+    """Admin Report tab iframe + top CSV link handle PAQ test group + survey test group, include_test toggle, and selecting only the survey group."""
+    setup_clips(env, ["paq", "example_survey"], n=1)
+    set_setting(env, "device.block_mobile", "false")
+    set_setting(env, "attention.enabled", "false")
+    set_setting(env, "stimuli.clips_per_participant", "1")
+    set_setting(env, "stimuli.require_full_play", "false")
+    set_setting(env, "modules.enabled", '["paq", "example_survey"]')
+
+    # Log into admin and create two test groups: pilot_test (PAQ) and survey_test (example_survey)
+    ctx, page = new_page(pw)
+    try:
+        page.goto(f"{env['url']}/admin.php")
+        page.fill("input[name=password]", "secret-pw")
+        page.press("input[name=password]", "Enter")
+        page.wait_for_selector("a[href='admin.php?tab=groups']")
+        page.goto(f"{env['url']}/admin.php?tab=groups")
+        page.wait_for_selector("input[name=name]")
+        for gname in ("pilot_test", "survey_test"):
+            page.fill("form.card input[name=name]", gname)
+            page.fill("form.card input[name=until]", "")
+            page.check("form.card input[name=test]")
+            with page.expect_navigation():
+                page.click("form.card button")
+        page.wait_for_selector("a[href*='admin.php?tab=groups&code=']")
+        import csv as _csv
+        rows = list(_csv.DictReader((env["priv"] / "access_codes.csv").open(encoding="utf-8")))
+        code_paq = next(r["code"] for r in rows if r["note"] == "pilot_test").replace("-", "")
+        code_srv = next(r["code"] for r in rows if r["note"] == "survey_test").replace("-", "")
+    finally:
+        ctx.close()
+
+    # Complete PAQ in pilot_test
+    c_paq, p_paq = new_page(pw)
+    try:
+        fill_intro_and_volume(p_paq, f"{env['url']}/?c={code_paq}&lang=en")
+        p_paq.wait_for_selector("ol.muted")
+        p_paq.click("#go")
+        p_paq.wait_for_selector("#paq")
+        for k in ["pleasant", "vibrant", "eventful", "chaotic", "annoying", "monotonous", "uneventful", "calm"]:
+            p_paq.check(f"input[name={k}][value='4']")
+        p_paq.click("#submit")
+        p_paq.wait_for_selector(".panel.part", timeout=10000)
+    finally:
+        c_paq.close()
+
+    # Complete example_survey in survey_test
+    c_srv, p_srv = new_page(pw)
+    try:
+        fill_intro_and_volume(p_srv, f"{env['url']}/?c={code_srv}&lang=en")
+        p_srv.wait_for_selector("ol.muted")
+        p_srv.click("#go")
+        p_srv.wait_for_selector("#paq")
+        for k in ["pleasant", "vibrant", "eventful", "chaotic", "annoying", "monotonous", "uneventful", "calm"]:
+            p_srv.check(f"input[name={k}][value='3']")
+        p_srv.click("#submit")
+        p_srv.wait_for_selector(".panel.part", timeout=10000)
+        p_srv.click("#go")
+        p_srv.wait_for_selector("input[name=sq_visit_purpose]")
+        p_srv.check("input[name=sq_visit_purpose][value=rest]")
+        p_srv.check("input[name=sq_noticed_sounds][value=birds]")
+        p_srv.check("input[name=sq_comfort][value='5']")
+        p_srv.fill("#sq-notes", "Survey test group note")
+        p_srv.click("#submit")
+        p_srv.wait_for_function("document.querySelector('h1') && /thank|dank/i.test(document.querySelector('h1').textContent)", timeout=10000)
+    finally:
+        c_srv.close()
+
+    # Open admin.php?tab=report (with iframe#rep-frame)
+    ctx2, page = new_page(pw)
+    try:
+        page.goto(f"{env['url']}/admin.php")
+        page.fill("input[name=password]", "secret-pw")
+        page.press("input[name=password]", "Enter")
+        page.wait_for_selector("a[href='admin.php?tab=report']")
+        page.goto(f"{env['url']}/admin.php?tab=report")
+        page.wait_for_selector("iframe#rep-frame")
+        frame = page.frame_locator("iframe#rep-frame")
+        frame.locator("#survey-kpis").wait_for()
+
+        # Filter OFF: neither pilot_test nor survey_test in Groups list or Questionnaire overview, and top CSV excludes survey_test
+        assert frame.locator("#opts input[name='g[]'][value='survey_test']").count() == 0
+        assert "Survey test group note" not in frame.locator("#survey-results").inner_text()
+        top_href_off = page.locator("a.survey-csv").first.get_attribute("href")
+        csv_off = page.request.get(f"{env['url']}/{top_href_off}").text()
+        assert "Survey test group note" not in csv_off
+
+        # Toggle include_test ON inside iframe -> both pilot_test and survey_test appear, top CSV link updates
+        frame.locator("#opts input[name=include_test]").check()
+        frame.locator("#opts input[name='g[]'][value='survey_test']").wait_for()
+        assert frame.locator("#opts input[name='g[]'][value='pilot_test']").is_checked()
+        assert frame.locator("#opts input[name='g[]'][value='survey_test']").is_checked()
+        assert "Survey test group note" in frame.locator("#survey-results").inner_text()
+        assert "Example Survey included" in frame.locator("#survey-kpis").inner_text()
+
+        top_href_on = page.locator("a.survey-csv").first.get_attribute("href")
+        assert "include_test=1" in top_href_on
+        csv_on = page.request.get(f"{env['url']}/{top_href_on}").text()
+        assert "Survey test group note" in csv_on
+
+        # Select ONLY survey_test inside iframe -> survey overview & top CSV still return survey_test
+        for box in frame.locator("#opts input[name='g[]']").all():
+            val = box.get_attribute("value")
+            if val != "survey_test" and box.is_checked():
+                box.uncheck()
+                break
+        # Uncheck any remaining non-survey_test groups cleanly
+        while True:
+            others = [b for b in frame.locator("#opts input[name='g[]']:checked").all() if b.get_attribute("value") != "survey_test"]
+            if not others:
+                break
+            others[0].uncheck()
+        frame.locator("#survey-results").wait_for()
+        assert "Survey test group note" in frame.locator("#survey-results").inner_text()
+        top_href_sel = page.locator("a.survey-csv").first.get_attribute("href")
+        assert "gsel=1" in top_href_sel and "survey_test" in top_href_sel
+        csv_sel = page.request.get(f"{env['url']}/{top_href_sel}").text()
+        assert "Survey test group note" in csv_sel
+        assert page.problems == []
+    finally:
+        ctx2.close()

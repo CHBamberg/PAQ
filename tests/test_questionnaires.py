@@ -627,6 +627,23 @@ def test_report_test_group_filter_groups_list_and_csv_consistency(env):
     assert (sv_test["started"], sv_test["finished"], sv_test["included"], sv_test["responses"]) == (1, 1, 1, 1)
     assert d_test_only["kpi"]["ratings"] == 1  # only the 1 PAQ rating from the mixed-module test session
 
+    # Legacy pre-presentation_id survey rows (presentation_id/clip_id NULL) are still surfaced in overview & CSV
+    with sqlite3.connect(env["db"]) as c:
+        c.execute(
+            "INSERT INTO survey_sessions (participant_id, module_id, person_id, access_code, language, started_at, finished_at, stop_reason, config_version) "
+            "VALUES ('LEGACY-S1', 'example_survey', 'LEGACY-S1', ?, 'en', '2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z', 'completed', '1.0')",
+            (code_norm.lower(),),
+        )
+        c.execute(
+            "INSERT INTO survey_answers (participant_id, module_id, presentation_id, clip_id, question_id, answer_text, submitted_at) "
+            "VALUES ('LEGACY-S1', 'example_survey', NULL, NULL, 'visit_purpose', 'commute', '2026-01-01T00:01:00Z')"
+        )
+    d_leg = rep_json("?gsel=1&g[]=Survey%20Normal")
+    sv_leg = next(s for s in d_leg["surveys"] if s["id"] == "example_survey")
+    assert (sv_leg["started"], sv_leg["finished"], sv_leg["included"], sv_leg["responses"]) == (2, 2, 2, 2)
+    leg_csv = list(csv.DictReader(io.StringIO(op.open(f"{env['url']}/report.php?download=survey&module=example_survey").read().decode("utf-8-sig"))))
+    assert any(r["participant_id"] == "LEGACY-S1" and r["group"] == "Survey Normal" and r["visit_purpose"] == "commute" for r in leg_csv)
+
     for dl in ("ratings", "participants", "survey&module=example_survey", "survey_long"):
         rows = list(csv.DictReader(io.StringIO(op.open(f"{env['url']}/report.php?download={dl}&include_test=1").read().decode("utf-8-sig"))))
         groups_seen = {r["group"] for r in rows}
