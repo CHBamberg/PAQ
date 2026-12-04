@@ -265,7 +265,7 @@ function rgt_report_html(array $cfg, PDO $pdo, array $opt): string {
 // ------------------------------------------------------------------ CSV exports
 
 /** One row per answered triad. */
-function rgt_export_constructs($out, PDO $pdo, array $cfg): void {
+function rgt_export_constructs($out, PDO $pdo, array $cfg, array $opt = []): void {
     $d = rgt_report_load($pdo, $cfg);
     $flagsOf = rgt_session_flags($cfg, $pdo);
     $fn = fn($id) => $id === null ? '' : ($d['clips'][(int)$id] ?? $id);
@@ -274,6 +274,8 @@ function rgt_export_constructs($out, PDO $pdo, array $cfg): void {
         'similarity_score', 'similarity_backend', 'judged_new', 'same_as', 'revised_similarity_pole', 'revised_contrast_pole', 'interviewer_note',
         'rt_ms', 'n_plays', 'hints_shown', 'answer_language', 'session_flags']);
     foreach ($d['participants'] as $p) {
+        if (!empty($p['is_test']) && empty($opt['include_test'])) continue;
+        if (($opt['groups'] ?? null) !== null && !in_array((string)$p['group'], $opt['groups'], true)) continue;
         $flags = implode(' | ', $flagsOf[$p['participant_id']] ?? []);
         foreach ($p['rows'] as $r) {
             paq_csv_row($out, [$p['participant_id'], $p['person_id'], $p['external_id'] ?? '', $p['group'], $p['mode'], $p['language'], $p['excluded'], $p['finished_at'] ? 1 : 0, $r['order_index'],
@@ -286,7 +288,7 @@ function rgt_export_constructs($out, PDO $pdo, array $cfg): void {
 }
 
 /** One row per session (no user agent, no configuration snapshot). */
-function rgt_export_participants($out, PDO $pdo, array $cfg): void {
+function rgt_export_participants($out, PDO $pdo, array $cfg, array $opt = []): void {
     $d = rgt_report_load($pdo, $cfg);
     $an = rgt_session_info($cfg, $pdo);
     $cols = ['participant_id', 'person_id', 'external_id', 'group', 'mode', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason', 'headphones_model', 'listening_device',
@@ -294,6 +296,8 @@ function rgt_export_participants($out, PDO $pdo, array $cfg): void {
         'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_triads', 'n_constructs', 'minutes', 'flags']));
     foreach ($d['participants'] as $p) {
+        if (!empty($p['is_test']) && empty($opt['include_test'])) continue;
+        if (($opt['groups'] ?? null) !== null && !in_array((string)$p['group'], $opt['groups'], true)) continue;
         paq_csv_row($out, array_merge(array_map(fn($c) => $p[$c] ?? '', $cols),
             [count($p['rows']), count(array_filter($p['rows'], fn($r) => $r['construct_id'])), $an[$p['participant_id']]['dur_min'] ?? '', implode(' | ', $an[$p['participant_id']]['flags'] ?? [])]));
     }

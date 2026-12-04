@@ -107,9 +107,6 @@ document.querySelectorAll("#opts input").forEach((el) => el.addEventListener("ch
 // CSV export links propagate active test-group and group filters
 const dlParams = new URLSearchParams();
 if (D.options.include_test) dlParams.set("include_test", "1");
-if (D.options.include_marked) dlParams.set("include_marked", "1");
-if (D.options.include_unfinished) dlParams.set("include_unfinished", "1");
-if (D.options.include_repeats) dlParams.set("include_repeats", "1");
 if (D.groups_on !== null) {
   dlParams.set("gsel", "1");
   D.groups_on.forEach((g) => dlParams.append("g[]", g));
@@ -122,7 +119,7 @@ if (D.survey_modules && D.survey_modules.length) {
     `<a href="report.php?download=survey&amp;module=${encodeURIComponent(m.id)}${esc(dlQ)}">${esc(m.short_name)} (${esc(m.id)}.csv)</a>`
   ).join(" · ") + ` · <a href="report.php?download=survey_long${esc(dlQ)}">survey_long.csv</a> (all questionnaire answers, long format).</p>`;
 }
-dlHtml += `<p class="muted small">CSV exports follow the “include test groups” and “Groups” filters above (${D.options.include_test ? "test groups are currently <b>included</b>" : "test groups are currently <b>excluded</b>"}).</p>`;
+dlHtml += `<p class="muted small">CSV exports follow the “include test groups” and “Groups” filters above (${D.options.include_test ? "test groups are currently <b>included</b>" : "test groups are currently <b>excluded</b>"}; unfinished, marked, and repeated rows remain in the CSVs with their status columns).</p>`;
 $("#data-links").innerHTML = dlHtml;
 
 // warnings
