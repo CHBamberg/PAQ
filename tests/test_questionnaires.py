@@ -428,3 +428,104 @@ def test_survey_group_counts_dedup_and_report_visibility(env):
         assert c.execute("SELECT COUNT(*) FROM survey_sessions WHERE access_code = ?", (code_b,)).fetchone()[0] == 1
 
 
+def test_delete_group_rolls_back_on_survey_delete_failure(env):
+    """Real SQL errors during survey_* deletion roll back the outer transaction and preserve group + sessions."""
+    with sqlite3.connect(env["db"]) as c:
+        cid = c.execute("SELECT clip_id FROM clips ORDER BY clip_id LIMIT 1").fetchone()[0]
+        c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'example_survey')", (cid,))
+        c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'paq')", (cid,))
+    set_setting(env, "modules.enabled", ["paq", "example_survey"])
+    set_setting(env, "stimuli.clips_per_participant", 1)
+    set_setting(env, "stimuli.require_full_play", False)
+
+    op = admin(env)
+    ghtml = op.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+    op.open(urllib.request.Request(f"{env['url']}/admin.php?tab=groups", data=urllib.parse.urlencode({
+        "csrf": _csrf(ghtml), "action": "add_group", "name": "Rollback Group", "max": "0", "until": "",
+    }).encode())).read()
+    code_r = next(k for k, v in _report_codes(op, env).items() if v["group"] == "Rollback Group")
+
+    # Create both PAQ and survey data in Rollback Group
+    st, paq_s = call(env, "session", "POST", {"access_code": code_r, "language": "en"})
+    assert st == 200
+    st, s_s = call(env, "session", "POST", {"module": "example_survey", "access_code": code_r, "language": "en"})
+    assert st == 200
+    st, nxt = call(env, f"next&pid={s_s['participant_id']}")
+    assert st == 200
+    pres_id = nxt["item"]["presentation_id"]
+    assert call(env, "play", "POST", {"participant_id": s_s["participant_id"], "presentation_id": pres_id, "event": "play"})[0] == 200
+    assert call(env, "play", "POST", {"participant_id": s_s["participant_id"], "presentation_id": pres_id, "event": "ended"})[0] == 200
+    assert call(env, "response", "POST", {
+        "participant_id": s_s["participant_id"], "presentation_id": pres_id,
+        "answers": {"visit_purpose": "rest", "noticed_sounds": ["birds"], "comfort": 4},
+    })[0] == 200
+
+    # Induce a real SQL failure on survey_answers deletion
+    with sqlite3.connect(env["db"]) as c:
+        c.execute("CREATE TRIGGER block_survey_answer_del BEFORE DELETE ON survey_answers BEGIN SELECT RAISE(ABORT, 'simulated delete failure'); END;")
+
+    try:
+        ghtml = op.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+        res = op.open(urllib.request.Request(f"{env['url']}/admin.php?tab=groups", data=urllib.parse.urlencode({
+            "csrf": _csrf(ghtml), "action": "delete_group", "code": code_r, "with_sessions": "1", "understood": "1",
+        }).encode())).read().decode()
+        assert "Not done" in res and "simulated delete failure" in res
+
+        # Group code and ALL PAQ + survey rows must remain intact (no partial deletion)
+        assert code_r in _report_codes(op, env)
+        with sqlite3.connect(env["db"]) as c:
+            assert c.execute("SELECT COUNT(*) FROM participants WHERE access_code = ?", (code_r,)).fetchone()[0] == 1
+            assert c.execute("SELECT COUNT(*) FROM survey_sessions WHERE access_code = ?", (code_r,)).fetchone()[0] == 1
+            assert c.execute("SELECT COUNT(*) FROM survey_answers WHERE participant_id = ?", (s_s["participant_id"],)).fetchone()[0] == 4
+    finally:
+        with sqlite3.connect(env["db"]) as c:
+            c.execute("DROP TRIGGER IF EXISTS block_survey_answer_del")
+
+    # Once the trigger is removed, deletion succeeds cleanly
+    ghtml = op.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+    res_ok = op.open(urllib.request.Request(f"{env['url']}/admin.php?tab=groups", data=urllib.parse.urlencode({
+        "csrf": _csrf(ghtml), "action": "delete_group", "code": code_r, "with_sessions": "1", "understood": "1",
+    }).encode())).read().decode()
+    assert "Group and its sessions deleted" in res_ok
+    assert code_r not in _report_codes(op, env)
+
+
+def test_delete_group_succeeds_when_survey_tables_missing(tmp_path):
+    """paq_delete_access_code skips missing survey_* tables cleanly on pre-survey DBs."""
+    priv = tmp_path / "private"
+    priv.mkdir()
+    db_file = tmp_path / "study.sqlite"
+    codes_file = priv / "access_codes.csv"
+    codes_file.write_text("code,max_uses,valid_until,note,test\nOLDGROUP,0,,Legacy,0\n", encoding="utf-8")
+    with sqlite3.connect(db_file) as c:
+        c.executescript(
+            "CREATE TABLE participants (participant_id TEXT PRIMARY KEY, access_code TEXT, person_id TEXT, finished_at TEXT);"
+            "CREATE TABLE presentations (presentation_id INTEGER PRIMARY KEY, participant_id TEXT, repeat_of INTEGER);"
+            "CREATE TABLE play_events (event_id INTEGER PRIMARY KEY, presentation_id INTEGER);"
+            "CREATE TABLE interview_steps (step_id INTEGER PRIMARY KEY, presentation_id INTEGER);"
+            "CREATE TABLE scale_answers (answer_id INTEGER PRIMARY KEY, presentation_id INTEGER);"
+            "CREATE TABLE ratings (rating_id INTEGER PRIMARY KEY, presentation_id INTEGER);"
+            "CREATE TABLE rgt_participants (participant_id TEXT PRIMARY KEY, access_code TEXT, person_id TEXT, finished_at TEXT);"
+            "CREATE TABLE rgt_triads (triad_id INTEGER PRIMARY KEY, participant_id TEXT);"
+            "CREATE TABLE rgt_constructs (construct_id INTEGER PRIMARY KEY, participant_id TEXT, nearest_construct INTEGER);"
+            "CREATE TABLE rgt_play_events (event_id INTEGER PRIMARY KEY, triad_id INTEGER);"
+            "CREATE TABLE rgt_responses (response_id INTEGER PRIMARY KEY, triad_id INTEGER);"
+            "CREATE TABLE rgt_judgements (judgement_id INTEGER PRIMARY KEY, construct_id INTEGER);"
+            "INSERT INTO participants VALUES ('P1', 'OLDGROUP', 'P1', NULL);"
+        )
+    php = (
+        f"require '{ROOT}/private/lib/config.php';"
+        f"require '{ROOT}/private/lib/core.php';"
+        f"$cfg = ['_private_dir' => '{priv}', 'access' => ['codes_file' => 'access_codes.csv']];"
+        f"$pdo = new PDO('sqlite:{db_file}');"
+        f"$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);"
+        f"paq_delete_access_code($cfg, $pdo, 'OLDGROUP', true);"
+    )
+    r = subprocess.run(["php", "-r", php], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    with sqlite3.connect(db_file) as c:
+        assert c.execute("SELECT COUNT(*) FROM participants").fetchone()[0] == 0
+    assert "OLDGROUP" not in codes_file.read_text(encoding="utf-8")
+
+
+

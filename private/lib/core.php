@@ -292,6 +292,18 @@ function paq_update_access_code(array $cfg, string $code, string $note, int $max
     });
 }
 
+/** True if $table exists in the current SQLite or MySQL database. */
+function paq_table_exists(PDO $pdo, string $table): bool {
+    if (paq_is_sqlite($pdo)) {
+        $st = $pdo->prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+        $st->execute([$table]);
+        return (bool)$st->fetchColumn();
+    }
+    $st = $pdo->prepare('SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
+    $st->execute([$table]);
+    return (bool)$st->fetchColumn();
+}
+
 /** Remove a code. Refused if sessions were started with it (they would lose their group); end such a group with "valid until" instead. */
 function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSessions = false): void {
     $want = paq_normalise_code($code);
@@ -320,15 +332,15 @@ function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSe
             $pdo->exec("DELETE FROM rgt_constructs WHERE participant_id IN ($rp)");
             $pdo->exec("DELETE FROM rgt_triads WHERE participant_id IN ($rp)");
             $pdo->exec("DELETE FROM rgt_participants WHERE access_code = " . $pdo->quote($want));
-            // generic survey sessions of the group
+            // generic survey sessions of the group (skip only when the table genuinely does not exist)
             $sp = "SELECT participant_id FROM survey_sessions WHERE access_code = " . $pdo->quote($want);
             $spr = "SELECT presentation_id FROM survey_presentations WHERE participant_id IN ($sp)";
-            try {
-                $pdo->exec("DELETE FROM survey_play_events WHERE presentation_id IN ($spr)");
-                $pdo->exec("DELETE FROM survey_answers WHERE participant_id IN ($sp)");
-                $pdo->exec("DELETE FROM survey_presentations WHERE participant_id IN ($sp)");
+            if (paq_table_exists($pdo, 'survey_sessions')) {
+                if (paq_table_exists($pdo, 'survey_play_events')) $pdo->exec("DELETE FROM survey_play_events WHERE presentation_id IN ($spr)");
+                if (paq_table_exists($pdo, 'survey_answers')) $pdo->exec("DELETE FROM survey_answers WHERE participant_id IN ($sp)");
+                if (paq_table_exists($pdo, 'survey_presentations')) $pdo->exec("DELETE FROM survey_presentations WHERE participant_id IN ($sp)");
                 $pdo->exec("DELETE FROM survey_sessions WHERE access_code = " . $pdo->quote($want));
-            } catch (Throwable $e) { /* survey tables missing before setup.php has run */ }
+            }
             paq_commit($pdo);
         } catch (Throwable $e) {
             paq_rollback($pdo);
