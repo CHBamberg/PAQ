@@ -118,6 +118,18 @@ function adm_clip_step_error(array $mods, array $on): ?string {
     return null;
 }
 
+/** Error text if a survey module has no associated recordings (clip_use / group_clips), else null. */
+function adm_survey_clip_error(PDO $pdo, array $cfg, array $mods, array $on, ?string $gcode = null): ?string {
+    $checkCfg = $cfg + ['_gcode' => $gcode ?? ''];
+    foreach ($on as $id) {
+        if (($mods[$id]['kind'] ?? '') !== 'survey') continue;
+        if (!platform_clip_ids($pdo, $checkCfg, $id)) {
+            return "{$mods[$id]['name']} has no recordings associated: assign at least one recording in Clips first.";
+        }
+    }
+    return null;
+}
+
 /** Note shown when the interview is ticked without the PAQ module (the interview runs on the PAQ clip pages). */
 function adm_modules_help(): string {
     return '<p class="help">If several modules are ticked, participants do them one after the other in the order of the position numbers (smaller first). The <b>interview</b>, <b>PRSS-SF</b> and <b>ROS</b> are no blocks of their own: they appear on the page of each PAQ clip (the player stays), in the order of the position numbers, relative to the PAQ rating and to each other. They need the PAQ module. Consent, questions about the person, listening situation and volume are asked once.</p>';
@@ -127,6 +139,7 @@ function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
     $mods = platform_modules($cfg0['_private_dir']);
     $on = adm_posted_modules($mods, $post);
     if ($e = adm_clip_step_error($mods, $on)) return [false, $e];
+    if ($e = adm_survey_clip_error($pdo, $cfg0, $mods, $on)) return [false, $e];
     platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on]);
     $msg = $on ? 'Modules saved: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.') : 'All modules are off now: participants see a notice.';
     return [true, $msg];
@@ -144,7 +157,7 @@ function adm_clips(PDO $pdo): array {
 
 /** Modules that use recordings (manifest content contains "clips"): id => manifest. */
 function adm_clip_modules(array $cfg): array {
-    return array_filter(platform_modules($cfg['_private_dir']), fn($m) => in_array('clips', $m['content'], true));
+    return array_filter(platform_modules($cfg['_private_dir']), fn($m) => ($m['kind'] ?? '') === 'survey' || in_array('clips', $m['content'], true));
 }
 
 /** Audio files in the audio folder (.flac / .wav), sorted by name. */

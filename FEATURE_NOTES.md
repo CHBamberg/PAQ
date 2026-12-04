@@ -326,7 +326,7 @@ python -m pytest tests -q
 
 1. **Copy the template:** Copy `private/modules/example_survey/` to `private/modules/<id>/` (where `<id>` matches `/^[a-z][a-z0-9_-]{0,39}$/i`).
 2. **Edit `private/modules/<id>/module.json`** (JSON only):
-   - Set `"id": "<id>"` (must match the folder name), `"kind": "survey"`, `"status": "ready"`, `"default_enabled": false` (or `true`).
+   - Set `"id": "<id>"` (must match the folder name), `"kind": "survey"`, `"status": "ready"`, `"default_enabled": false` (or `true`), `"content": ["clips", "texts"]`.
    - Define `"questions"` (non-empty array). Supported question types:
      - `"text"`: free text (`"required": true|false`, optional `"max_length"` `1..4000` default `500`, optional `"multiline": true|false`).
      - `"single"`: single choice (`"required": true|false`, `"options": ["opt1", "opt2", ...]`).
@@ -342,12 +342,14 @@ python -m pytest tests -q
    - Optional key: `"<id>_intro"` (intro paragraph).
 4. **Add more languages (`private/modules/<id>/texts/<lang>.json`):**
    - Any additional `<lang>.json` is discovered automatically and offered **only when** its JSON is valid and contains all required keys as non-empty strings (`<= 4000` chars), subject to `study.languages` in `config.ini` / Admin > Settings. Incomplete/invalid non-English files are skipped (reasons shown in Admin > Modules) without blocking the module.
-5. **Enable & order:** Enable the module globally in Admin > Modules or per group in Admin > Groups.
-6. **Export:** Download wide CSV (`report.php?download=survey&module=<id>`, also linked in Admin > Report) or long CSV (`report.php?download=survey_long`), both formula-injection-safe via `paq_csv_safe()`.
+5. **Associate recordings, enable & order:**
+   - Questionnaires are **recording-based**: assign at least one recording in Admin > Clips (or Group > Clips) before enabling the module. Enabling a `survey` module without recordings is blocked in Admin > Modules and Admin > Groups, and `POST session` rejects sessions without eligible recordings (`503 no_clips`).
+   - Participants listen to each assigned recording (respecting `stimuli.require_full_play`, `stimuli.clips_per_participant`, `stimuli.randomise_order`, and `access.min_play_fraction`) and submit the questionnaire once per recording.
+6. **Export:** Download wide CSV (`report.php?download=survey&module=<id>`, also linked in Admin > Report) or long CSV (`report.php?download=survey_long`), both including `order_index`, `clip_id`, `filename`, `listen_s`, demographics, ISO metadata, and formula-injection-safe answers via `paq_csv_safe()`.
 
 ### Data model & files changed
 
-- `private/schema.sqlite.sql`, `private/schema.mysql.sql`, `private/setup.php` — `survey_sessions` and `survey_answers` tables (`UNIQUE(participant_id, question_id)`), plus `--reset-data` support.
+- `private/schema.sqlite.sql`, `private/schema.mysql.sql`, `private/setup.php` — `survey_sessions`, `survey_presentations`, `survey_play_events`, and `survey_answers` tables (`UNIQUE(participant_id, presentation_id, question_id)`), plus idempotent migrations and `--reset-data` support.
 - `private/lib/platform.php` — `platform_survey_inspect()`, `platform_modules()` validation, `platform_module_texts()` filtering invalid/incomplete survey languages.
 - `private/lib/survey_api.php`, `public/api.php` — `survey_serve()`, `survey_public_config()`, `survey_validate_answers()`, `survey_sessions` lookup for `pidForGroup`, `follow_up_person()`, and `external_id()`.
 - `private/lib/config.php`, `private/lib/rgt.php` — `module_kinds` in public config.

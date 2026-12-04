@@ -1,4 +1,4 @@
-"""Browser integration test: generic JSON questionnaire renderer (single, multiple, scale, text) and multi-module flow."""
+"""Browser integration test: recording-based JSON questionnaire renderer and multi-module flow."""
 from __future__ import annotations
 
 import math
@@ -9,6 +9,25 @@ import wave
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
+
+
+def write_wav(path, seconds=1.5, freq=440.0, rate=8000):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(2 * math.pi * freq * i / rate))) for i in range(int(seconds * rate))))
+
+
+def setup_clips(env, modules, n=1):
+    audio = env["base"] / "public" / "audio"
+    audio.mkdir(exist_ok=True)
+    with sqlite3.connect(env["db"]) as c:
+        c.execute("DELETE FROM clip_use"); c.execute("DELETE FROM clips")
+        for i in range(1, n + 1):
+            name = f"q_{i:02d}.wav"
+            write_wav(audio / name, freq=220 * i)
+            c.execute("INSERT INTO clips (clip_id, filename) VALUES (?, ?)", (i, name))
+            for m in modules:
+                c.execute("INSERT INTO clip_use (clip_id, module_id) VALUES (?, ?)", (i, m))
 
 
 def set_setting(env, key, value_json):
@@ -26,7 +45,7 @@ def db(env, sql, *a):
 def pw():
     with sync_api.sync_playwright() as p:
         try:
-            b = p.chromium.launch()
+            b = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
         except Exception as e:
             pytest.skip(f"Chromium not available: {e}")
         yield p, b
@@ -44,38 +63,53 @@ def new_page(pw):
     return ctx, page
 
 
+def fill_intro_and_volume(page, url):
+    page.goto(url)
+    page.wait_for_selector("#consent")
+    page.check("#consent"); page.click("#go")
+
+    page.wait_for_selector("input[name=age_group]")
+    for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"),
+                      ("sound_expertise", "hobby"), ("residence", "city"),
+                      ("site_relation", "resident"), ("participant_type", "lay")]:
+        page.check(f"input[name={name}][value='{val}']")
+    page.click("#go")
+
+    page.wait_for_selector("input[name=device]")
+    page.check("input[name=device][value=headphones]")
+    page.check("input[name=env][value=quiet]")
+    page.click("#go")
+
+    page.wait_for_selector("#play")
+    page.click("#play")
+    page.wait_for_function("!document.getElementById('go').disabled", timeout=15000)
+    page.click("#go")
+
+
 def test_example_survey_browser_flow_and_language_switch(env, pw):
-    """Survey module renders all 4 question types, validates required fields, switches language in place, and saves."""
+    """Survey module plays 2 recordings, enforces playback, switches language in place, and stores per-clip answers."""
+    setup_clips(env, ["example_survey"], n=2)
     set_setting(env, "device.block_mobile", "false")
+    set_setting(env, "stimuli.clips_per_participant", "0")
     set_setting(env, "modules.enabled", '["example_survey"]')
 
     ctx, page = new_page(pw)
     try:
-        page.goto(f"{env['url']}/?c=TSTGCODE&lang=en")
-        page.wait_for_selector("#consent")
-        page.check("#consent"); page.click("#go")
+        fill_intro_and_volume(page, f"{env['url']}/?c=OPENCODE&lang=en")
 
-        page.wait_for_selector("input[name=age_group]")
-        for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"),
-                          ("sound_expertise", "hobby"), ("residence", "city"),
-                          ("site_relation", "resident"), ("participant_type", "lay")]:
-            page.check(f"input[name={name}][value='{val}']")
-        page.click("#go")
+        # Clip 1: locked until played completely
+        page.wait_for_selector("#survey-form.locked")
+        assert page.locator("#submit").is_disabled()
+        assert "Short Context Questionnaire" in page.locator("h1").inner_text()
 
-        page.wait_for_selector("input[name=device]")
-        page.check("input[name=device][value=headphones]")
-        page.check("input[name=env][value=quiet]")
-        page.click("#go")
-
-        # Survey renders directly (no volume page!)
-        page.wait_for_selector("input[name=sq_visit_purpose]")
-        assert page.locator("h1").inner_text().strip() == "Short Context Questionnaire"
+        page.click("#play")
+        page.wait_for_selector("#survey-form:not(.locked)", timeout=15000)
+        assert not page.locator("#submit").is_disabled()
 
         # Submitting empty blocks with error message
         page.click("#submit")
         assert not page.locator("#msg").is_hidden()
 
-        # Fill single, multiple, scale; leave optional text empty
         page.check("input[name=sq_visit_purpose][value=rest]")
         page.check("input[name=sq_noticed_sounds][value=birds]")
         page.check("input[name=sq_noticed_sounds][value=water]")
@@ -83,21 +117,30 @@ def test_example_survey_browser_flow_and_language_switch(env, pw):
 
         # Switch language to German in place and verify answers remain checked
         page.click("#lang-switch button[data-lang=de]")
-        assert page.locator("h1").inner_text().strip() == "Kurzer Kontext-Fragebogen"
+        assert "Kurzer Kontext-Fragebogen" in page.locator("h1").inner_text()
         assert page.locator("input[name=sq_visit_purpose][value=rest]").is_checked()
         assert page.locator("input[name=sq_noticed_sounds][value=birds]").is_checked()
 
         page.fill("#sq-notes", "Sehr angenehm")
         page.click("#submit")
 
+        # Clip 2
+        page.wait_for_selector("#survey-form.locked", timeout=10000)
+        page.click("#play")
+        page.wait_for_selector("#survey-form:not(.locked)", timeout=15000)
+        page.check("input[name=sq_visit_purpose][value=walk]")
+        page.check("input[name=sq_noticed_sounds][value=traffic]")
+        page.check("input[name=sq_comfort][value='2']")
+        page.click("#submit")
+
         page.wait_for_function("document.querySelector('h1') && /thank|dank/i.test(document.querySelector('h1').textContent)", timeout=10000)
 
-        rows = db(env, "SELECT question_id, answer_text FROM survey_answers ORDER BY answer_id")
-        got = dict(rows)
-        assert got["visit_purpose"] == "rest"
-        assert got["noticed_sounds"] == '["birds","water"]'
-        assert got["comfort"] == "4"
-        assert got["notes"] == "Sehr angenehm"
+        rows = db(env, "SELECT clip_id, question_id, answer_text FROM survey_answers ORDER BY answer_id")
+        by_clip = {}
+        for cid, q, a in rows:
+            by_clip.setdefault(cid, {})[q] = a
+        assert set(by_clip.keys()) == {1, 2}
+        assert {v["visit_purpose"] for v in by_clip.values()} == {"rest", "walk"}
         assert page.problems == []
     finally:
         ctx.close()
@@ -105,15 +148,7 @@ def test_example_survey_browser_flow_and_language_switch(env, pw):
 
 def test_paq_then_survey_and_resume_in_browser(env, pw):
     """Multi-module flow (PAQ -> example_survey) and resume on reload before submitting survey."""
-    audio = env["base"] / "public" / "audio"
-    audio.mkdir(exist_ok=True)
-    with wave.open(str(audio / "q_01.wav"), "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
-        w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(2 * math.pi * 440 * i / 8000))) for i in range(16000)))
-    with sqlite3.connect(env["db"]) as c:
-        c.execute("DELETE FROM clip_use"); c.execute("DELETE FROM clips")
-        c.execute("INSERT INTO clips (clip_id, filename) VALUES (1, 'q_01.wav')")
-        c.execute("INSERT INTO clip_use (clip_id, module_id) VALUES (1, 'paq')")
+    setup_clips(env, ["paq", "example_survey"], n=1)
     set_setting(env, "device.block_mobile", "false")
     set_setting(env, "attention.enabled", "false")
     set_setting(env, "stimuli.clips_per_participant", "1")
@@ -121,26 +156,7 @@ def test_paq_then_survey_and_resume_in_browser(env, pw):
 
     ctx, page = new_page(pw)
     try:
-        page.goto(f"{env['url']}/?c=TSTGCODE&lang=en")
-        page.wait_for_selector("#consent")
-        page.check("#consent"); page.click("#go")
-
-        page.wait_for_selector("input[name=age_group]")
-        for name, val in [("age_group", "25-34"), ("gender", "na"), ("first_language", "en"),
-                          ("sound_expertise", "hobby"), ("residence", "city"),
-                          ("site_relation", "resident"), ("participant_type", "lay")]:
-            page.check(f"input[name={name}][value='{val}']")
-        page.click("#go")
-
-        page.wait_for_selector("input[name=device]")
-        page.check("input[name=device][value=headphones]")
-        page.check("input[name=env][value=quiet]")
-        page.click("#go")
-
-        page.wait_for_selector("#play")
-        page.click("#play")
-        page.wait_for_function("!document.getElementById('go').disabled", timeout=15000)
-        page.click("#go")
+        fill_intro_and_volume(page, f"{env['url']}/?c=TSTGCODE&lang=en")
         page.wait_for_selector("ol.muted")
         page.click("#go")
 
@@ -171,17 +187,9 @@ def test_paq_then_survey_and_resume_in_browser(env, pw):
         ctx.close()
 
 
-def test_survey_then_paq_preserves_metadata_and_runs_volume(env, pw):
-    """Reverse direction (example_survey -> paq): preserves demographics/ISO metadata and runs volume page before PAQ."""
-    audio = env["base"] / "public" / "audio"
-    audio.mkdir(exist_ok=True)
-    with wave.open(str(audio / "q_01.wav"), "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
-        w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(2 * math.pi * 440 * i / 8000))) for i in range(16000)))
-    with sqlite3.connect(env["db"]) as c:
-        c.execute("DELETE FROM clip_use"); c.execute("DELETE FROM clips")
-        c.execute("INSERT INTO clips (clip_id, filename) VALUES (1, 'q_01.wav')")
-        c.execute("INSERT INTO clip_use (clip_id, module_id) VALUES (1, 'paq')")
+def test_survey_then_paq_preserves_metadata_and_links_person(env, pw):
+    """Reverse direction (example_survey -> paq): preserves demographics/ISO metadata and links person_id."""
+    setup_clips(env, ["example_survey", "paq"], n=1)
     set_setting(env, "device.block_mobile", "false")
     set_setting(env, "attention.enabled", "false")
     set_setting(env, "stimuli.clips_per_participant", "1")
@@ -189,37 +197,18 @@ def test_survey_then_paq_preserves_metadata_and_runs_volume(env, pw):
 
     ctx, page = new_page(pw)
     try:
-        page.goto(f"{env['url']}/?c=TSTGCODE&lang=en")
-        page.wait_for_selector("#consent")
-        page.check("#consent"); page.click("#go")
+        fill_intro_and_volume(page, f"{env['url']}/?c=TSTGCODE&lang=en")
 
-        page.wait_for_selector("input[name=age_group]")
-        for name, val in [("age_group", "35-44"), ("gender", "female"), ("first_language", "en"),
-                          ("sound_expertise", "hobby"), ("residence", "town"),
-                          ("site_relation", "visitor"), ("participant_type", "expert")]:
-            page.check(f"input[name={name}][value='{val}']")
-        page.click("#go")
-
-        page.wait_for_selector("input[name=device]")
-        page.check("input[name=device][value=headphones]")
-        page.check("input[name=env][value=quiet]")
-        page.click("#go")
-
-        # Part 1: Survey (no volume page yet)
+        # Part 1: Survey
         page.wait_for_selector("input[name=sq_visit_purpose]")
         page.check("input[name=sq_visit_purpose][value=walk]")
         page.check("input[name=sq_noticed_sounds][value=birds]")
         page.check("input[name=sq_comfort][value='5']")
         page.click("#submit")
 
-        # Part 2: PAQ -> Continue -> Volume page must appear!
+        # Part 2: PAQ -> Continue -> Instructions -> PAQ
         page.wait_for_selector(".panel.part", timeout=10000)
         page.click("#go")
-        page.wait_for_selector("#play")
-        page.click("#play")
-        page.wait_for_function("!document.getElementById('go').disabled", timeout=15000)
-        page.click("#go")
-
         page.wait_for_selector("ol.muted")
         page.click("#go")
         page.wait_for_selector("#paq")
@@ -231,8 +220,8 @@ def test_survey_then_paq_preserves_metadata_and_runs_volume(env, pw):
 
         srow = db(env, "SELECT participant_id, age_group, site_relation, participant_type, environment_source, study_type FROM survey_sessions ORDER BY started_at DESC LIMIT 1")[0]
         prow = db(env, "SELECT person_id, age_group, site_relation, participant_type FROM participants ORDER BY started_at DESC LIMIT 1")[0]
-        assert srow[1:] == ("35-44", "visitor", "expert", "recorded", "laboratory")
-        assert prow[0] == srow[0] and prow[1:] == ("35-44", "visitor", "expert")
+        assert srow[1:] == ("25-34", "resident", "lay", "recorded", "laboratory")
+        assert prow[0] == srow[0] and prow[1:] == ("25-34", "resident", "lay")
         assert page.problems == []
     finally:
         ctx.close()

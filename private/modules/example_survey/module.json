@@ -7,7 +7,7 @@
   "status": "ready",
   "default_enabled": false,
   "order": 30,
-  "content": ["texts"],
+  "content": ["clips", "texts"],
   "questions": [
     {"id": "visit_purpose", "type": "single", "required": true, "options": ["walk", "commute", "rest", "other"]},
     {"id": "noticed_sounds", "type": "multiple", "required": true, "options": ["traffic", "voices", "birds", "water", "music"]},

@@ -326,14 +326,42 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
     KEY idx_survey_sessions_module (module_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS survey_presentations (
+    presentation_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    participant_id  VARCHAR(32) NOT NULL,
+    module_id       VARCHAR(40) NOT NULL,
+    order_index     INT NOT NULL,
+    clip_id         INT NOT NULL,
+    presented_at    VARCHAR(40) NULL,
+    UNIQUE KEY uq_survey_pres_order (participant_id, order_index),
+    FOREIGN KEY (participant_id) REFERENCES survey_sessions(participant_id),
+    FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS survey_play_events (
+    event_id        INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    presentation_id INT NOT NULL,
+    clip_id         INT NOT NULL,
+    event           VARCHAR(10) NOT NULL,
+    at_ms           INT NULL,
+    logged_at       VARCHAR(40) NOT NULL,
+    KEY idx_survey_play_events_pres (presentation_id),
+    FOREIGN KEY (presentation_id) REFERENCES survey_presentations(presentation_id),
+    FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS survey_answers (
     answer_id        INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     participant_id   VARCHAR(32) NOT NULL,
     module_id        VARCHAR(40) NOT NULL,
+    presentation_id  INT NULL,
+    clip_id          INT NULL,
     question_id      VARCHAR(40) NOT NULL,
     answer_text      MEDIUMTEXT NULL,
     submitted_at     VARCHAR(40) NOT NULL,
-    UNIQUE KEY uq_survey_answer (participant_id, question_id),
+    UNIQUE KEY uq_survey_pres_answer (participant_id, presentation_id, question_id),
     KEY idx_survey_answers_module (module_id),
-    FOREIGN KEY (participant_id) REFERENCES survey_sessions(participant_id)
+    FOREIGN KEY (participant_id) REFERENCES survey_sessions(participant_id),
+    FOREIGN KEY (presentation_id) REFERENCES survey_presentations(presentation_id),
+    FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

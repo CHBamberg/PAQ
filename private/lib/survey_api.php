@@ -20,6 +20,11 @@ function survey_public_config(array $cfg, string $module): array {
         'module' => $module,
         'languages' => $langs ?: $studyLangs,
         'default_language' => $defLang,
+        'clip_duration_s' => (float)$cfg['stimuli']['clip_duration_s'],
+        'volume_seconds' => (float)$cfg['stimuli']['volume_seconds'],
+        'require_full_play' => (bool)$cfg['stimuli']['require_full_play'],
+        'allow_replay' => (bool)($cfg['stimuli']['allow_replay'] ?? true),
+        'stimuli' => ['clips_per_participant' => (int)($cfg['stimuli']['clips_per_participant'] ?? 0)],
         'block_mobile' => (bool)$cfg['device']['block_mobile'],
         'require_code' => (bool)$cfg['access']['require_code'],
         'interface' => [
@@ -50,6 +55,69 @@ function survey_session(PDO $pdo, string $pid, string $module, bool $lock = fals
     $row = $st->fetch();
     if (!$row) fail(404, 'unknown participant');
     return $row;
+}
+
+function survey_presentation(PDO $pdo, string $pid, int $presId): array {
+    $st = $pdo->prepare('SELECT * FROM survey_presentations WHERE presentation_id = ? AND participant_id = ?');
+    $st->execute([$presId, $pid]);
+    $row = $st->fetch();
+    if (!$row) fail(404, 'unknown presentation');
+    return $row;
+}
+
+function survey_fully_played(PDO $pdo, array $cfg, int $presentationId): bool {
+    $min = (float)$cfg['access']['min_play_fraction'] * (float)$cfg['stimuli']['clip_duration_s'];
+    $st = $pdo->prepare('SELECT event, logged_at FROM survey_play_events WHERE presentation_id = ? ORDER BY event_id');
+    $st->execute([$presentationId]);
+    $first = $ended = null;
+    foreach ($st->fetchAll() as $r) {
+        if ($r['event'] === 'play' && $first === null) $first = paq_ts($r['logged_at']);
+        if ($r['event'] === 'ended') $ended = paq_ts($r['logged_at']);
+    }
+    if ($ended === null) return false;
+    return !($min > 0 && ($first === null || $ended - $first < $min));
+}
+
+function survey_count_remaining(PDO $pdo, string $pid): int {
+    $st = $pdo->prepare('SELECT COUNT(*) FROM survey_presentations p
+        WHERE p.participant_id = ? AND NOT EXISTS (SELECT 1 FROM survey_answers a WHERE a.presentation_id = p.presentation_id)');
+    $st->execute([$pid]);
+    return (int)$st->fetchColumn();
+}
+
+function survey_next_item(PDO $pdo, array $p): array {
+    if ($p['finished_at']) return ['done' => true, 'stop_reason' => $p['stop_reason']];
+    $pid = $p['participant_id'];
+    $st = $pdo->prepare('SELECT p.* FROM survey_presentations p
+        WHERE p.participant_id = ? AND NOT EXISTS (SELECT 1 FROM survey_answers a WHERE a.presentation_id = p.presentation_id)
+        ORDER BY p.order_index LIMIT 1');
+    $st->execute([$pid]);
+    $row = $st->fetch();
+    if (!$row) {
+        $pdo->prepare('UPDATE survey_sessions SET finished_at = ?, stop_reason = ? WHERE participant_id = ? AND finished_at IS NULL')
+            ->execute([paq_now(), 'completed', $pid]);
+        return ['done' => true, 'stop_reason' => 'completed'];
+    }
+    $pdo->prepare('UPDATE survey_presentations SET presented_at = COALESCE(presented_at, ?) WHERE presentation_id = ?')
+        ->execute([paq_now(), $row['presentation_id']]);
+    $totSt = $pdo->prepare('SELECT COUNT(*) FROM survey_presentations WHERE participant_id = ?');
+    $totSt->execute([$pid]);
+    $total = (int)$totSt->fetchColumn();
+    $rem = survey_count_remaining($pdo, $pid);
+    $fnSt = $pdo->prepare('SELECT filename FROM clips WHERE clip_id = ?');
+    $fnSt->execute([$row['clip_id']]);
+    $fn = (string)$fnSt->fetchColumn();
+    return [
+        'done' => false,
+        'item' => [
+            'presentation_id' => (int)$row['presentation_id'],
+            'clip_id' => (int)$row['clip_id'],
+            'url' => 'audio/' . rawurlencode($fn),
+            'order_index' => (int)$row['order_index'],
+            'n_done' => $total - $rem,
+            'n_total' => $total,
+        ],
+    ];
 }
 
 /** Validate and normalize submitted answers against the module's question schema. */
@@ -113,7 +181,7 @@ function survey_validate_answers(array $questions, array $given): array {
 }
 
 /** Handle one API request for a survey module. */
-function survey_serve(array $cfg, PDO $pdo, string $route, string $method, string $module): void {
+function survey_serve(array $cfg, PDO $pdo, string $route, string $method, string $module, string $audioDir = ''): void {
     $mods = platform_modules($cfg['_private_dir']);
     $m = $mods[$module] ?? null;
     $info = $m['_survey'] ?? ['valid' => false, 'questions' => []];
@@ -129,6 +197,19 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
     case 'GET state':
         $p = survey_session($pdo, (string)($_GET['pid'] ?? ''), $module);
         out(['finished' => $p['finished_at'] !== null, 'access_code' => $p['access_code'], 'module' => $module]);
+
+    case 'GET next':
+        $p = survey_session($pdo, (string)($_GET['pid'] ?? ''), $module);
+        out(survey_next_item($pdo, $p));
+
+    case 'POST play':
+        $b = body();
+        $it = survey_presentation($pdo, (string)($b['participant_id'] ?? ''), (int)($b['presentation_id'] ?? 0));
+        $ev = $b['event'] ?? '';
+        if (!in_array($ev, ['play', 'pause', 'ended'], true)) fail(400, 'invalid event');
+        $pdo->prepare('INSERT INTO survey_play_events (presentation_id, clip_id, event, at_ms, logged_at) VALUES (?,?,?,?,?)')
+            ->execute([$it['presentation_id'], $it['clip_id'], $ev, isset($b['at_ms']) ? (int)$b['at_ms'] : null, paq_now()]);
+        out(['ok' => true]);
 
     case 'POST session':
         $b = body();
@@ -148,6 +229,20 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
             $rawCode = trim((string)($b['access_code'] ?? ''));
             if ($rawCode !== '') $code = paq_normalise_code($rawCode);
         }
+
+        $ids = platform_clip_ids($pdo, $cfg, $module, $audioDir !== '' ? $audioDir : null);
+        if (!$ids) fail(503, 'no_clips');
+        $plan = paq_plan_presentations($ids, (int)$cfg['stimuli']['clips_per_participant'],
+            (bool)$cfg['stimuli']['randomise_order'], false, 0, 0, 'none');
+        if (!$plan) fail(503, 'no_clips');
+
+        $qs = implode(',', array_fill(0, count($ids), '?'));
+        $st = $pdo->prepare("SELECT filename FROM clips WHERE clip_id IN ($qs)");
+        $st->execute($ids);
+        $names = $st->fetchAll(PDO::FETCH_COLUMN);
+        if (!$names) fail(503, 'no_clips');
+        $volumeUrl = 'audio/' . rawurlencode($names[random_int(0, count($names) - 1)]);
+
         $pid = 'P-' . rtrim(strtr(base64_encode(random_bytes(9)), '+/', '-_'), '=');
         $lang = in_array($b['language'] ?? null, paq_offered_languages($cfg), true)
             ? $b['language'] : ($info['languages'][0] ?? 'en');
@@ -170,6 +265,10 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
                     $iso['environment_source'], paq_indoor_db($iso['environment_indoor']), $iso['study_type'],
                     (string)$cfg['study']['config_version'], str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500),
                 ]);
+            $insPres = $pdo->prepare('INSERT INTO survey_presentations (participant_id, module_id, order_index, clip_id) VALUES (?,?,?,?)');
+            foreach ($plan as $row) {
+                $insPres->execute([$pid, $module, $row['order_index'], $row['clip_id']]);
+            }
             if ($person === null) paq_ip_record($pdo, $cfg);
             paq_commit($pdo);
         } catch (Throwable $e) {
@@ -177,7 +276,7 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
             error_log('[paq] survey session: ' . $e->getMessage());
             fail(500, 'could not start the session');
         }
-        out(['participant_id' => $pid, 'person_id' => $person ?? $pid, 'volume_url' => null, 'questions' => $info['questions']]);
+        out(['participant_id' => $pid, 'person_id' => $person ?? $pid, 'volume_url' => $volumeUrl, 'questions' => $info['questions']]);
 
     case 'POST response':
         $b = body();
@@ -186,16 +285,25 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
         try {
             $p = survey_session($pdo, $pid, $module, true);
             if ($p['finished_at']) throw new DomainException('409|session already finished');
+            $it = survey_presentation($pdo, $pid, (int)($b['presentation_id'] ?? 0));
+            $chk = $pdo->prepare('SELECT 1 FROM survey_answers WHERE presentation_id = ? LIMIT 1');
+            $chk->execute([$it['presentation_id']]);
+            if ($chk->fetch()) throw new DomainException('409|already answered');
+            if ($cfg['stimuli']['require_full_play'] && !survey_fully_played($pdo, $cfg, (int)$it['presentation_id']))
+                throw new DomainException('400|the recording must be played to the end');
             $given = $b['answers'] ?? null;
             if (!is_array($given)) throw new DomainException('400|answers missing');
             $clean = survey_validate_answers($info['questions'], $given);
             $now = paq_now();
-            $ins = $pdo->prepare('INSERT INTO survey_answers (participant_id, module_id, question_id, answer_text, submitted_at) VALUES (?,?,?,?,?)');
+            $ins = $pdo->prepare('INSERT INTO survey_answers (participant_id, module_id, presentation_id, clip_id, question_id, answer_text, submitted_at) VALUES (?,?,?,?,?,?,?)');
             foreach ($clean as $qid => $ans) {
-                $ins->execute([$pid, $module, $qid, $ans, $now]);
+                $ins->execute([$pid, $module, $it['presentation_id'], $it['clip_id'], $qid, $ans, $now]);
             }
-            $pdo->prepare('UPDATE survey_sessions SET finished_at = ?, stop_reason = ? WHERE participant_id = ?')
-                ->execute([$now, 'completed', $pid]);
+            $done = survey_count_remaining($pdo, $pid) === 0;
+            if ($done) {
+                $pdo->prepare('UPDATE survey_sessions SET finished_at = ?, stop_reason = ? WHERE participant_id = ?')
+                    ->execute([$now, 'completed', $pid]);
+            }
             paq_commit($pdo);
         } catch (DomainException $e) {
             paq_rollback($pdo);
@@ -206,7 +314,7 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
             error_log('[paq] survey response: ' . $e->getMessage());
             fail(500, 'could not save the answers');
         }
-        out(['done' => true, 'stop_reason' => 'completed']);
+        out(['done' => $done, 'stop_reason' => $done ? 'completed' : null]);
 
     default:
         fail(404, 'unknown route');

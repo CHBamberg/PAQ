@@ -408,7 +408,7 @@ function paq_export_participants($out, PDO $pdo, array $cfg): void {
     }
 }
 
-/** Export answers of one survey module (wide CSV: one row per session, one column per question). */
+/** Export answers of one survey module (wide CSV: one row per recording presentation, with per-clip and session metadata). */
 function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
     $mods = platform_modules($cfg['_private_dir']);
     $m = $mods[$module] ?? null;
@@ -418,24 +418,49 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
 
     $names = paq_group_names($cfg);
     $metaCols = ['participant_id', 'person_id', 'external_id', 'group', 'language', 'started_at', 'finished_at', 'stop_reason',
+        'order_index', 'clip_id', 'filename', 'listen_s',
         'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
         'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'site_relation', 'participant_type',
         'environment_source', 'environment_indoor', 'study_type', 'excluded'];
     paq_csv_row($out, array_merge($metaCols, $qIds));
 
+    $clips = [];
+    foreach ($pdo->query('SELECT clip_id, filename FROM clips')->fetchAll() as $c) $clips[(int)$c['clip_id']] = $c['filename'];
+
+    $listen = [];
+    $first = [];
+    try {
+        foreach ($pdo->query('SELECT presentation_id, event, logged_at FROM survey_play_events ORDER BY event_id')->fetchAll() as $e) {
+            $id = (int)$e['presentation_id'];
+            if ($e['event'] === 'play' && !isset($first[$id])) $first[$id] = paq_ts($e['logged_at']);
+            if ($e['event'] === 'ended' && isset($first[$id])) $listen[$id] = paq_ts($e['logged_at']) - $first[$id];
+        }
+    } catch (Throwable $e) {}
+
     $st = $pdo->prepare('SELECT * FROM survey_sessions WHERE module_id = ? ORDER BY started_at');
     $st->execute([$module]);
     $sessions = $st->fetchAll();
 
-    $ansSt = $pdo->prepare('SELECT participant_id, question_id, answer_text FROM survey_answers WHERE module_id = ?');
-    $ansSt->execute([$module]);
-    $byPart = [];
-    foreach ($ansSt->fetchAll() as $r) $byPart[$r['participant_id']][$r['question_id']] = $r['answer_text'];
+    $presSt = $pdo->prepare('SELECT * FROM survey_presentations WHERE module_id = ? ORDER BY participant_id, order_index');
+    $presSt->execute([$module]);
+    $presByPart = [];
+    foreach ($presSt->fetchAll() as $p) $presByPart[$p['participant_id']][] = $p;
 
-    foreach ($sessions as $s) {
+    $ansSt = $pdo->prepare('SELECT participant_id, presentation_id, question_id, answer_text FROM survey_answers WHERE module_id = ?');
+    $ansSt->execute([$module]);
+    $byPres = [];
+    $legacyByPart = [];
+    foreach ($ansSt->fetchAll() as $r) {
+        if ($r['presentation_id'] !== null) $byPres[(int)$r['presentation_id']][$r['question_id']] = $r['answer_text'];
+        else $legacyByPart[$r['participant_id']][$r['question_id']] = $r['answer_text'];
+    }
+
+    $writeRow = function (array $s, ?array $p, array $ans) use ($out, $names, $clips, $listen, $qIds, $qTypes): void {
         $code = (string)($s['access_code'] ?? '');
         $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
-        $ans = $byPart[$s['participant_id']] ?? [];
+        $presId = $p ? (int)$p['presentation_id'] : null;
+        $cid = $p ? (int)$p['clip_id'] : null;
+        $ls = $presId !== null && isset($listen[$presId]) ? round($listen[$presId], 1) : '';
         $cells = [];
         foreach ($qIds as $qid) {
             $v = $ans[$qid] ?? null;
@@ -448,6 +473,7 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
         paq_csv_row($out, array_merge([
             $s['participant_id'], $s['person_id'] ?? '', $s['external_id'] ?? '', $grp, $s['language'],
             $s['started_at'], $s['finished_at'] ?? '', $s['stop_reason'] ?? '',
+            $p ? (int)$p['order_index'] : '', $cid ?? '', $cid !== null ? ($clips[$cid] ?? '') : '', $ls,
             $s['headphones_model'] ?? '', $s['listening_device'] ?? '', $s['listening_environment'] ?? '',
             $s['age_group'] ?? '', $s['gender'] ?? '', $s['first_language'] ?? '', $s['first_language_other'] ?? '',
             $s['sound_expertise'] ?? '', $s['residence'] ?? '', $s['hearing_problems'] ?? '',
@@ -455,23 +481,41 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
             $s['environment_source'] ?? '', paq_indoor_label($s['environment_indoor'] ?? null), $s['study_type'] ?? '',
             (int)$s['excluded'],
         ], $cells));
+    };
+
+    foreach ($sessions as $s) {
+        $pid = $s['participant_id'];
+        $plist = $presByPart[$pid] ?? [];
+        if ($plist) {
+            foreach ($plist as $p) {
+                $ans = $byPres[(int)$p['presentation_id']] ?? [];
+                if ($ans) $writeRow($s, $p, $ans);
+            }
+        } elseif (!empty($legacyByPart[$pid])) {
+            $writeRow($s, null, $legacyByPart[$pid]);
+        }
     }
 }
 
 /** Export all survey_answers rows in long format. */
 function survey_export_long_csv($out, PDO $pdo, array $cfg): void {
     $names = paq_group_names($cfg);
-    paq_csv_row($out, ['participant_id', 'module_id', 'person_id', 'external_id', 'group', 'language', 'question_id', 'answer_text', 'submitted_at']);
+    paq_csv_row($out, ['participant_id', 'module_id', 'person_id', 'external_id', 'group', 'language',
+        'order_index', 'clip_id', 'filename', 'question_id', 'answer_text', 'submitted_at']);
     $rows = $pdo->query('SELECT s.participant_id, s.module_id, s.person_id, s.external_id, s.access_code, s.language,
-            a.question_id, a.answer_text, a.submitted_at
-        FROM survey_answers a JOIN survey_sessions s ON s.participant_id = a.participant_id
-        ORDER BY s.started_at, a.answer_id')->fetchAll();
+            p.order_index, a.clip_id, c.filename, a.question_id, a.answer_text, a.submitted_at
+        FROM survey_answers a
+        JOIN survey_sessions s ON s.participant_id = a.participant_id
+        LEFT JOIN survey_presentations p ON p.presentation_id = a.presentation_id
+        LEFT JOIN clips c ON c.clip_id = a.clip_id
+        ORDER BY s.started_at, p.order_index, a.answer_id')->fetchAll();
     foreach ($rows as $r) {
         $code = (string)($r['access_code'] ?? '');
         $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
         paq_csv_row($out, [
             $r['participant_id'], $r['module_id'], $r['person_id'] ?? '', $r['external_id'] ?? '', $grp,
-            $r['language'], $r['question_id'], $r['answer_text'] ?? '', $r['submitted_at'],
+            $r['language'], $r['order_index'] ?? '', $r['clip_id'] ?? '', $r['filename'] ?? '',
+            $r['question_id'], $r['answer_text'] ?? '', $r['submitted_at'],
         ]);
     }
 }

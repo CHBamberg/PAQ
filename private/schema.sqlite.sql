@@ -301,13 +301,35 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_survey_sessions_module ON survey_sessions (module_id);
 
+CREATE TABLE IF NOT EXISTS survey_presentations (
+    presentation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id  TEXT NOT NULL REFERENCES survey_sessions(participant_id),
+    module_id       TEXT NOT NULL,
+    order_index     INTEGER NOT NULL,
+    clip_id         INTEGER NOT NULL REFERENCES clips(clip_id),
+    presented_at    TEXT,
+    UNIQUE (participant_id, order_index)
+);
+
+CREATE TABLE IF NOT EXISTS survey_play_events (
+    event_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    presentation_id INTEGER NOT NULL REFERENCES survey_presentations(presentation_id),
+    clip_id         INTEGER NOT NULL REFERENCES clips(clip_id),
+    event           TEXT NOT NULL,
+    at_ms           INTEGER,
+    logged_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_survey_play_events_pres ON survey_play_events (presentation_id);
+
 CREATE TABLE IF NOT EXISTS survey_answers (
     answer_id        INTEGER PRIMARY KEY AUTOINCREMENT,
     participant_id   TEXT NOT NULL REFERENCES survey_sessions(participant_id),
     module_id        TEXT NOT NULL,
+    presentation_id  INTEGER REFERENCES survey_presentations(presentation_id),
+    clip_id          INTEGER REFERENCES clips(clip_id),
     question_id      TEXT NOT NULL,
     answer_text      TEXT,
     submitted_at     TEXT NOT NULL,
-    UNIQUE (participant_id, question_id)
+    UNIQUE (participant_id, presentation_id, question_id)
 );
 CREATE INDEX IF NOT EXISTS idx_survey_answers_module ON survey_answers (module_id);

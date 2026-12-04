@@ -244,7 +244,7 @@ if ($module === 'rgt') {
 $allMods = platform_modules($privateDir);
 if (($allMods[$module]['kind'] ?? '') === 'survey') {
     require_once $privateDir . '/lib/survey_api.php';
-    survey_serve($cfg, $pdo, $route, $method, $module);
+    survey_serve($cfg, $pdo, $route, $method, $module, __DIR__ . '/audio');
 }
 
 // a module that is switched off in the admin area serves nothing but its config (the page then says so)

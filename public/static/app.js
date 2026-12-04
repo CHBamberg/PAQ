@@ -145,15 +145,11 @@ function calculateTotalSteps(cfg) {
   
   for (let i = 0; i < runModules.length; i++) {
     const mod = runModules[i];
-    if (mod === "paq") {
-      // PAQ: count clips only (progress advances per soundscape, not per rating)
+    if (mod === "paq" || (cfg.module_kinds && cfg.module_kinds[mod] === "survey")) {
       const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
-      // If clips_per_participant is 0, we use the configured clips file
-      // For the progress bar, we'll use clips_per_participant if > 0, otherwise estimate
-      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;  // estimate if all clips
+      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
       total += clips;
     } else {
-      // Block modules (RGT, etc.): count as 1 step each
       total += 1;
     }
   }
