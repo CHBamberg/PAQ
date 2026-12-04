@@ -265,3 +265,73 @@ def test_survey_then_paq_preserves_metadata_and_links_person(env, pw):
         assert page.problems == []
     finally:
         ctx.close()
+
+
+def test_report_questionnaire_overview_browser_filters(env, pw):
+    """Report Questionnaires overview filters consistently by include_test and Groups, and safely escapes free text."""
+    setup_clips(env, ["example_survey"], n=1)
+    set_setting(env, "device.block_mobile", "false")
+    set_setting(env, "stimuli.clips_per_participant", "1")
+    set_setting(env, "stimuli.require_full_play", "false")
+    set_setting(env, "modules.enabled", '["example_survey"]')
+
+    # 1) Normal group completed session
+    ctx1, p1 = new_page(pw)
+    try:
+        fill_intro_and_volume(p1, f"{env['url']}/?c=OPENCODE&lang=en")
+        p1.wait_for_selector("input[name=sq_visit_purpose]")
+        p1.check("input[name=sq_visit_purpose][value=rest]")
+        p1.check("input[name=sq_noticed_sounds][value=birds]")
+        p1.check("input[name=sq_comfort][value='4']")
+        p1.fill("#sq-notes", "Quiet normal park")
+        p1.click("#submit")
+        p1.wait_for_function("document.querySelector('h1') && /thank|dank/i.test(document.querySelector('h1').textContent)", timeout=10000)
+    finally:
+        ctx1.close()
+
+    # 2) Test group completed session with HTML payload in free text
+    ctx2, p2 = new_page(pw)
+    try:
+        fill_intro_and_volume(p2, f"{env['url']}/?c=TSTGCODE&lang=en")
+        p2.wait_for_selector("input[name=sq_visit_purpose]")
+        p2.check("input[name=sq_visit_purpose][value=walk]")
+        p2.check("input[name=sq_noticed_sounds][value=traffic]")
+        p2.check("input[name=sq_comfort][value='2']")
+        p2.fill("#sq-notes", "<img src=x onerror=alert(1)> Test garden")
+        p2.click("#submit")
+        p2.wait_for_function("document.querySelector('h1') && /thank|dank/i.test(document.querySelector('h1').textContent)", timeout=10000)
+    finally:
+        ctx2.close()
+
+    # 3) Inspect report.php UI in browser
+    ctx3, page = new_page(pw)
+    try:
+        page.goto(f"{env['url']}/admin.php")
+        page.fill("input[name=password]", "secret-pw")
+        page.press("input[name=password]", "Enter")
+        page.wait_for_selector("a[href='admin.php?tab=groups']")
+
+        page.goto(f"{env['url']}/report.php")
+        page.wait_for_selector("#survey-results")
+        txt_off = page.locator("#survey-results").inner_text()
+        assert "Quiet normal park" in txt_off
+        assert "Test garden" not in txt_off
+
+        # Include test groups -> both normal and test appear, and HTML payload is escaped (no img[src=x] element)
+        with page.expect_navigation():
+            page.check("#opts input[name=include_test]")
+        page.wait_for_selector("#opts input[name='g[]'][value='test']")
+        txt_on = page.locator("#survey-results").inner_text()
+        assert "Quiet normal park" in txt_on and "Test garden" in txt_on
+        assert page.locator("#survey-results img[src='x']").count() == 0
+
+        # Select only test group -> only Test garden remains visible
+        with page.expect_navigation():
+            page.uncheck("#opts input[name='g[]'][value='open']")
+        page.wait_for_selector("#survey-results")
+        txt_test_only = page.locator("#survey-results").inner_text()
+        assert "Test garden" in txt_test_only
+        assert "Quiet normal park" not in txt_test_only
+        assert page.problems == []
+    finally:
+        ctx3.close()

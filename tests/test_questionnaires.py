@@ -585,17 +585,25 @@ def test_report_test_group_filter_groups_list_and_csv_consistency(env):
     pt = call(env, f"next&pid={ts['participant_id']}")[1]["item"]["presentation_id"]
     assert call(env, "response", "POST", {
         "participant_id": ts["participant_id"], "presentation_id": pt,
-        "answers": {"visit_purpose": "walk", "noticed_sounds": ["traffic"], "comfort": 2},
+        "answers": {"visit_purpose": "walk", "noticed_sounds": ["traffic"], "comfort": 2, "notes": "<script>alert(1)</script> test note"},
     })[0] == 200
 
     def rep_json(qs=""):
         html = op.open(f"{env['url']}/report.php{qs}").read().decode()
         return json.loads(re.search(r"const D = (\{.*?\});\n", html).group(1))
 
-    # Filter OFF: Groups list has Survey Normal (from survey_sessions) and NOT Survey Test; CSVs exclude Survey Test
+    # Filter OFF: Groups list and D.surveys exclude Survey Test (no test data leaked in __DATA__)
     d_off = rep_json()
     assert "Survey Normal" in d_off["all_groups"] and "Survey Test" not in d_off["all_groups"]
     assert any(m["id"] == "example_survey" for m in d_off["survey_modules"])
+    sv_off = next(s for s in d_off["surveys"] if s["id"] == "example_survey")
+    assert sv_off["included"] >= 1 and sv_off["responses"] >= 1
+    notes_off = next(q for q in sv_off["questions"] if q["id"] == "notes")
+    assert not any("test note" in x["text"] for x in notes_off["samples"])
+
+    d_norm_only = rep_json("?gsel=1&g[]=Survey%20Normal")
+    sv_norm = next(s for s in d_norm_only["surveys"] if s["id"] == "example_survey")
+    assert (sv_norm["started"], sv_norm["finished"], sv_norm["included"], sv_norm["responses"]) == (1, 1, 1, 1)
 
     for dl in ("ratings", "participants", "survey&module=example_survey", "survey_long"):
         rows = list(csv.DictReader(io.StringIO(op.open(f"{env['url']}/report.php?download={dl}").read().decode("utf-8-sig"))))
@@ -604,9 +612,20 @@ def test_report_test_group_filter_groups_list_and_csv_consistency(env):
         if dl.startswith("survey"):
             assert "Survey Normal" in groups_seen
 
-    # Filter ON (include_test=1): Groups list and all CSVs include Survey Test
+    # Filter ON (include_test=1): Groups list, D.surveys, and all CSVs include Survey Test
     d_on = rep_json("?include_test=1")
     assert "Survey Normal" in d_on["all_groups"] and "Survey Test" in d_on["all_groups"]
+    d_both = rep_json("?include_test=1&gsel=1&g[]=Survey%20Normal&g[]=Survey%20Test")
+    sv_on = next(s for s in d_both["surveys"] if s["id"] == "example_survey")
+    assert (sv_on["started"], sv_on["finished"], sv_on["included"], sv_on["responses"]) == (2, 2, 2, 2)
+    notes_on = next(q for q in sv_on["questions"] if q["id"] == "notes")
+    assert notes_on["n"] == 1 and any("test note" in x["text"] for x in notes_on["samples"])
+
+    # Selecting only Survey Test shows its survey overview without mixing into PAQ ratings count
+    d_test_only = rep_json("?include_test=1&gsel=1&g[]=Survey%20Test")
+    sv_test = next(s for s in d_test_only["surveys"] if s["id"] == "example_survey")
+    assert (sv_test["started"], sv_test["finished"], sv_test["included"], sv_test["responses"]) == (1, 1, 1, 1)
+    assert d_test_only["kpi"]["ratings"] == 1  # only the 1 PAQ rating from the mixed-module test session
 
     for dl in ("ratings", "participants", "survey&module=example_survey", "survey_long"):
         rows = list(csv.DictReader(io.StringIO(op.open(f"{env['url']}/report.php?download={dl}&include_test=1").read().decode("utf-8-sig"))))

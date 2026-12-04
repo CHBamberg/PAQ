@@ -281,6 +281,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
             $surveyMods[] = ['id' => $mid, 'name' => (string)($m['name'] ?? $mid), 'short_name' => (string)($m['short_name'] ?? $mid)];
         }
     }
+    $surveys = paq_survey_report_data($pdo, $cfg, $opt);
 
     return [
         'generated_at' => paq_now(),
@@ -290,6 +291,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
         'all_groups' => array_keys($groupNames),
         'groups_on' => $opt['groups'] ?? null,
         'survey_modules' => $surveyMods,
+        'surveys' => $surveys,
         'kpi' => [
             'started' => count($sessions),
             'finished' => count(array_filter($sessions, fn($s) => $s['status'] === 'completed')),
@@ -434,6 +436,131 @@ function paq_export_participants($out, PDO $pdo, array $cfg, array $opt = []): v
         paq_csv_row($out, array_merge(array_map(fn($c) => $c === 'environment_indoor' ? paq_indoor_label($p[$c] ?? null) : ($p[$c] ?? ''), $cols),
             [count(array_filter($rows, fn($r) => $r['rated'])), $d === null ? '' : round($d, 2), implode(' ', paq_flags($cfg, $p, $rows))]));
     }
+}
+
+/** Per-module summary of generic survey sessions & answers, filtered consistently by $opt (never exposes test data unless include_test is set). */
+function paq_survey_report_data(PDO $pdo, array $cfg, array $opt): array {
+    if (!paq_table_exists($pdo, 'survey_sessions')) return [];
+    $names = paq_group_names($cfg);
+    $codeRows = paq_access_codes($cfg);
+    $clips = [];
+    foreach ($pdo->query('SELECT clip_id, filename FROM clips')->fetchAll() as $c) $clips[(int)$c['clip_id']] = (string)$c['filename'];
+
+    $out = [];
+    foreach (platform_modules($cfg['_private_dir']) as $mid => $m) {
+        if (($m['kind'] ?? '') !== 'survey' || empty($m['_survey']['valid'])) continue;
+        $st = $pdo->prepare('SELECT participant_id, access_code, finished_at, excluded FROM survey_sessions WHERE module_id = ? ORDER BY started_at');
+        $st->execute([$mid]);
+        $started = $finished = 0;
+        $includedPids = [];
+        foreach ($st->fetchAll() as $s) {
+            $code = (string)($s['access_code'] ?? '');
+            $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
+            $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
+            if ($isTest && empty($opt['include_test'])) continue;
+            if (($opt['groups'] ?? null) !== null && !in_array($grp, $opt['groups'], true)) continue;
+            $started++;
+            $done = ($s['finished_at'] ?? null) !== null;
+            if ($done) $finished++;
+            $use = true;
+            if ((int)($s['excluded'] ?? 0) === 1 && empty($opt['include_marked'])) $use = false;
+            if (!$done && empty($opt['include_unfinished'])) $use = false;
+            if ($use) $includedPids[$s['participant_id']] = $grp;
+        }
+
+        $responses = 0;
+        $byClip = [];
+        $qAnswers = [];
+        $qTexts = [];
+        if ($includedPids) {
+            $ansSt = $pdo->prepare('SELECT participant_id, presentation_id, clip_id, question_id, answer_text FROM survey_answers WHERE module_id = ? ORDER BY answer_id');
+            $ansSt->execute([$mid]);
+            $seenResp = [];
+            $seenClip = [];
+            foreach ($ansSt->fetchAll() as $r) {
+                $pid = $r['participant_id'];
+                if (!isset($includedPids[$pid])) continue;
+                $respKey = $pid . ':' . ($r['presentation_id'] ?? '0');
+                $seenResp[$respKey] = true;
+                $cid = $r['clip_id'] !== null ? (int)$r['clip_id'] : null;
+                if ($cid !== null) {
+                    $clipRespKey = $cid . ':' . $respKey;
+                    if (!isset($seenClip[$clipRespKey])) {
+                        $seenClip[$clipRespKey] = true;
+                        $byClip[$cid]['clip_id'] = $cid;
+                        $byClip[$cid]['filename'] = $clips[$cid] ?? (string)$cid;
+                        $byClip[$cid]['n_responses'] = ($byClip[$cid]['n_responses'] ?? 0) + 1;
+                    }
+                }
+                $qid = (string)$r['question_id'];
+                $qAnswers[$qid][] = $r['answer_text'];
+                $txt = trim((string)($r['answer_text'] ?? ''));
+                if ($txt !== '') {
+                    $qTexts[$qid][] = ['group' => $includedPids[$pid], 'clip' => $cid !== null ? ($clips[$cid] ?? (string)$cid) : '', 'text' => $txt];
+                }
+            }
+            $responses = count($seenResp);
+            ksort($byClip);
+        }
+
+        $enTexts = $m['texts']['en'] ?? [];
+        $qSummary = [];
+        foreach ($m['_survey']['questions'] ?? [] as $q) {
+            $qid = (string)$q['id'];
+            $qType = (string)$q['type'];
+            $label = (string)($enTexts['q_' . $qid] ?? $qid);
+            $vals = $qAnswers[$qid] ?? [];
+            if ($qType === 'text') {
+                $samples = $qTexts[$qid] ?? [];
+                $qSummary[] = ['id' => $qid, 'type' => $qType, 'label' => $label, 'n' => count($samples), 'samples' => array_slice($samples, 0, 50)];
+            } elseif ($qType === 'multiple') {
+                $cnt = [];
+                foreach ($q['options'] ?? [] as $optVal) $cnt[(string)$optVal] = 0;
+                $nAns = 0;
+                foreach ($vals as $raw) {
+                    $arr = json_decode((string)$raw, true);
+                    if (!is_array($arr)) continue;
+                    $nAns++;
+                    foreach ($arr as $v) $cnt[(string)$v] = ($cnt[(string)$v] ?? 0) + 1;
+                }
+                $qSummary[] = ['id' => $qid, 'type' => $qType, 'label' => $label, 'n' => $nAns, 'counts' => $cnt];
+            } elseif ($qType === 'scale') {
+                $cnt = [];
+                $min = (int)($q['min'] ?? 1); $max = (int)($q['max'] ?? 5);
+                for ($v = $min; $v <= $max; $v++) $cnt[(string)$v] = 0;
+                $nAns = 0;
+                foreach ($vals as $v) {
+                    if ($v === null || $v === '') continue;
+                    $nAns++;
+                    $cnt[(string)$v] = ($cnt[(string)$v] ?? 0) + 1;
+                }
+                $qSummary[] = ['id' => $qid, 'type' => $qType, 'label' => $label, 'n' => $nAns, 'counts' => $cnt];
+            } else {
+                $cnt = [];
+                foreach ($q['options'] ?? [] as $optVal) $cnt[(string)$optVal] = 0;
+                $nAns = 0;
+                foreach ($vals as $v) {
+                    if ($v === null || $v === '') continue;
+                    $nAns++;
+                    $cnt[(string)$v] = ($cnt[(string)$v] ?? 0) + 1;
+                }
+                $qSummary[] = ['id' => $qid, 'type' => $qType, 'label' => $label, 'n' => $nAns, 'counts' => $cnt];
+            }
+        }
+
+        $out[] = [
+            'id' => $mid,
+            'name' => (string)($m['name'] ?? $mid),
+            'short_name' => (string)($m['short_name'] ?? $mid),
+            'started' => $started,
+            'finished' => $finished,
+            'included' => count($includedPids),
+            'responses' => $responses,
+            'by_clip' => array_values($byClip),
+            'questions' => $qSummary,
+        ];
+    }
+    return $out;
 }
 
 /** Export answers of one survey module (wide CSV: one row per recording presentation, with per-clip and session metadata). */
