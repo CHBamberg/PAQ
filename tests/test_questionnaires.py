@@ -231,9 +231,14 @@ def test_example_survey_api_validation_persistence_and_csv_export(env):
     })
     assert s == 200 and res2["done"] is True
 
-    # Wide CSV export + per-clip columns + formula safety
+    # Wide CSV export + per-clip columns + formula safety (TSTGCODE is a test group: excluded unless include_test=1)
     op = admin(env)
     with op.open(f"{env['url']}/report.php?download=survey&module=example_survey") as r:
+        assert r.status == 200
+        no_test_rows = list(csv.DictReader(io.StringIO(r.read().decode("utf-8-sig"))))
+    assert not any(x["participant_id"] == pid for x in no_test_rows)
+
+    with op.open(f"{env['url']}/report.php?download=survey&module=example_survey&include_test=1") as r:
         assert r.status == 200
         rows = list(csv.DictReader(io.StringIO(r.read().decode("utf-8-sig"))))
     mine = [x for x in rows if x["participant_id"] == pid]
@@ -246,8 +251,13 @@ def test_example_survey_api_validation_persistence_and_csv_export(env):
     assert mine[1]["order_index"] == "2" and mine[1]["clip_id"] == str(c2) and mine[1]["visit_purpose"] == "rest"
     assert {c1, c2} == {1, 2}
 
-    # Long CSV export includes clip_id and filename
+    # Long CSV export includes clip_id and filename, and respects include_test=1
     with op.open(f"{env['url']}/report.php?download=survey_long") as r:
+        assert r.status == 200
+        no_test_long = list(csv.DictReader(io.StringIO(r.read().decode("utf-8-sig"))))
+    assert not any(x["participant_id"] == pid for x in no_test_long)
+
+    with op.open(f"{env['url']}/report.php?download=survey_long&include_test=1") as r:
         assert r.status == 200
         long_rows = list(csv.DictReader(io.StringIO(r.read().decode("utf-8-sig"))))
     assert any(x["participant_id"] == pid and x["clip_id"] == str(c2) and x["question_id"] == "comfort" and x["answer_text"] == "3" for x in long_rows)
@@ -526,6 +536,91 @@ def test_delete_group_succeeds_when_survey_tables_missing(tmp_path):
     with sqlite3.connect(db_file) as c:
         assert c.execute("SELECT COUNT(*) FROM participants").fetchone()[0] == 0
     assert "OLDGROUP" not in codes_file.read_text(encoding="utf-8")
+
+
+def test_report_test_group_filter_groups_list_and_csv_consistency(env):
+    """Report Groups list, test-group filter, and all PAQ + survey CSVs are consistent and never leak test data when filter is off."""
+    with sqlite3.connect(env["db"]) as c:
+        cid = c.execute("SELECT clip_id FROM clips ORDER BY clip_id LIMIT 1").fetchone()[0]
+        c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'example_survey')", (cid,))
+        c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'paq')", (cid,))
+    set_setting(env, "modules.enabled", ["paq", "example_survey"])
+    set_setting(env, "stimuli.clips_per_participant", 1)
+    set_setting(env, "stimuli.require_full_play", False)
+
+    op = admin(env)
+    ghtml = op.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+    op.open(urllib.request.Request(f"{env['url']}/admin.php?tab=groups", data=urllib.parse.urlencode({
+        "csrf": _csrf(ghtml), "action": "add_group", "name": "Survey Normal", "max": "0", "until": "",
+    }).encode())).read()
+    ghtml = op.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+    op.open(urllib.request.Request(f"{env['url']}/admin.php?tab=groups", data=urllib.parse.urlencode({
+        "csrf": _csrf(ghtml), "action": "add_group", "name": "Survey Test", "max": "0", "until": "", "test": "1",
+    }).encode())).read()
+    codes_map = _report_codes(op, env)
+    code_norm = next(k for k, v in codes_map.items() if v["group"] == "Survey Normal")
+    code_test = next(k for k, v in codes_map.items() if v["group"] == "Survey Test")
+
+    # Normal group: survey-only completed session (no PAQ session!)
+    st, sn = call(env, "session", "POST", {"module": "example_survey", "access_code": code_norm, "language": "en"})
+    assert st == 200
+    pn = call(env, f"next&pid={sn['participant_id']}")[1]["item"]["presentation_id"]
+    assert call(env, "play", "POST", {"participant_id": sn["participant_id"], "presentation_id": pn, "event": "play"})[0] == 200
+    assert call(env, "play", "POST", {"participant_id": sn["participant_id"], "presentation_id": pn, "event": "ended"})[0] == 200
+    assert call(env, "response", "POST", {
+        "participant_id": sn["participant_id"], "presentation_id": pn,
+        "answers": {"visit_purpose": "rest", "noticed_sounds": ["birds"], "comfort": 4},
+    })[0] == 200
+
+    # Test group: mixed PAQ + survey completed session
+    st, tp = call(env, "session", "POST", {"module": "paq", "access_code": code_test, "language": "en"})
+    assert st == 200
+    pp = call(env, f"next&pid={tp['participant_id']}")[1]["item"]["presentation_id"]
+    assert call(env, "response", "POST", {
+        "participant_id": tp["participant_id"], "presentation_id": pp,
+        "ratings": {k: 3 for k in ("pleasant", "vibrant", "eventful", "chaotic", "annoying", "monotonous", "uneventful", "calm")},
+    })[0] == 200
+    st, ts = call(env, "session", "POST", {"module": "example_survey", "access_code": code_test, "language": "en", "person_id": tp["participant_id"]})
+    assert st == 200
+    pt = call(env, f"next&pid={ts['participant_id']}")[1]["item"]["presentation_id"]
+    assert call(env, "response", "POST", {
+        "participant_id": ts["participant_id"], "presentation_id": pt,
+        "answers": {"visit_purpose": "walk", "noticed_sounds": ["traffic"], "comfort": 2},
+    })[0] == 200
+
+    def rep_json(qs=""):
+        html = op.open(f"{env['url']}/report.php{qs}").read().decode()
+        return json.loads(re.search(r"const D = (\{.*?\});\n", html).group(1))
+
+    # Filter OFF: Groups list has Survey Normal (from survey_sessions) and NOT Survey Test; CSVs exclude Survey Test
+    d_off = rep_json()
+    assert "Survey Normal" in d_off["all_groups"] and "Survey Test" not in d_off["all_groups"]
+    assert any(m["id"] == "example_survey" for m in d_off["survey_modules"])
+
+    for dl in ("ratings", "participants", "survey&module=example_survey", "survey_long"):
+        rows = list(csv.DictReader(io.StringIO(op.open(f"{env['url']}/report.php?download={dl}").read().decode("utf-8-sig"))))
+        groups_seen = {r["group"] for r in rows}
+        assert "Survey Test" not in groups_seen, f"{dl} leaked test group when filter is off"
+        if dl.startswith("survey"):
+            assert "Survey Normal" in groups_seen
+
+    # Filter ON (include_test=1): Groups list and all CSVs include Survey Test
+    d_on = rep_json("?include_test=1")
+    assert "Survey Normal" in d_on["all_groups"] and "Survey Test" in d_on["all_groups"]
+
+    for dl in ("ratings", "participants", "survey&module=example_survey", "survey_long"):
+        rows = list(csv.DictReader(io.StringIO(op.open(f"{env['url']}/report.php?download={dl}&include_test=1").read().decode("utf-8-sig"))))
+        groups_seen = {r["group"] for r in rows}
+        assert "Survey Test" in groups_seen, f"{dl}&include_test=1 missing Survey Test"
+        if dl.startswith("survey"):
+            assert "Survey Normal" in groups_seen
+
+    # Group selection filter (gsel=1&g[]=Survey Normal) excludes Survey Test even with include_test=1
+    rows_g = list(csv.DictReader(io.StringIO(
+        op.open(f"{env['url']}/report.php?download=survey&module=example_survey&include_test=1&gsel=1&g[]=Survey%20Normal").read().decode("utf-8-sig")
+    )))
+    assert {r["group"] for r in rows_g} == {"Survey Normal"}
+
 
 
 

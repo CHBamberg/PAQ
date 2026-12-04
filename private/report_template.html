@@ -84,8 +84,10 @@ and a <b>diamond</b> in the same colour at its ISO coordinates (ISOPleasant hori
 <div class="panel" id="dist"></div>
 
 <h2 id="s4">4 Data</h2>
-<p><a href="report.php?download=ratings">ratings.csv</a> (one row per rating, all sessions, with ISO coordinates and flags) ·
-<a href="report.php?download=participants">participants.csv</a> (one row per participant, no browser string).</p>
+<div id="data-links">
+<p><a href="report.php?download=ratings">ratings.csv</a> (one row per PAQ rating, with ISO coordinates and flags) ·
+<a href="report.php?download=participants">participants.csv</a> (one row per PAQ participant, no browser string).</p>
+</div>
 </main>
 <script>
 const D = __DATA__;
@@ -101,6 +103,27 @@ if (D.all_groups.length) {
     + D.all_groups.slice().sort().map((g) => `<label><input type="checkbox" name="g[]" value="${esc(g)}"${D.groups_on === null || D.groups_on.includes(g) ? " checked" : ""}> ${esc(g)}</label>`).join(""));
 }
 document.querySelectorAll("#opts input").forEach((el) => el.addEventListener("change", () => $("#opts").submit()));
+
+// CSV export links propagate active test-group and group filters
+const dlParams = new URLSearchParams();
+if (D.options.include_test) dlParams.set("include_test", "1");
+if (D.options.include_marked) dlParams.set("include_marked", "1");
+if (D.options.include_unfinished) dlParams.set("include_unfinished", "1");
+if (D.options.include_repeats) dlParams.set("include_repeats", "1");
+if (D.groups_on !== null) {
+  dlParams.set("gsel", "1");
+  D.groups_on.forEach((g) => dlParams.append("g[]", g));
+}
+const dlQ = dlParams.toString() ? "&" + dlParams.toString() : "";
+let dlHtml = `<p><a href="report.php?download=ratings${esc(dlQ)}">ratings.csv</a> (one row per PAQ rating, with ISO coordinates and flags) · `
+  + `<a href="report.php?download=participants${esc(dlQ)}">participants.csv</a> (one row per PAQ participant, no browser string).</p>`;
+if (D.survey_modules && D.survey_modules.length) {
+  dlHtml += `<p><b>Questionnaires:</b> ` + D.survey_modules.map((m) =>
+    `<a href="report.php?download=survey&amp;module=${encodeURIComponent(m.id)}${esc(dlQ)}">${esc(m.short_name)} (${esc(m.id)}.csv)</a>`
+  ).join(" · ") + ` · <a href="report.php?download=survey_long${esc(dlQ)}">survey_long.csv</a> (all questionnaire answers, long format).</p>`;
+}
+dlHtml += `<p class="muted small">CSV exports follow the “include test groups” and “Groups” filters above (${D.options.include_test ? "test groups are currently <b>included</b>" : "test groups are currently <b>excluded</b>"}).</p>`;
+$("#data-links").innerHTML = dlHtml;
 
 // warnings
 $("#warnings").innerHTML = D.warnings.map((w) => {

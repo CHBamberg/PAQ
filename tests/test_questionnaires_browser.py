@@ -169,6 +169,18 @@ def test_example_survey_browser_flow_and_language_switch(env, pw):
         rep_row = page.locator("#t-codes tr", has_text="OPEN-CODE")
         assert rep_row.locator("td").nth(2).inner_text().strip() == "1"
         assert rep_row.locator("td").nth(3).inner_text().strip() == "1"
+
+        # Groups filter includes OPENCODE's group (even though no PAQ session ran) and 4 Data exposes survey CSV links
+        assert page.locator("#opts input[name='g[]'][value='open']").is_checked()
+        assert page.locator("#data-links a[href='report.php?download=survey&module=example_survey']").count() == 1
+        assert page.locator("#data-links a[href='report.php?download=survey_long']").count() == 1
+
+        # Checking "include test groups" propagates include_test=1 to CSV download links
+        page.check("#opts input[name=include_test]")
+        page.wait_for_load_state("networkidle")
+        page.wait_for_selector("#data-links a[href*='include_test=1']")
+        assert page.locator("#data-links a[href*='download=survey&module=example_survey'][href*='include_test=1']").count() == 1
+        assert page.locator("#data-links a[href*='download=survey_long'][href*='include_test=1']").count() == 1
         assert page.problems == []
     finally:
         ctx.close()

@@ -259,13 +259,37 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
     $att = array_filter($sessions, fn($s) => $s['included'] && in_array('repeat_inconsistent', $s['flags'], true));
     $flagged = array_filter($sessions, fn($s) => $s['included'] && $s['flags']);
 
+    // group names across PAQ and generic survey sessions (respecting include_test so test groups are hidden when filter is off)
+    $groupNames = [];
+    foreach ($all['participants'] as $p) {
+        if (empty($opt['include_test']) && !empty($p['is_test'])) continue;
+        $groupNames[(string)$p['group']] = true;
+    }
+    $names = paq_group_names($cfg);
+    $codeRows = paq_access_codes($cfg);
+    try {
+        foreach ($pdo->query('SELECT DISTINCT access_code FROM survey_sessions')->fetchAll(PDO::FETCH_COLUMN) as $ac) {
+            $code = (string)($ac ?? '');
+            $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
+            if (empty($opt['include_test']) && $isTest) continue;
+            $groupNames[$code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)')] = true;
+        }
+    } catch (Throwable $e) { /* survey_sessions missing before setup.php */ }
+    $surveyMods = [];
+    foreach (platform_modules($cfg['_private_dir']) as $mid => $m) {
+        if (($m['kind'] ?? '') === 'survey' && !empty($m['_survey']['valid'])) {
+            $surveyMods[] = ['id' => $mid, 'name' => (string)($m['name'] ?? $mid), 'short_name' => (string)($m['short_name'] ?? $mid)];
+        }
+    }
+
     return [
         'generated_at' => paq_now(),
         'study' => ['config_version' => $cfg['study']['config_version'], 'n_clips' => (int)$pdo->query('SELECT COUNT(*) FROM clip_use WHERE module_id = \'paq\'')->fetchColumn(),
                     'attention' => (bool)$cfg['attention']['enabled'], 'max_mean_abs_diff' => (float)$cfg['attention']['max_mean_abs_diff']],
         'options' => array_map('boolval', array_diff_key($opt, ['groups' => 1])),
-        'all_groups' => array_values(array_unique(array_map(fn($p) => (string)$p['group'], $all['participants']))),
+        'all_groups' => array_keys($groupNames),
         'groups_on' => $opt['groups'] ?? null,
+        'survey_modules' => $surveyMods,
         'kpi' => [
             'started' => count($sessions),
             'finished' => count(array_filter($sessions, fn($s) => $s['status'] === 'completed')),
@@ -368,7 +392,7 @@ function paq_comments(PDO $pdo): array {
     return $res;
 }
 
-function paq_export_ratings($out, PDO $pdo, array $cfg): void {
+function paq_export_ratings($out, PDO $pdo, array $cfg, array $opt = []): void {
     $all = paq_load_all($pdo, $cfg);
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
@@ -380,6 +404,8 @@ function paq_export_ratings($out, PDO $pdo, array $cfg): void {
     foreach ($all['presentations'] as $r) {
         if (!$r['rated']) continue;
         $p = $all['participants'][$r['participant_id']];
+        if (!empty($p['is_test']) && empty($opt['include_test'])) continue;
+        if (($opt['groups'] ?? null) !== null && !in_array((string)$p['group'], $opt['groups'], true)) continue;
         $flags = implode(' ', paq_flags($cfg, $p, $byPart[$r['participant_id']]));
         paq_csv_row($out, array_merge([$p['participant_id'], $p['person_id'], $p['external_id'] ?? '', $p['group'], $r['rating_language'] ?: $p['language'], $p['excluded'],
             $p['stop_reason'] === 'completed' ? 1 : 0, $r['order_index'], $r['clip_id'],
@@ -390,7 +416,7 @@ function paq_export_ratings($out, PDO $pdo, array $cfg): void {
 }
 
 /** One row per participant (no user agent, no IP, no configuration snapshot). */
-function paq_export_participants($out, PDO $pdo, array $cfg): void {
+function paq_export_participants($out, PDO $pdo, array $cfg, array $opt = []): void {
     $all = paq_load_all($pdo, $cfg);
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
@@ -400,6 +426,8 @@ function paq_export_participants($out, PDO $pdo, array $cfg): void {
         'study_type', 'site_relation', 'participant_type', 'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_rated', 'repeat_diff', 'flags']));
     foreach ($all['participants'] as $id => $p) {
+        if (!empty($p['is_test']) && empty($opt['include_test'])) continue;
+        if (($opt['groups'] ?? null) !== null && !in_array((string)$p['group'], $opt['groups'], true)) continue;
         $rows = $byPart[$id] ?? [];
         $d = paq_repeat_diff($rows);
         // environment_indoor is written as words (indoor | outdoor | unspecified), not as the database value 1 / 0 / NULL
@@ -409,7 +437,7 @@ function paq_export_participants($out, PDO $pdo, array $cfg): void {
 }
 
 /** Export answers of one survey module (wide CSV: one row per recording presentation, with per-clip and session metadata). */
-function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
+function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $opt = []): void {
     $mods = platform_modules($cfg['_private_dir']);
     $m = $mods[$module] ?? null;
     $questions = ($m && ($m['kind'] ?? '') === 'survey') ? ($m['_survey']['questions'] ?? []) : [];
@@ -417,6 +445,7 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
     $qTypes = array_column($questions, 'type', 'id');
 
     $names = paq_group_names($cfg);
+    $codeRows = paq_access_codes($cfg);
     $metaCols = ['participant_id', 'person_id', 'external_id', 'group', 'language', 'started_at', 'finished_at', 'stop_reason',
         'order_index', 'clip_id', 'filename', 'listen_s',
         'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
@@ -484,6 +513,11 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
     };
 
     foreach ($sessions as $s) {
+        $code = (string)($s['access_code'] ?? '');
+        $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
+        $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
+        if ($isTest && empty($opt['include_test'])) continue;
+        if (($opt['groups'] ?? null) !== null && !in_array($grp, $opt['groups'], true)) continue;
         $pid = $s['participant_id'];
         $plist = $presByPart[$pid] ?? [];
         if ($plist) {
@@ -498,8 +532,9 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module): void {
 }
 
 /** Export all survey_answers rows in long format. */
-function survey_export_long_csv($out, PDO $pdo, array $cfg): void {
+function survey_export_long_csv($out, PDO $pdo, array $cfg, array $opt = []): void {
     $names = paq_group_names($cfg);
+    $codeRows = paq_access_codes($cfg);
     paq_csv_row($out, ['participant_id', 'module_id', 'person_id', 'external_id', 'group', 'language',
         'order_index', 'clip_id', 'filename', 'question_id', 'answer_text', 'submitted_at']);
     $rows = $pdo->query('SELECT s.participant_id, s.module_id, s.person_id, s.external_id, s.access_code, s.language,
@@ -512,6 +547,9 @@ function survey_export_long_csv($out, PDO $pdo, array $cfg): void {
     foreach ($rows as $r) {
         $code = (string)($r['access_code'] ?? '');
         $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
+        $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
+        if ($isTest && empty($opt['include_test'])) continue;
+        if (($opt['groups'] ?? null) !== null && !in_array($grp, $opt['groups'], true)) continue;
         paq_csv_row($out, [
             $r['participant_id'], $r['module_id'], $r['person_id'] ?? '', $r['external_id'] ?? '', $grp,
             $r['language'], $r['order_index'] ?? '', $r['clip_id'] ?? '', $r['filename'] ?? '',
