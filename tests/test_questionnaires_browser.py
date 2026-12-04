@@ -154,6 +154,21 @@ def test_example_survey_browser_flow_and_language_switch(env, pw):
             by_clip.setdefault(cid, {})[q] = a
         assert set(by_clip.keys()) == {1, 2, 3}
         assert {v["visit_purpose"] for v in by_clip.values()} == {"rest", "walk", "commute"}
+
+        # Admin Groups & Report UI show 1 started / 1 finished for OPENCODE and survey CSV export link
+        page.goto(f"{env['url']}/admin.php")
+        page.fill("input[name=password]", "secret-pw")
+        page.press("input[name=password]", "Enter")
+        page.wait_for_selector("a[href='admin.php?tab=groups']")
+        page.click("a[href='admin.php?tab=groups']")
+        open_row = page.locator("tr", has_text="OPEN-CODE")
+        assert open_row.locator("td").nth(5).inner_text().strip() == "1"
+
+        page.goto(f"{env['url']}/report.php")
+        page.wait_for_selector("#t-codes tr")
+        rep_row = page.locator("#t-codes tr", has_text="OPEN-CODE")
+        assert rep_row.locator("td").nth(2).inner_text().strip() == "1"
+        assert rep_row.locator("td").nth(3).inner_text().strip() == "1"
         assert page.problems == []
     finally:
         ctx.close()

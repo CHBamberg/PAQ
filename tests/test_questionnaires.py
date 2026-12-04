@@ -274,3 +274,157 @@ def test_setup_mysql_survey_index_migration_order():
     assert "INFORMATION_SCHEMA.STATISTICS" in src
     assert src.find("INFORMATION_SCHEMA.STATISTICS") > has_pres_pos
 
+
+def _report_codes(op, env):
+    html = op.open(f"{env['url']}/report.php").read().decode()
+    m = re.search(r"const D = (\{.*?\});\n", html)
+    assert m, "report.php did not embed D json"
+    data = json.loads(m.group(1))
+    return {c["code"].replace("-", ""): c for c in data["codes"]}
+
+
+def _csrf(html):
+    m = re.search(r'name="csrf" value="([^"]+)"', html)
+    assert m
+    return m.group(1)
+
+
+def test_survey_group_counts_dedup_and_report_visibility(env):
+    """Group counts include survey_sessions (started/finished), isolate groups, deduplicate mixed-module person_id, enforce max_uses, and cascade delete."""
+    with sqlite3.connect(env["db"]) as c:
+        cid = c.execute("SELECT clip_id FROM clips ORDER BY clip_id LIMIT 1").fetchone()[0]
+        c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'example_survey')", (cid,))
+        c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'paq')", (cid,))
+    set_setting(env, "modules.enabled", ["example_survey"])
+    set_setting(env, "stimuli.clips_per_participant", 1)
+    set_setting(env, "stimuli.require_full_play", False)
+
+    op = admin(env)
+
+    # Create two isolated groups: Group A (max 2) and Group B (unlimited)
+    ghtml = op.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+    token = _csrf(ghtml)
+    op.open(urllib.request.Request(f"{env['url']}/admin.php?tab=groups", data=urllib.parse.urlencode({
+        "csrf": token, "action": "add_group", "name": "Survey Group A", "max": "2", "until": "",
+    }).encode())).read()
+    ghtml = op.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+    token = _csrf(ghtml)
+    op.open(urllib.request.Request(f"{env['url']}/admin.php?tab=groups", data=urllib.parse.urlencode({
+        "csrf": token, "action": "add_group", "name": "Survey Group B", "max": "0", "until": "",
+    }).encode())).read()
+
+    codes_before = _report_codes(op, env)
+    code_a = next(k for k, v in codes_before.items() if v["group"] == "Survey Group A")
+    code_b = next(k for k, v in codes_before.items() if v["group"] == "Survey Group B")
+    assert codes_before[code_a]["started"] == 0 and codes_before[code_a]["finished"] == 0
+    assert codes_before[code_b]["started"] == 0 and codes_before[code_b]["finished"] == 0
+
+    ov_before = op.open(f"{env['url']}/admin.php?tab=overview").read().decode()
+    m_ov = re.search(r"Survey sessions started: (\d+), finished: (\d+)", ov_before)
+    assert m_ov, "Overview missing Survey sessions counts"
+    ov_s0, ov_f0 = int(m_ov.group(1)), int(m_ov.group(2))
+
+    # 1) Started (unfinished) survey session in Group A -> 1 started, 0 finished
+    st, s1 = call(env, "session&module=example_survey", "POST", {"access_code": code_a, "language": "en"})
+    assert st == 200
+    codes = _report_codes(op, env)
+    assert codes[code_a]["started"] == 1 and codes[code_a]["finished"] == 0
+    assert codes[code_b]["started"] == 0 and codes[code_b]["finished"] == 0
+
+    overview = op.open(f"{env['url']}/admin.php?tab=overview").read().decode()
+    assert f"Survey sessions started: {ov_s0 + 1}, finished: {ov_f0}" in overview
+
+    # 2) Finish that session in Group A -> 1 started, 1 finished
+    st, nxt = call(env, f"next&module=example_survey&pid={s1['participant_id']}")
+    assert st == 200
+    pres1 = nxt["item"]["presentation_id"]
+    assert call(env, "play&module=example_survey", "POST", {"participant_id": s1["participant_id"], "presentation_id": pres1, "event": "play"})[0] == 200
+    assert call(env, "play&module=example_survey", "POST", {"participant_id": s1["participant_id"], "presentation_id": pres1, "event": "ended"})[0] == 200
+    assert call(env, "response&module=example_survey", "POST", {
+        "participant_id": s1["participant_id"], "presentation_id": pres1,
+        "answers": {"visit_purpose": "rest", "noticed_sounds": ["birds"], "comfort": 4},
+    })[0] == 200
+
+    codes = _report_codes(op, env)
+    assert codes[code_a]["started"] == 1 and codes[code_a]["finished"] == 1
+    assert codes[code_b]["started"] == 0 and codes[code_b]["finished"] == 0
+
+    # 3) Mixed-module run in Group A (PAQ finished -> survey unfinished -> survey finished) counts as 1 person (total 2), not 3
+    set_setting(env, "modules.enabled", ["paq", "example_survey"])
+    st, paq_s = call(env, "session", "POST", {"access_code": code_a, "language": "en"})
+    assert st == 200
+    st, paq_nxt = call(env, f"next&pid={paq_s['participant_id']}")
+    assert st == 200
+    paq_pres = paq_nxt["item"]["presentation_id"]
+    assert call(env, "play", "POST", {"participant_id": paq_s["participant_id"], "presentation_id": paq_pres, "event": "play"})[0] == 200
+    assert call(env, "play", "POST", {"participant_id": paq_s["participant_id"], "presentation_id": paq_pres, "event": "ended"})[0] == 200
+    assert call(env, "response", "POST", {
+        "participant_id": paq_s["participant_id"], "presentation_id": paq_pres,
+        "ratings": {k: 3 for k in ("pleasant", "vibrant", "eventful", "chaotic", "annoying", "monotonous", "uneventful", "calm")},
+    })[0] == 200
+
+    # Start second module (survey) linked to PAQ session -> still 2 started, but only 1 finished (mixed-module person is unfinished)
+    st, s2 = call(env, "session", "POST", {
+        "module": "example_survey", "access_code": code_a, "language": "en", "person_id": paq_s["participant_id"],
+    })
+    assert st == 200
+    codes = _report_codes(op, env)
+    assert codes[code_a]["started"] == 2 and codes[code_a]["finished"] == 1
+    assert codes[code_a]["status"] == "used_up"
+
+    # max_uses=2 now blocks a 3rd person on Group A, while Group B remains unaffected
+    st, blocked = call(env, "session", "POST", {"module": "example_survey", "access_code": code_a, "language": "en"})
+    assert st == 403 and blocked["detail"] == "access_code_used_up"
+
+    # Finish second module of mixed-module person -> 2 started, 2 finished
+    st, nxt2 = call(env, f"next&pid={s2['participant_id']}")
+    assert st == 200
+    pres2 = nxt2["item"]["presentation_id"]
+    assert call(env, "play", "POST", {"participant_id": s2["participant_id"], "presentation_id": pres2, "event": "play"})[0] == 200
+    assert call(env, "play", "POST", {"participant_id": s2["participant_id"], "presentation_id": pres2, "event": "ended"})[0] == 200
+    st_r2, res_r2 = call(env, "response", "POST", {
+        "participant_id": s2["participant_id"], "presentation_id": pres2,
+        "answers": {"visit_purpose": "walk", "noticed_sounds": ["traffic"], "comfort": 2},
+    })
+    assert st_r2 == 200, res_r2
+
+    codes = _report_codes(op, env)
+    assert codes[code_a]["started"] == 2 and codes[code_a]["finished"] == 2
+    assert codes[code_b]["started"] == 0 and codes[code_b]["finished"] == 0
+
+    # Group B session only affects Group B
+    st, sb = call(env, "session", "POST", {"module": "example_survey", "access_code": code_b, "language": "en"})
+    assert st == 200
+    codes = _report_codes(op, env)
+    assert codes[code_b]["started"] == 1 and codes[code_b]["finished"] == 0
+    assert codes[code_a]["started"] == 2 and codes[code_a]["finished"] == 2
+
+    # Report tab & CSV export visibility
+    rep_tab = op.open(f"{env['url']}/admin.php?tab=report").read().decode()
+    assert "report.php?download=survey&amp;module=example_survey" in rep_tab
+    with op.open(f"{env['url']}/report.php?download=survey&module=example_survey") as r:
+        assert r.status == 200
+        rows = list(csv.DictReader(io.StringIO(r.read().decode("utf-8-sig"))))
+    assert any(x["participant_id"] == s1["participant_id"] and x["group"] == "Survey Group A" for x in rows)
+    assert any(x["participant_id"] == s2["participant_id"] and x["group"] == "Survey Group A" for x in rows)
+
+    # Deleting Group A without confirmation is blocked; deleting with_sessions cascades to survey_* without touching Group B
+    ghtml = op.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+    assert f"has 2 sessions: cannot be deleted" in ghtml
+    token = _csrf(ghtml)
+    res_block = op.open(urllib.request.Request(f"{env['url']}/admin.php?tab=groups", data=urllib.parse.urlencode({
+        "csrf": token, "action": "delete_group", "code": code_a,
+    }).encode())).read().decode()
+    assert "Not done" in res_block
+
+    ghtml = op.open(f"{env['url']}/admin.php?tab=groups").read().decode()
+    token = _csrf(ghtml)
+    res_del = op.open(urllib.request.Request(f"{env['url']}/admin.php?tab=groups", data=urllib.parse.urlencode({
+        "csrf": token, "action": "delete_group", "code": code_a, "with_sessions": "1", "understood": "1",
+    }).encode())).read().decode()
+    assert "Group and its sessions deleted" in res_del
+    with sqlite3.connect(env["db"]) as c:
+        assert c.execute("SELECT COUNT(*) FROM survey_sessions WHERE access_code = ?", (code_a,)).fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM survey_sessions WHERE access_code = ?", (code_b,)).fetchone()[0] == 1
+
+

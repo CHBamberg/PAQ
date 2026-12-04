@@ -379,21 +379,30 @@ function adm_page_overview(array $cfg, PDO $pdo, string $audioDir): string {
     $allClips = adm_clips($pdo);
     $forMod = fn($id) => array_values(array_filter($allClips, fn($c) => in_array($id, $c['modules'], true)));
     $clips = [];
-    foreach (['paq', 'rgt'] as $id) if (in_array($id, $on, true)) $clips = array_merge($clips, $forMod($id));
+    foreach ($on as $id) {
+        if ($id === 'paq' || $id === 'rgt' || (($mods[$id]['kind'] ?? '') === 'survey' && !empty($mods[$id]['_survey']['valid']))) {
+            $clips = array_merge($clips, $forMod($id));
+        }
+    }
     $miss = array_filter($clips, fn($c) => !is_file($audioDir . '/' . $c['filename']));
     $unver = array_diff($cfg['study']['languages'], paq_verified_languages($cfg));
-    $rs = $rd = 0;
+    $rs = $rd = $ss = $sd = 0;
     try { $rs = $one('SELECT COUNT(*) FROM rgt_participants'); $rd = $one('SELECT COUNT(*) FROM rgt_participants WHERE finished_at IS NOT NULL'); } catch (Throwable $e) { /* tables are created by setup.php */ }
+    try { $ss = $one('SELECT COUNT(*) FROM survey_sessions'); $sd = $one('SELECT COUNT(*) FROM survey_sessions WHERE finished_at IS NOT NULL'); } catch (Throwable $e) { /* tables are created by setup.php */ }
     $h = '<div class="card"><b>Study</b><br>Languages: ' . adm_h(implode(', ', $cfg['study']['languages'])) . '<br>PAQ sessions started: ' . $started . ', finished: ' . $done
-        . '<br>Repertory grid sessions started: ' . $rs . ', finished: ' . $rd . '</div>';
+        . '<br>Repertory grid sessions started: ' . $rs . ', finished: ' . $rd
+        . '<br>Survey sessions started: ' . $ss . ', finished: ' . $sd . '</div>';
     $h .= '<div class="card"><b>Modules</b><br>';
     foreach ($mods as $id => $m) $h .= adm_h($m['name']) . ': ' . (in_array($id, $on, true) ? '<b>on</b>' : 'off') . ($m['status'] !== 'ready' ? ' <span class="mut">(not available yet)</span>' : '') . '<br>';
     $h .= '</div><div class="card"><b>Checks</b><br>';
-    foreach (['paq' => 'PAQ', 'rgt' => 'Repertory grid'] as $id => $label) {
-        if (!in_array($id, $on, true)) continue;
+    foreach ($on as $id) {
+        if ($id === 'paq') $label = 'PAQ';
+        elseif ($id === 'rgt') $label = 'Repertory grid';
+        elseif (($mods[$id]['kind'] ?? '') === 'survey' && !empty($mods[$id]['_survey']['valid'])) $label = $mods[$id]['name'] ?? $id;
+        else continue;
         $n = count($forMod($id));
-        $h .= $n . ' clip(s) used by the ' . $label . ' module.<br>';
-        if (!$n) $h .= '<span class="warn">No clips for the ' . $label . ' module: tick recordings under Clips.</span><br>';
+        $h .= $n . ' clip(s) used by the ' . adm_h($label) . ' module.<br>';
+        if (!$n) $h .= '<span class="warn">No clips for the ' . adm_h($label) . ' module: tick recordings under Clips.</span><br>';
         elseif ($id === 'rgt' && $n < 3) $h .= '<span class="warn">The repertory grid needs at least 3 recordings.</span><br>';
     }
     if ($miss) $h .= '<span class="warn">Audio file missing: ' . adm_h(implode(', ', array_column($miss, 'filename'))) . '</span><br>';

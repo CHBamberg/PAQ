@@ -354,7 +354,8 @@ python -m pytest tests -q
 - `private/lib/platform.php` — `platform_survey_inspect()`, `platform_modules()` validation, `platform_module_texts()` filtering invalid/incomplete survey languages.
 - `private/lib/survey_api.php`, `public/api.php` — `survey_serve()`, `survey_public_config()`, `survey_validate_answers()`, `survey_sessions` lookup for `pidForGroup`, `follow_up_person()`, and `external_id()`.
 - `private/lib/config.php`, `private/lib/rgt.php` — `module_kinds` in public config.
-- `private/lib/admin.php` — validation errors and language status in Admin > Modules.
+- `private/lib/admin.php` — validation errors and language status in Admin > Modules; survey session started/finished counts and clip checks in Admin > Overview.
+- `private/lib/core.php` — `paq_code_uses()` includes `survey_sessions` (deduplicated by `person_id` across `participants`, `rgt_participants`, and `survey_sessions` so mixed-module runs count as 1 started and are finished only when all started module sessions are finished), enforcing `max_uses` and surfacing started/finished counts in Admin > Groups and Report > Groups; `paq_delete_access_code()` cascades to `survey_*` tables when deleting a group with its sessions.
 - `private/lib/report.php`, `public/report.php`, `public/admin.php` — `survey_export_csv()`, `survey_export_long_csv()`, download endpoints and Report tab links.
 - `public/static/survey.js`, `public/static/app.js` — generic participant renderer (`text`, `single`, `multiple`, `scale`), required validation, live language switching, and no-volume-page flow when a survey starts first.
 - `private/modules/example_survey/` — copyable working example (`en` and `de`, all 4 question types).
