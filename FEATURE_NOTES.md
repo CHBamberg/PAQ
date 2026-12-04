@@ -349,7 +349,8 @@ python -m pytest tests -q
 
 ### Data model & files changed
 
-- `private/schema.sqlite.sql`, `private/schema.mysql.sql`, `private/setup.php` — `survey_sessions`, `survey_presentations`, `survey_play_events`, and `survey_answers` tables (`UNIQUE(participant_id, presentation_id, question_id)`), plus idempotent migrations and `--reset-data` support.
+- `private/schema.sqlite.sql`, `private/schema.mysql.sql`, `private/setup.php` — `survey_sessions`, `survey_presentations`, `survey_play_events`, and `survey_answers` tables (`UNIQUE(participant_id, presentation_id, question_id)`), plus idempotent migrations and `--reset-data` support. On MySQL upgrades from pre-`presentation_id` schemas, `uq_survey_pres_answer` is added before dropping `uq_survey_answer` (which InnoDB uses to back the `participant_id` foreign key); re-run `php private/setup.php` on existing MySQL deployments where `presentation_id` was added while `uq_survey_answer` remained.
+- `public/static/survey.js` — surfaces non-400/409 `POST response` errors in the UI instead of failing silently.
 - `private/lib/platform.php` — `platform_survey_inspect()`, `platform_modules()` validation, `platform_module_texts()` filtering invalid/incomplete survey languages.
 - `private/lib/survey_api.php`, `public/api.php` — `survey_serve()`, `survey_public_config()`, `survey_validate_answers()`, `survey_sessions` lookup for `pidForGroup`, `follow_up_person()`, and `external_id()`.
 - `private/lib/config.php`, `private/lib/rgt.php` — `module_kinds` in public config.

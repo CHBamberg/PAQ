@@ -172,7 +172,7 @@ function showSurveyItem(item) {
       if (e.status === 400 || e.status === 409) {
         msg.textContent = e.message; msg.hidden = false;
       } else {
-        throw e;
+        showError(e);
       }
     }
   };

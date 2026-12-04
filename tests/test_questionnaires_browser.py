@@ -87,8 +87,8 @@ def fill_intro_and_volume(page, url):
 
 
 def test_example_survey_browser_flow_and_language_switch(env, pw):
-    """Survey module plays 2 recordings, enforces playback, switches language in place, and stores per-clip answers."""
-    setup_clips(env, ["example_survey"], n=2)
+    """Survey module plays 3 recordings, enforces playback, switches language in place, and stores per-clip answers."""
+    setup_clips(env, ["example_survey"], n=3)
     set_setting(env, "device.block_mobile", "false")
     set_setting(env, "stimuli.clips_per_participant", "0")
     set_setting(env, "modules.enabled", '["example_survey"]')
@@ -124,13 +124,26 @@ def test_example_survey_browser_flow_and_language_switch(env, pw):
         page.fill("#sq-notes", "Sehr angenehm")
         page.click("#submit")
 
-        # Clip 2
+        # Clip 2 (optional notes left blank)
         page.wait_for_selector("#survey-form.locked", timeout=10000)
+        assert page.locator("#submit").is_disabled()
         page.click("#play")
         page.wait_for_selector("#survey-form:not(.locked)", timeout=15000)
+        assert not page.locator("#submit").is_disabled()
         page.check("input[name=sq_visit_purpose][value=walk]")
         page.check("input[name=sq_noticed_sounds][value=traffic]")
         page.check("input[name=sq_comfort][value='2']")
+        page.click("#submit")
+
+        # Clip 3 (optional notes left blank)
+        page.wait_for_selector("#survey-form.locked", timeout=10000)
+        assert page.locator("#submit").is_disabled()
+        page.click("#play")
+        page.wait_for_selector("#survey-form:not(.locked)", timeout=15000)
+        assert not page.locator("#submit").is_disabled()
+        page.check("input[name=sq_visit_purpose][value=commute]")
+        page.check("input[name=sq_noticed_sounds][value=voices]")
+        page.check("input[name=sq_comfort][value='5']")
         page.click("#submit")
 
         page.wait_for_function("document.querySelector('h1') && /thank|dank/i.test(document.querySelector('h1').textContent)", timeout=10000)
@@ -139,8 +152,8 @@ def test_example_survey_browser_flow_and_language_switch(env, pw):
         by_clip = {}
         for cid, q, a in rows:
             by_clip.setdefault(cid, {})[q] = a
-        assert set(by_clip.keys()) == {1, 2}
-        assert {v["visit_purpose"] for v in by_clip.values()} == {"rest", "walk"}
+        assert set(by_clip.keys()) == {1, 2, 3}
+        assert {v["visit_purpose"] for v in by_clip.values()} == {"rest", "walk", "commute"}
         assert page.problems == []
     finally:
         ctx.close()

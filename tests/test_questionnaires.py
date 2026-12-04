@@ -259,3 +259,18 @@ def test_php80_compatibility_guard():
         src = (ROOT / rel).read_text(encoding="utf-8")
         assert not re.search(r"\):\s*never\b", src), f"{rel} uses PHP 8.1 'never' return type"
         assert not re.search(r"\b(readonly\s+|enum\s+\w+|array_is_list\s*\()", src), f"{rel} uses PHP 8.1+ syntax"
+
+
+def test_setup_mysql_survey_index_migration_order():
+    """MySQL migration adds uq_survey_pres_answer before dropping uq_survey_answer, even if presentation_id already exists."""
+    src = (ROOT / "private/setup.php").read_text(encoding="utf-8")
+    add_pos = src.find("ADD UNIQUE KEY uq_survey_pres_answer")
+    drop_pos = src.find("DROP INDEX uq_survey_answer")
+    assert add_pos != -1 and drop_pos != -1
+    assert add_pos < drop_pos, "uq_survey_pres_answer must be added before dropping FK-backing uq_survey_answer"
+    has_pres_pos = src.find("!$hasSurveyPres")
+    assert has_pres_pos != -1
+    # Index migration block must not be gated inside if (!$hasSurveyPres)
+    assert "INFORMATION_SCHEMA.STATISTICS" in src
+    assert src.find("INFORMATION_SCHEMA.STATISTICS") > has_pres_pos
+

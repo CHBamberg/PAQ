@@ -235,9 +235,23 @@ try {
             $pdoM->exec('PRAGMA foreign_keys = ON');
         } else {
             $pdoM->exec('ALTER TABLE survey_answers ADD COLUMN presentation_id INT NULL AFTER module_id, ADD COLUMN clip_id INT NULL AFTER presentation_id');
-            try { $pdoM->exec('ALTER TABLE survey_answers DROP INDEX uq_survey_answer'); } catch (Throwable $e) {}
-            try { $pdoM->exec('ALTER TABLE survey_answers ADD UNIQUE KEY uq_survey_pres_answer (participant_id, presentation_id, question_id)'); } catch (Throwable $e) {}
-            line('ok', 'survey_answers migrated (presentation_id, clip_id)');
+            line('ok', 'survey_answers.presentation_id and clip_id added');
+        }
+    }
+    // MySQL: add uq_survey_pres_answer BEFORE dropping uq_survey_answer (which backs the participant_id FK;
+    // runs independently of $hasSurveyPres so deployments that already added presentation_id also get fixed).
+    if (!paq_is_sqlite($pdoM)) {
+        $stIdx = $pdoM->prepare("SELECT DISTINCT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'survey_answers'");
+        $stIdx->execute();
+        $idxs = $stIdx->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('uq_survey_pres_answer', $idxs, true)) {
+            $pdoM->exec('ALTER TABLE survey_answers ADD UNIQUE KEY uq_survey_pres_answer (participant_id, presentation_id, question_id)');
+            line('ok', 'survey_answers.uq_survey_pres_answer added');
+        }
+        if (in_array('uq_survey_answer', $idxs, true)) {
+            $pdoM->exec('ALTER TABLE survey_answers DROP INDEX uq_survey_answer');
+            line('ok', 'survey_answers.uq_survey_answer dropped');
         }
     }
     
