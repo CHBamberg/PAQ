@@ -97,7 +97,7 @@ def test_incomplete_other_language_skipped_and_new_language_works(env):
     ini_path = env["priv"] / "config.ini"
     orig_ini = ini_path.read_text(encoding="utf-8")
     try:
-        ini_path.write_text(orig_ini.replace('languages = "de | en"', 'languages = "de | en | fr"'), encoding="utf-8")
+        ini_path.write_text(re.sub(r'languages = "[^"]+"', 'languages = "de | en | it | fr"', orig_ini), encoding="utf-8")
 
         s, cfg = call(env, "config&module=custom_q")
         assert s == 200, cfg
