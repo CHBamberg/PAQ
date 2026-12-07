@@ -84,7 +84,7 @@ def test_config_is_public_safe(env):
     s, d = call(env, "config")
     assert s == 200
     assert [i["key"] for i in d["items"]] == KEYS
-    assert set(d["items"][0]["terms"]) == {"de", "en"}
+    assert set(d["items"][0]["terms"]) == {"de", "en", "it"}
     text = json.dumps(d)
     assert "label" not in text and "db_" not in text
     assert d["interface"]["show_credits"] is True
