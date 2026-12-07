@@ -88,7 +88,7 @@ function count_remaining(PDO $pdo, string $pid): int {
 
 function next_item(PDO $pdo, array $p, array $cfg = []): array {
     if ($p['finished_at']) return ['done' => true, 'stop_reason' => $p['stop_reason']];
-    $st = $pdo->prepare('SELECT p.*, c.filename FROM presentations p JOIN clips c ON c.clip_id = p.clip_id
+    $st = $pdo->prepare('SELECT p.*, c.filename, c.label FROM presentations p JOIN clips c ON c.clip_id = p.clip_id
         LEFT JOIN ratings r ON r.presentation_id = p.presentation_id
         WHERE p.participant_id = ? AND r.rating_id IS NULL ORDER BY p.order_index LIMIT 1');
     $st->execute([$p['participant_id']]);
@@ -102,16 +102,22 @@ function next_item(PDO $pdo, array $p, array $cfg = []): array {
     $n = $pdo->prepare('SELECT COUNT(*) FROM presentations WHERE participant_id = ?');
     $n->execute([$p['participant_id']]);
     $total = (int)$n->fetchColumn();
-    return ['done' => false, 'item' => [
+    $swMode = $cfg ? paq_soundwalk_mode($cfg) : 'clip';
+    $item = [
         'presentation_id' => (int)$it['presentation_id'],
         'n_done' => (int)$it['order_index'] - 1,
         'n_total' => $total,
         'url' => 'audio/' . rawurlencode($it['filename']),
+        'soundwalk_mode' => $swMode,
         'item_order' => json_decode($it['item_order'], true),
         // steps on the page of this clip (the player stays); the interview is not repeated for attention-check repeats
         'steps' => array_values(array_filter($cfg ? platform_clip_steps($cfg) : ['paq'], fn($s) => $s === 'paq' || !(int)$it['is_repeat'])),
         'scales' => (int)$it['is_repeat'] || !$cfg ? new stdClass : (object)array_map(fn($s) => ['points' => (int)$s['points'], 'items' => $s['items']], platform_clip_scales($cfg)),
-    ]];
+    ];
+    if ($swMode === 'soundwalk') {
+        $item['label'] = ($it['label'] ?? '') !== '' ? $it['label'] : $it['filename'];
+    }
+    return ['done' => false, 'item' => $item];
 }
 
 /** Demographic answers: only the listed values are stored, anything else as NULL. */
@@ -281,22 +287,28 @@ case 'POST session':
     paq_begin($pdo);
     try {
         $pid = 'P-' . rtrim(strtr(base64_encode(random_bytes(9)), '+/', '-_'), '=');
-        $ids = platform_clip_ids($pdo, $cfg, 'paq', __DIR__ . '/audio');
+        $swMode = paq_soundwalk_mode($cfg);
+        $ids = platform_clip_ids($pdo, $cfg, 'paq', $swMode === 'soundwalk' ? null : __DIR__ . '/audio');
         $at = $cfg['attention'];
         $plan = paq_plan_presentations($ids, (int)$cfg['stimuli']['clips_per_participant'],
             (bool)$cfg['stimuli']['randomise_order'], (bool)$at['enabled'], (int)$at['n_repeats'], (int)$at['min_gap'],
             (string)$cfg['paq']['item_order']);
 
-        // clip for the volume-setting page: a random study clip (the page plays its first seconds)
-        $names = [];
-        if ($ids) {
-            $qs = implode(',', array_fill(0, count($ids), '?'));
-            $st = $pdo->prepare("SELECT filename FROM clips WHERE clip_id IN ($qs)");
-            $st->execute($ids);
-            $names = $st->fetchAll(PDO::FETCH_COLUMN);
+        $volumeUrl = null;
+        if ($swMode !== 'soundwalk') {
+            // clip for the volume-setting page: a random study clip (the page plays its first seconds)
+            $names = [];
+            if ($ids) {
+                $qs = implode(',', array_fill(0, count($ids), '?'));
+                $st = $pdo->prepare("SELECT filename FROM clips WHERE clip_id IN ($qs)");
+                $st->execute($ids);
+                $names = $st->fetchAll(PDO::FETCH_COLUMN);
+            }
+            if (!$names) { paq_rollback($pdo); fail(503, 'no_clips'); }
+            $volumeUrl = 'audio/' . rawurlencode($names[random_int(0, count($names) - 1)]);
+        } elseif (!$ids) {
+            paq_rollback($pdo); fail(503, 'no_clips');
         }
-        if (!$names) { paq_rollback($pdo); fail(503, 'no_clips'); }
-        $volumeUrl = 'audio/' . rawurlencode($names[random_int(0, count($names) - 1)]);
         $snapshot = $cfg; unset($snapshot['_private_dir']);
         $iso = paq_iso_metadata($cfg);                 // ISO/TS 12913-2 A.3, from the settings of this session's group
         $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,
@@ -327,7 +339,7 @@ case 'POST session':
         error_log('[paq] session: ' . $e->getMessage());
         fail(500, 'could not create session');
     }
-    out(['participant_id' => $pid, 'volume_url' => $volumeUrl]);
+    out(['participant_id' => $pid, 'volume_url' => $volumeUrl, 'soundwalk_mode' => $swMode]);
 
 case 'GET state':
     $p = participant($pdo, (string)($_GET['pid'] ?? ''));
@@ -352,6 +364,7 @@ case 'POST play':
     $it = presentation($pdo, (string)($b['participant_id'] ?? ''), (int)($b['presentation_id'] ?? 0));
     $ev = $b['event'] ?? '';
     if (!in_array($ev, ['play', 'pause', 'ended'], true)) fail(400, 'invalid event');
+    if (paq_soundwalk_mode($cfg) === 'soundwalk') out(['ok' => true]);
     $pdo->prepare('INSERT INTO play_events (presentation_id, clip_id, event, at_ms, logged_at) VALUES (?,?,?,?,?)')
         ->execute([$it['presentation_id'], $it['clip_id'], $ev, isset($b['at_ms']) ? (int)$b['at_ms'] : null, paq_now()]);
     out(['ok' => true]);
@@ -367,7 +380,7 @@ case 'POST response':
         $chk = $pdo->prepare('SELECT 1 FROM ratings WHERE presentation_id = ?');
         $chk->execute([$it['presentation_id']]);
         if ($chk->fetch()) throw new DomainException('409|already rated');
-        if ($cfg['stimuli']['require_full_play'] && !paq_fully_played($pdo, $cfg, (int)$it['presentation_id']))
+        if (paq_soundwalk_mode($cfg) !== 'soundwalk' && $cfg['stimuli']['require_full_play'] && !paq_fully_played($pdo, $cfg, (int)$it['presentation_id']))
             throw new DomainException('400|the recording must be played to the end');
         $fmt = paq_response_format($cfg);
         $vals = null;
@@ -410,12 +423,13 @@ case 'POST response':
         $lang = in_array($b['language'] ?? null, paq_offered_languages($cfg), true) ? $b['language'] : null;
         $rtMs = isset($b['rt_ms']) ? (int)$b['rt_ms'] : null;
         $now = paq_now();
+        [$gpsLat, $gpsLng, $gpsAcc, $gpsTs] = paq_validate_gps($cfg, $b['gps'] ?? null, $now);
         if ($fmt === 'circumplex') {
-            $pdo->prepare('INSERT INTO ratings (presentation_id, response_format, iso_pleasant, iso_eventful, rt_ms, language, submitted_at)
-                VALUES (?,?,?,?,?,?,?)')->execute([$it['presentation_id'], 'circumplex', $isoP, $isoE, $rtMs, $lang, $now]);
+            $pdo->prepare('INSERT INTO ratings (presentation_id, response_format, iso_pleasant, iso_eventful, rt_ms, language, submitted_at, latitude, longitude, accuracy_m, gps_timestamp)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], 'circumplex', $isoP, $isoE, $rtMs, $lang, $now, $gpsLat, $gpsLng, $gpsAcc, $gpsTs]);
         } else {
-            $pdo->prepare('INSERT INTO ratings (presentation_id, ' . implode(', ', PAQ_KEYS) . ', response_format, rt_ms, language, submitted_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], ...$vals, 'items', $rtMs, $lang, $now]);
+            $pdo->prepare('INSERT INTO ratings (presentation_id, ' . implode(', ', PAQ_KEYS) . ', response_format, rt_ms, language, submitted_at, latitude, longitude, accuracy_m, gps_timestamp)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], ...$vals, 'items', $rtMs, $lang, $now, $gpsLat, $gpsLng, $gpsAcc, $gpsTs]);
         }
         foreach ($scaleRows as [$mid, $k, $v])
             $pdo->prepare('INSERT INTO scale_answers (presentation_id, module_id, item_key, value, submitted_at) VALUES (?,?,?,?,?)')->execute([$it['presentation_id'], $mid, $k, $v, paq_now()]);

@@ -184,6 +184,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
         $pos = $b['position'] ?? '';
         $ev = $b['event'] ?? '';
         if (!isset(RGT_POS[$pos]) || !in_array($ev, ['play', 'pause', 'ended'], true)) fail(400, 'invalid event');
+        if (paq_soundwalk_mode($cfg) === 'soundwalk') out(['ok' => true]);
         $pdo->prepare('INSERT INTO rgt_play_events (triad_id, clip_id, event, at_ms, logged_at) VALUES (?,?,?,?,?)')
             ->execute([$t['triad_id'], $t[RGT_POS[$pos]], $ev, isset($b['at_ms']) ? (int)$b['at_ms'] : null, paq_now()]);
         out(['ok' => true]);
@@ -200,7 +201,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
             $chk = $pdo->prepare('SELECT 1 FROM rgt_responses WHERE triad_id = ?');
             $chk->execute([$t['triad_id']]);
             if ($chk->fetch()) throw new DomainException('409|triad already answered');
-            if ($lab['require_full_play'] && !rgt_clips_fully_played($pdo, $cfg, (int)$t['triad_id'], array_map(fn($col) => $t[$col], array_values(RGT_POS))))
+            if (paq_soundwalk_mode($cfg) !== 'soundwalk' && $lab['require_full_play'] && !rgt_clips_fully_played($pdo, $cfg, (int)$t['triad_id'], array_map(fn($col) => $t[$col], array_values(RGT_POS))))
                 throw new DomainException('400|all clips must be played to the end');
             $noDiff = !empty($b['no_difference']);
             $cid = null; $pairIds = [null, null]; $odd = null;

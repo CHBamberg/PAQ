@@ -139,7 +139,6 @@ function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
     $mods = platform_modules($cfg0['_private_dir']);
     $on = adm_posted_modules($mods, $post);
     if ($e = adm_clip_step_error($mods, $on)) return [false, $e];
-    if ($e = adm_survey_clip_error($pdo, $cfg0, $mods, $on)) return [false, $e];
     platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on]);
     $msg = $on ? 'Modules saved: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.') : 'All modules are off now: participants see a notice.';
     return [true, $msg];
@@ -401,13 +400,15 @@ function adm_page_overview(array $cfg, PDO $pdo, string $audioDir): string {
         elseif (($mods[$id]['kind'] ?? '') === 'survey' && !empty($mods[$id]['_survey']['valid'])) $label = $mods[$id]['name'] ?? $id;
         else continue;
         $n = count($forMod($id));
-        $h .= $n . ' clip(s) used by the ' . adm_h($label) . ' module.<br>';
-        if (!$n) $h .= '<span class="warn">No clips for the ' . adm_h($label) . ' module: tick recordings under Clips.</span><br>';
+        $isSurvey = ($mods[$id]['kind'] ?? '') === 'survey';
+        $h .= $n . ' clip(s) used by the ' . adm_h($label) . ' module' . ($isSurvey && !$n ? ' (standalone questionnaire)' : '') . '.<br>';
+        if (!$n && !$isSurvey) $h .= '<span class="warn">No clips for the ' . adm_h($label) . ' module: tick recordings under Clips.</span><br>';
         elseif ($id === 'rgt' && $n < 3) $h .= '<span class="warn">The repertory grid needs at least 3 recordings.</span><br>';
     }
     if ($miss) $h .= '<span class="warn">Audio file missing: ' . adm_h(implode(', ', array_column($miss, 'filename'))) . '</span><br>';
     if ($unver) $h .= '<span class="warn">PAQ terms not verified for: ' . adm_h(implode(', ', $unver)) . ' (PAQ terms).</span><br>';
-    if (!$miss && $clips && !$unver && !(in_array('rgt', $on, true) && count($forMod('rgt')) < 3)) $h .= 'No problems found.';
+    $hasSurveyOnly = $on && !array_diff($on, array_keys(array_filter($mods, fn($m) => ($m['kind'] ?? '') === 'survey')));
+    if (!$miss && ($clips || $hasSurveyOnly) && !$unver && !(in_array('rgt', $on, true) && count($forMod('rgt')) < 3)) $h .= 'No problems found.';
     return $h . '</div>';
 }
 

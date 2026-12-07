@@ -16,6 +16,12 @@
      "help": "Stored with every session (indoor = 1, outdoor = 0, unspecified = empty). Default: unspecified."},
     {"key": "study.study_type", "type": "enum", "options": ["field", "laboratory"], "group": "Study", "label": "Study type",
      "help": "field: the participant is in the environment or the recordings are played in situ; laboratory: all sessions are run in a laboratory or online. Stored with every session. Default: laboratory."},
+    {"key": "soundwalk.mode", "type": "enum", "options": ["clip", "soundwalk"], "group": "Soundwalk", "label": "Session mode",
+     "help": "clip = audio playback with play-time check (default); soundwalk = no audio, participants rate the live environment in situ."},
+    {"key": "soundwalk.gps_enabled", "type": "bool", "group": "Soundwalk", "label": "Request GPS location stamp",
+     "help": "When on in soundwalk mode, the browser asks for optional GPS coordinates."},
+    {"key": "soundwalk.gps_accuracy_min_m", "type": "float", "min": 0, "max": 10000, "group": "Soundwalk", "label": "Minimum GPS accuracy (m)",
+     "help": "Coordinates with worse accuracy (larger radius in metres) are discarded."},
 
     {"key": "access.require_code", "per_group": false, "type": "bool", "group": "Access", "label": "Group code required",
      "help": "On: a session can only start from an invitation link with a valid group code."},

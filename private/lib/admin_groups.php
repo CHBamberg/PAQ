@@ -38,7 +38,6 @@ function adm_group_action(array $cfg0, string $audioDir, PDO $pdo, array $post, 
         $on = adm_posted_modules($mods, $post);
         if (!$on) return [false, 'Choose at least one module (or use the study-wide modules).'];
         if ($e = adm_clip_step_error($mods, $on)) return [false, $e];
-        if ($e = adm_survey_clip_error($pdo, $study, $mods, $on, $g)) return [false, $e];
         platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on], $g);
         $msg = 'Modules of the group: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.');
         return [true, $msg];

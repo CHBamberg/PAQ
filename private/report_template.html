@@ -259,8 +259,10 @@ function drawResults() {
   $("#plot-legend").innerHTML = rows.map((r, j) => `<label style="margin-right:12px;white-space:nowrap"><input type="checkbox" data-clip="${r.clip_id}" ${hidden.has(r.clip_id) ? "" : "checked"}>
     <span style="color:${CLIP_COL[j % CLIP_COL.length]}">&#9632;</span> ${esc(r.clip_id)} ${esc(r.label || r.filename)}</label>`).join("");
   const ik = D.item_keys;
-  $("#t-clips").innerHTML = `<tr><th>Clip</th><th>File</th><th>Label</th><th class="num">n</th><th class="num">ISOPleasant</th><th class="num">ISOEventful</th>${ik.map((k) => `<th class="num">${k}</th>`).join("")}</tr>`
-    + rows.map((r) => `<tr><td>${r.clip_id}</td><td>${esc(r.filename)}</td><td>${esc(r.label)}</td><td class="num">${r.n}</td>
+  const sw = D.soundwalk_mode === "soundwalk";
+  const nameOf = (r) => sw ? (r.label || r.filename) : r.filename;
+  $("#t-clips").innerHTML = `<tr><th>Clip</th><th>${sw ? "Location" : "File"}</th><th>Label</th><th class="num">n</th><th class="num">ISOPleasant</th><th class="num">ISOEventful</th>${ik.map((k) => `<th class="num">${k}</th>`).join("")}</tr>`
+    + rows.map((r) => `<tr><td>${r.clip_id}</td><td>${esc(nameOf(r))}</td><td>${esc(r.label)}</td><td class="num">${r.n}</td>
       <td class="num">${f(r.iso_pleasant, 2)} ± ${f(r.iso_pleasant_sd, 2)}</td><td class="num">${f(r.iso_eventful, 2)} ± ${f(r.iso_eventful_sd, 2)}</td>
       ${ik.map((k) => `<td class="num">${f(r.items[k])}</td>`).join("")}</tr>`).join("") || "<tr><td>No ratings yet.</td></tr>";
 }

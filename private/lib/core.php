@@ -92,6 +92,15 @@ function paq_init_db(array $cfg): void {
         try { $pdo->query("SELECT external_id FROM $table LIMIT 1"); }
         catch (Throwable $e) { $pdo->exec("ALTER TABLE $table ADD COLUMN external_id " . (paq_is_sqlite($pdo) ? 'TEXT' : 'VARCHAR(40) NULL')); }
     }
+    $gpsCols = paq_is_sqlite($pdo)
+        ? ['latitude' => 'REAL NULL', 'longitude' => 'REAL NULL', 'accuracy_m' => 'REAL NULL', 'gps_timestamp' => 'TEXT NULL']
+        : ['latitude' => 'DOUBLE NULL', 'longitude' => 'DOUBLE NULL', 'accuracy_m' => 'FLOAT NULL', 'gps_timestamp' => 'VARCHAR(40) NULL'];
+    foreach (['ratings', 'survey_sessions'] as $tbl) {
+        foreach ($gpsCols as $col => $type) {
+            try { $pdo->query("SELECT $col FROM $tbl LIMIT 1"); }
+            catch (Throwable $e) { $pdo->exec("ALTER TABLE $tbl ADD COLUMN $col $type"); }
+        }
+    }
     // clips and PAQ terms are managed in the admin area; the CSV files only seed empty tables
     paq_begin($pdo);
     try {

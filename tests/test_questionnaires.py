@@ -125,8 +125,8 @@ def csrf_token(html: str) -> str:
     return m.group(1)
 
 
-def test_no_recordings_blocks_admin_activation_and_session(env):
-    """Survey module with no associated recordings cannot be enabled in Admin/Group or started via API."""
+def test_no_recordings_allows_standalone_admin_activation_and_session(env):
+    """Survey module with no associated recordings can be enabled in Admin and started as standalone via API."""
     assign_clips(env, "example_survey", [])
     op = admin(env)
     with op.open(f"{env['url']}/admin.php?tab=modules") as r:
@@ -137,14 +137,15 @@ def test_no_recordings_blocks_admin_activation_and_session(env):
     ]).encode()
     with op.open(urllib.request.Request(f"{env['url']}/admin.php", data=post_data)) as r:
         body = r.read().decode()
-    assert "no recordings associated" in body
+    assert "Modules saved: example_survey" in body
 
-    # Even if forced into settings, server-side POST session refuses without clips
-    set_setting(env, "modules.enabled", ["example_survey"])
-    s, err = call(env, "session", "POST", {
+    # Server-side POST session succeeds as a standalone questionnaire without clips
+    s, sess = call(env, "session", "POST", {
         "module": "example_survey", "language": "en", "access_code": "TSTGCODE",
     })
-    assert s == 503 and err["detail"] == "no_clips"
+    assert s == 200 and sess["volume_url"] is None
+    s, nxt = call(env, f"next&pid={sess['participant_id']}")
+    assert s == 200 and nxt["done"] is False and nxt["item"]["standalone"] is True
 
 
 def test_example_survey_api_validation_persistence_and_csv_export(env):

@@ -45,6 +45,9 @@ function survey_public_config(array $cfg, string $module): array {
         'module_enabled' => platform_module_enabled($cfg, $module) && !empty($info['valid']),
         'questions' => $info['questions'] ?? [],
         'texts' => $cfg['_texts'] ?? new stdClass(),
+        'soundwalk_mode' => paq_soundwalk_mode($cfg),
+        'gps_enabled' => (paq_soundwalk_mode($cfg) === 'soundwalk' && !empty($cfg['soundwalk']['gps_enabled'])),
+        'gps_accuracy_min_m' => (float)($cfg['soundwalk']['gps_accuracy_min_m'] ?? 50),
     ];
 }
 
@@ -85,9 +88,35 @@ function survey_count_remaining(PDO $pdo, string $pid): int {
     return (int)$st->fetchColumn();
 }
 
-function survey_next_item(PDO $pdo, array $p): array {
+function survey_next_item(PDO $pdo, array $p, array $cfg = []): array {
     if ($p['finished_at']) return ['done' => true, 'stop_reason' => $p['stop_reason']];
     $pid = $p['participant_id'];
+    $totSt = $pdo->prepare('SELECT COUNT(*) FROM survey_presentations WHERE participant_id = ?');
+    $totSt->execute([$pid]);
+    $total = (int)$totSt->fetchColumn();
+    $swMode = $cfg ? paq_soundwalk_mode($cfg) : 'clip';
+    if ($total === 0) {
+        // Standalone questionnaire without recordings
+        $ansChk = $pdo->prepare('SELECT 1 FROM survey_answers WHERE participant_id = ? LIMIT 1');
+        $ansChk->execute([$pid]);
+        if ($ansChk->fetch()) {
+            $pdo->prepare('UPDATE survey_sessions SET finished_at = ?, stop_reason = ? WHERE participant_id = ? AND finished_at IS NULL')
+                ->execute([paq_now(), 'completed', $pid]);
+            return ['done' => true, 'stop_reason' => 'completed'];
+        }
+        return [
+            'done' => false,
+            'item' => [
+                'presentation_id' => null,
+                'clip_id' => null,
+                'standalone' => true,
+                'soundwalk_mode' => $swMode,
+                'order_index' => 1,
+                'n_done' => 0,
+                'n_total' => 1,
+            ],
+        ];
+    }
     $st = $pdo->prepare('SELECT p.* FROM survey_presentations p
         WHERE p.participant_id = ? AND NOT EXISTS (SELECT 1 FROM survey_answers a WHERE a.presentation_id = p.presentation_id)
         ORDER BY p.order_index LIMIT 1');
@@ -100,23 +129,26 @@ function survey_next_item(PDO $pdo, array $p): array {
     }
     $pdo->prepare('UPDATE survey_presentations SET presented_at = COALESCE(presented_at, ?) WHERE presentation_id = ?')
         ->execute([paq_now(), $row['presentation_id']]);
-    $totSt = $pdo->prepare('SELECT COUNT(*) FROM survey_presentations WHERE participant_id = ?');
-    $totSt->execute([$pid]);
-    $total = (int)$totSt->fetchColumn();
     $rem = survey_count_remaining($pdo, $pid);
-    $fnSt = $pdo->prepare('SELECT filename FROM clips WHERE clip_id = ?');
+    $fnSt = $pdo->prepare('SELECT filename, label FROM clips WHERE clip_id = ?');
     $fnSt->execute([$row['clip_id']]);
-    $fn = (string)$fnSt->fetchColumn();
+    $clipRow = $fnSt->fetch() ?: ['filename' => '', 'label' => null];
+    $fn = (string)$clipRow['filename'];
+    $item = [
+        'presentation_id' => (int)$row['presentation_id'],
+        'clip_id' => (int)$row['clip_id'],
+        'url' => 'audio/' . rawurlencode($fn),
+        'soundwalk_mode' => $swMode,
+        'order_index' => (int)$row['order_index'],
+        'n_done' => $total - $rem,
+        'n_total' => $total,
+    ];
+    if ($swMode === 'soundwalk') {
+        $item['label'] = ($clipRow['label'] ?? '') !== '' ? $clipRow['label'] : $fn;
+    }
     return [
         'done' => false,
-        'item' => [
-            'presentation_id' => (int)$row['presentation_id'],
-            'clip_id' => (int)$row['clip_id'],
-            'url' => 'audio/' . rawurlencode($fn),
-            'order_index' => (int)$row['order_index'],
-            'n_done' => $total - $rem,
-            'n_total' => $total,
-        ],
+        'item' => $item,
     ];
 }
 
@@ -200,13 +232,14 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
 
     case 'GET next':
         $p = survey_session($pdo, (string)($_GET['pid'] ?? ''), $module);
-        out(survey_next_item($pdo, $p));
+        out(survey_next_item($pdo, $p, $cfg));
 
     case 'POST play':
         $b = body();
         $it = survey_presentation($pdo, (string)($b['participant_id'] ?? ''), (int)($b['presentation_id'] ?? 0));
         $ev = $b['event'] ?? '';
         if (!in_array($ev, ['play', 'pause', 'ended'], true)) fail(400, 'invalid event');
+        if (paq_soundwalk_mode($cfg) === 'soundwalk') out(['ok' => true]);
         $pdo->prepare('INSERT INTO survey_play_events (presentation_id, clip_id, event, at_ms, logged_at) VALUES (?,?,?,?,?)')
             ->execute([$it['presentation_id'], $it['clip_id'], $ev, isset($b['at_ms']) ? (int)$b['at_ms'] : null, paq_now()]);
         out(['ok' => true]);
@@ -230,18 +263,19 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
             if ($rawCode !== '') $code = paq_normalise_code($rawCode);
         }
 
-        $ids = platform_clip_ids($pdo, $cfg, $module, $audioDir !== '' ? $audioDir : null);
-        if (!$ids) fail(503, 'no_clips');
-        $plan = paq_plan_presentations($ids, (int)$cfg['stimuli']['clips_per_participant'],
-            (bool)$cfg['stimuli']['randomise_order'], false, 0, 0, 'none');
-        if (!$plan) fail(503, 'no_clips');
+        $swMode = paq_soundwalk_mode($cfg);
+        $ids = platform_clip_ids($pdo, $cfg, $module, ($audioDir !== '' && $swMode !== 'soundwalk') ? $audioDir : null);
+        $plan = $ids ? paq_plan_presentations($ids, (int)$cfg['stimuli']['clips_per_participant'],
+            (bool)$cfg['stimuli']['randomise_order'], false, 0, 0, 'none') : [];
 
-        $qs = implode(',', array_fill(0, count($ids), '?'));
-        $st = $pdo->prepare("SELECT filename FROM clips WHERE clip_id IN ($qs)");
-        $st->execute($ids);
-        $names = $st->fetchAll(PDO::FETCH_COLUMN);
-        if (!$names) fail(503, 'no_clips');
-        $volumeUrl = 'audio/' . rawurlencode($names[random_int(0, count($names) - 1)]);
+        $volumeUrl = null;
+        if ($ids && $swMode !== 'soundwalk') {
+            $qs = implode(',', array_fill(0, count($ids), '?'));
+            $st = $pdo->prepare("SELECT filename FROM clips WHERE clip_id IN ($qs)");
+            $st->execute($ids);
+            $names = $st->fetchAll(PDO::FETCH_COLUMN);
+            if ($names) $volumeUrl = 'audio/' . rawurlencode($names[random_int(0, count($names) - 1)]);
+        }
 
         $pid = 'P-' . rtrim(strtr(base64_encode(random_bytes(9)), '+/', '-_'), '=');
         $lang = in_array($b['language'] ?? null, paq_offered_languages($cfg), true)
@@ -276,7 +310,7 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
             error_log('[paq] survey session: ' . $e->getMessage());
             fail(500, 'could not start the session');
         }
-        out(['participant_id' => $pid, 'person_id' => $person ?? $pid, 'volume_url' => $volumeUrl, 'questions' => $info['questions']]);
+        out(['participant_id' => $pid, 'person_id' => $person ?? $pid, 'volume_url' => $volumeUrl, 'soundwalk_mode' => $swMode, 'questions' => $info['questions']]);
 
     case 'POST response':
         $b = body();
@@ -285,21 +319,35 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
         try {
             $p = survey_session($pdo, $pid, $module, true);
             if ($p['finished_at']) throw new DomainException('409|session already finished');
-            $it = survey_presentation($pdo, $pid, (int)($b['presentation_id'] ?? 0));
-            $chk = $pdo->prepare('SELECT 1 FROM survey_answers WHERE presentation_id = ? LIMIT 1');
-            $chk->execute([$it['presentation_id']]);
-            if ($chk->fetch()) throw new DomainException('409|already answered');
-            if ($cfg['stimuli']['require_full_play'] && !survey_fully_played($pdo, $cfg, (int)$it['presentation_id']))
-                throw new DomainException('400|the recording must be played to the end');
+            $presCntSt = $pdo->prepare('SELECT COUNT(*) FROM survey_presentations WHERE participant_id = ?');
+            $presCntSt->execute([$pid]);
+            $hasPres = (int)$presCntSt->fetchColumn() > 0;
+            $it = $hasPres ? survey_presentation($pdo, $pid, (int)($b['presentation_id'] ?? 0)) : null;
+            if ($it) {
+                $chk = $pdo->prepare('SELECT 1 FROM survey_answers WHERE presentation_id = ? LIMIT 1');
+                $chk->execute([$it['presentation_id']]);
+                if ($chk->fetch()) throw new DomainException('409|already answered');
+                if (paq_soundwalk_mode($cfg) !== 'soundwalk' && $cfg['stimuli']['require_full_play'] && !survey_fully_played($pdo, $cfg, (int)$it['presentation_id']))
+                    throw new DomainException('400|the recording must be played to the end');
+            } else {
+                $chk = $pdo->prepare('SELECT 1 FROM survey_answers WHERE participant_id = ? AND presentation_id IS NULL LIMIT 1');
+                $chk->execute([$pid]);
+                if ($chk->fetch()) throw new DomainException('409|already answered');
+            }
             $given = $b['answers'] ?? null;
             if (!is_array($given)) throw new DomainException('400|answers missing');
             $clean = survey_validate_answers($info['questions'], $given);
             $now = paq_now();
             $ins = $pdo->prepare('INSERT INTO survey_answers (participant_id, module_id, presentation_id, clip_id, question_id, answer_text, submitted_at) VALUES (?,?,?,?,?,?,?)');
             foreach ($clean as $qid => $ans) {
-                $ins->execute([$pid, $module, $it['presentation_id'], $it['clip_id'], $qid, $ans, $now]);
+                $ins->execute([$pid, $module, $it ? $it['presentation_id'] : null, $it ? $it['clip_id'] : null, $qid, $ans, $now]);
             }
-            $done = survey_count_remaining($pdo, $pid) === 0;
+            [$gpsLat, $gpsLng, $gpsAcc, $gpsTs] = paq_validate_gps($cfg, $b['gps'] ?? null, $now);
+            if ($gpsLat !== null) {
+                $pdo->prepare('UPDATE survey_sessions SET latitude = COALESCE(latitude, ?), longitude = COALESCE(longitude, ?), accuracy_m = COALESCE(accuracy_m, ?), gps_timestamp = COALESCE(gps_timestamp, ?) WHERE participant_id = ?')
+                    ->execute([$gpsLat, $gpsLng, $gpsAcc, $gpsTs, $pid]);
+            }
+            $done = $it ? (survey_count_remaining($pdo, $pid) === 0) : true;
             if ($done) {
                 $pdo->prepare('UPDATE survey_sessions SET finished_at = ?, stop_reason = ? WHERE participant_id = ?')
                     ->execute([$now, 'completed', $pid]);
