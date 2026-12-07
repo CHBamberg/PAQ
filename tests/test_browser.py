@@ -313,31 +313,38 @@ def test_progress_bar_advances_per_clip(site, pw):
         initial_progress = float(progress_el.get_attribute("data-progress") or "0")
         assert initial_progress < 20, f"Initial progress {initial_progress}% too high for first clip"
         
-        # Complete first clip
+        # Complete first clip (play to unlock rating controls, submit, wait for clip 2)
+        page.click("#play")
+        page.wait_for_function("!document.getElementById('submit').disabled", timeout=15000)
         for i, k in enumerate(KEYS):
             page.check(f"input[name={k}][value='{(i * 2 + 1) % 5 + 1}']")
+        heading = page.inner_text("h1")
         page.click("#submit")
+        page.wait_for_function("(h) => { const e = document.querySelector('h1'); return e && e.textContent !== h; }", arg=heading, timeout=15000)
         
         # Second clip: progress should have advanced
         page.wait_for_selector("#paq", state="attached", timeout=15000)
         progress_el = page.query_selector("#progress")
         progress_after_clip1 = float(progress_el.get_attribute("data-progress") or "0")
-        # With N_CLIPS=5, after clip 1 we should be at ~20%
+        # With N_CLIPS=5 (+1 repeat = 6 total), after clip 1 we are at ~16.7%-20%
         assert progress_after_clip1 >= 15, f"Progress {progress_after_clip1}% too low after clip 1"
         assert progress_after_clip1 <= 30, f"Progress {progress_after_clip1}% too high after clip 1"
         
         # Complete second clip
+        page.click("#play")
         page.wait_for_function("!document.getElementById('submit').disabled", timeout=15000)
         for i, k in enumerate(KEYS):
             page.check(f"input[name={k}][value='{(i * 2 + 2) % 5 + 1}']")
+        heading = page.inner_text("h1")
         page.click("#submit")
+        page.wait_for_function("(h) => { const e = document.querySelector('h1'); return e && e.textContent !== h; }", arg=heading, timeout=15000)
         
         # Third clip: progress should advance further
         page.wait_for_selector("#paq", state="attached", timeout=15000)
         progress_el = page.query_selector("#progress")
         progress_after_clip2 = float(progress_el.get_attribute("data-progress") or "0")
-        # With N_CLIPS=5, after clip 2 we should be at ~40%
-        assert progress_after_clip2 >= 35, f"Progress {progress_after_clip2}% too low after clip 2"
+        # With N_CLIPS=5 (+1 repeat = 6 total), after clip 2 we are at ~33.3%-40%
+        assert progress_after_clip2 >= 30, f"Progress {progress_after_clip2}% too low after clip 2"
         assert progress_after_clip2 <= 50, f"Progress {progress_after_clip2}% too high after clip 2"
         
         # Verify progress is increasing
