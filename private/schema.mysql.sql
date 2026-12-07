@@ -80,6 +80,10 @@ CREATE TABLE IF NOT EXISTS ratings (
     rt_ms           INT NULL,                      -- from the end of the recording (rating table unlocked) to saving the answer
     language        VARCHAR(10) NULL,              -- interface language when the answer was given
     submitted_at    VARCHAR(40) NOT NULL,
+    latitude        DOUBLE NULL,
+    longitude       DOUBLE NULL,
+    accuracy_m      FLOAT NULL,
+    gps_timestamp   VARCHAR(40) NULL,
     FOREIGN KEY (presentation_id) REFERENCES presentations(presentation_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -323,6 +327,10 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
     user_agent            VARCHAR(500) NULL,
     excluded              TINYINT NOT NULL DEFAULT 0,
     exclusion_reason      VARCHAR(500) NULL,
+    latitude              DOUBLE NULL,
+    longitude             DOUBLE NULL,
+    accuracy_m            FLOAT NULL,
+    gps_timestamp         VARCHAR(40) NULL,
     KEY idx_survey_sessions_module (module_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

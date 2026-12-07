@@ -57,7 +57,8 @@ function paq_load_all(PDO $pdo, array $cfg): array {
 
     $items = implode(', ', array_map(fn($k) => "r.$k", PAQ_KEYS));
     $rows = $pdo->query("SELECT p.presentation_id, p.participant_id, p.order_index, p.clip_id, p.is_repeat, p.repeat_of,
-            $items, r.response_format, r.iso_pleasant, r.iso_eventful, r.rt_ms, r.language AS rating_language, r.submitted_at, (r.rating_id IS NOT NULL) AS rated
+            $items, r.response_format, r.iso_pleasant, r.iso_eventful, r.rt_ms, r.language AS rating_language, r.submitted_at,
+            r.latitude, r.longitude, r.accuracy_m, r.gps_timestamp, (r.rating_id IS NOT NULL) AS rated
         FROM presentations p LEFT JOIN ratings r ON r.presentation_id = p.presentation_id
         ORDER BY p.participant_id, p.order_index")->fetchAll();
     $pres = [];
@@ -309,6 +310,8 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
         'item_keys' => PAQ_KEYS,
         'angles' => array_map(fn($l) => paq_angles($cfg, $l), array_combine($cfg['study']['languages'], $cfg['study']['languages'])),
         'default_language' => $cfg['study']['default_language'],
+        'soundwalk_mode' => paq_soundwalk_mode($cfg),
+        'gps_ratings' => count(array_filter($sel, fn($r) => ($r['latitude'] ?? null) !== null)),
     ];
 }
 
@@ -399,7 +402,8 @@ function paq_export_ratings($out, PDO $pdo, array $cfg, array $opt = []): void {
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
     paq_csv_row($out, array_merge(['participant_id', 'person_id', 'external_id', 'group', 'language', 'excluded', 'finished', 'order_index', 'clip_id',
-        'filename', 'is_repeat', 'response_format'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s'], paq_scale_columns($cfg), ['comment', 'session_flags']));
+        'filename', 'is_repeat', 'response_format'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s'], paq_scale_columns($cfg),
+        ['latitude', 'longitude', 'accuracy_m', 'gps_timestamp', 'comment', 'session_flags']));
     $iv = paq_interview_seconds($pdo);
     $sc = paq_scale_answers($pdo);
     $cm = paq_comments($pdo);
@@ -413,7 +417,9 @@ function paq_export_ratings($out, PDO $pdo, array $cfg, array $opt = []): void {
             $p['stop_reason'] === 'completed' ? 1 : 0, $r['order_index'], $r['clip_id'],
             $all['clips'][$r['clip_id']]['filename'] ?? '', (int)$r['is_repeat'], $r['response_format'] ?? 'items'],
             array_map(fn($k) => $r[$k] ?? '', PAQ_KEYS),
-            [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $iv[$r['presentation_id']] ?? ''], paq_scale_cells($cfg, $sc[$r['presentation_id']] ?? []), [$cm[$p['participant_id']] ?? ''], [$flags]));
+            [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $iv[$r['presentation_id']] ?? ''],
+            paq_scale_cells($cfg, $sc[$r['presentation_id']] ?? []),
+            [$r['latitude'] ?? '', $r['longitude'] ?? '', $r['accuracy_m'] ?? '', $r['gps_timestamp'] ?? '', $cm[$p['participant_id']] ?? '', $flags]));
     }
 }
 
@@ -577,7 +583,7 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
         'order_index', 'clip_id', 'filename', 'listen_s',
         'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
         'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'site_relation', 'participant_type',
-        'environment_source', 'environment_indoor', 'study_type', 'excluded'];
+        'environment_source', 'environment_indoor', 'study_type', 'latitude', 'longitude', 'accuracy_m', 'gps_timestamp', 'excluded'];
     paq_csv_row($out, array_merge($metaCols, $qIds));
 
     $clips = [];
@@ -635,6 +641,7 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
             $s['sound_expertise'] ?? '', $s['residence'] ?? '', $s['hearing_problems'] ?? '',
             $s['site_relation'] ?? '', $s['participant_type'] ?? '',
             $s['environment_source'] ?? '', paq_indoor_label($s['environment_indoor'] ?? null), $s['study_type'] ?? '',
+            $s['latitude'] ?? '', $s['longitude'] ?? '', $s['accuracy_m'] ?? '', $s['gps_timestamp'] ?? '',
             (int)$s['excluded'],
         ], $cells));
     };
@@ -663,8 +670,9 @@ function survey_export_long_csv($out, PDO $pdo, array $cfg, array $opt = []): vo
     $names = paq_group_names($cfg);
     $codeRows = paq_access_codes($cfg);
     paq_csv_row($out, ['participant_id', 'module_id', 'person_id', 'external_id', 'group', 'language',
-        'order_index', 'clip_id', 'filename', 'question_id', 'answer_text', 'submitted_at']);
+        'order_index', 'clip_id', 'filename', 'question_id', 'answer_text', 'latitude', 'longitude', 'accuracy_m', 'gps_timestamp', 'submitted_at']);
     $rows = $pdo->query('SELECT s.participant_id, s.module_id, s.person_id, s.external_id, s.access_code, s.language,
+            s.latitude, s.longitude, s.accuracy_m, s.gps_timestamp,
             p.order_index, a.clip_id, c.filename, a.question_id, a.answer_text, a.submitted_at
         FROM survey_answers a
         JOIN survey_sessions s ON s.participant_id = a.participant_id
@@ -680,7 +688,9 @@ function survey_export_long_csv($out, PDO $pdo, array $cfg, array $opt = []): vo
         paq_csv_row($out, [
             $r['participant_id'], $r['module_id'], $r['person_id'] ?? '', $r['external_id'] ?? '', $grp,
             $r['language'], $r['order_index'] ?? '', $r['clip_id'] ?? '', $r['filename'] ?? '',
-            $r['question_id'], $r['answer_text'] ?? '', $r['submitted_at'],
+            $r['question_id'], $r['answer_text'] ?? '',
+            $r['latitude'] ?? '', $r['longitude'] ?? '', $r['accuracy_m'] ?? '', $r['gps_timestamp'] ?? '',
+            $r['submitted_at'],
         ]);
     }
 }

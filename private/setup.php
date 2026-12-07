@@ -173,6 +173,20 @@ try {
         }
     }
 
+    // Soundwalk GPS metadata columns on ratings and survey_sessions
+    $gpsCols = paq_is_sqlite($pdoM)
+        ? ['latitude' => 'REAL NULL', 'longitude' => 'REAL NULL', 'accuracy_m' => 'REAL NULL', 'gps_timestamp' => 'TEXT NULL']
+        : ['latitude' => 'DOUBLE NULL', 'longitude' => 'DOUBLE NULL', 'accuracy_m' => 'FLOAT NULL', 'gps_timestamp' => 'VARCHAR(40) NULL'];
+    foreach (['ratings', 'survey_sessions'] as $tbl) {
+        foreach ($gpsCols as $col => $type) {
+            try { $pdoM->query("SELECT $col FROM $tbl LIMIT 1"); }
+            catch (Throwable $e) {
+                $pdoM->exec("ALTER TABLE $tbl ADD COLUMN $col $type");
+                line('ok', "$tbl.$col added (soundwalk GPS)");
+            }
+        }
+    }
+
     // Survey sessions: idempotent migration for demographics, listening situation, and ISO metadata columns
     $surveyMetaCols = paq_is_sqlite($pdoM)
         ? [

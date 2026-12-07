@@ -218,5 +218,8 @@ function rgt_public_config(array $c): array {
         'texts' => $c['_texts'] ?? new stdClass(),
         'similarity' => ['backend' => $r['similarity_backend'], 'model' => $r['embedding_model'], 'wait_s' => (float)$r['embedding_wait_s']],
         'interviewer_enabled' => (bool)$r['interviewer_enabled'],
+        'soundwalk_mode' => paq_soundwalk_mode($c),
+        'gps_enabled' => (paq_soundwalk_mode($c) === 'soundwalk' && !empty($c['soundwalk']['gps_enabled'])),
+        'gps_accuracy_min_m' => (float)($c['soundwalk']['gps_accuracy_min_m'] ?? 50),
     ];
 }

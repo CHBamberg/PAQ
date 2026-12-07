@@ -75,7 +75,11 @@ CREATE TABLE IF NOT EXISTS ratings (
     iso_eventful    REAL,
     rt_ms           INTEGER,
     language        TEXT,
-    submitted_at    TEXT NOT NULL
+    submitted_at    TEXT NOT NULL,
+    latitude        REAL NULL,
+    longitude       REAL NULL,
+    accuracy_m      REAL NULL,
+    gps_timestamp   TEXT NULL
 );
 
 CREATE TABLE IF NOT EXISTS play_events (
@@ -297,7 +301,11 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
     config_version       TEXT,
     user_agent           TEXT,
     excluded             INTEGER NOT NULL DEFAULT 0,
-    exclusion_reason     TEXT
+    exclusion_reason     TEXT,
+    latitude             REAL NULL,
+    longitude            REAL NULL,
+    accuracy_m           REAL NULL,
+    gps_timestamp        TEXT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_survey_sessions_module ON survey_sessions (module_id);
 

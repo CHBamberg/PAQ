@@ -1,7 +1,7 @@
 // Generic renderer for recording-based JSON questionnaire modules (kind = "survey").
 // Loaded dynamically by app.js for any enabled survey module; no per-module JS is needed.
 
-import { S, t, tx, esc, setText, render, showError, setProgress, api, active, showEnd } from "./app.js";
+import { S, t, tx, esc, setText, render, showError, setProgress, api, active, showEnd, isSoundwalkMode, captureGps } from "./app.js";
 
 const REQ = '<span class="req" aria-hidden="true">*</span>';
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -46,7 +46,9 @@ async function loadNextSurvey() {
 
 function showSurveyItem(item) {
   const mod = S.module;
-  const full = S.cfg.require_full_play;
+  const sw = isSoundwalkMode() || item.soundwalk_mode === "soundwalk";
+  const standalone = Boolean(item.standalone);
+  const full = (sw || standalone) ? false : S.cfg.require_full_play;
   const qs = S.cfg.questions || [];
   const hasReq = qs.some((q) => q.required !== false);
   const introKey = `${mod}_intro`;
@@ -61,13 +63,19 @@ function showSurveyItem(item) {
     total: S.totalSteps,
   });
 
-  render(`<div class="panel">
-    <h1>${tx(`${mod}_title`)} <span class="muted">(${tx("rate_label", { n: item.n_done + 1, total: item.n_total })})</span></h1>
-    <div class="player">
+  const mediaHtml = standalone
+    ? ""
+    : (sw
+      ? `<div class="location-card"><h2>${esc(item.label || "")}</h2></div>`
+      : `<div class="player">
       <button class="primary" id="play">${tx("play")}</button>
       <div class="bar"><span id="fill"></span></div>
       <div class="status" id="status"></div>
-    </div>
+    </div>`);
+
+  render(`<div class="panel">
+    <h1>${tx(`${mod}_title`)}${standalone ? "" : ` <span class="muted">(${tx("rate_label", { n: item.n_done + 1, total: item.n_total })})</span>`}</h1>
+    ${mediaHtml}
     <p class="note" id="leftnote" hidden></p>
     <div id="survey-form" class="${full ? "paq locked" : ""}">
       ${hasIntro ? `<p>${tx(introKey)}</p>` : ""}
@@ -77,46 +85,49 @@ function showSurveyItem(item) {
       <div class="actions"><span class="spacer"></span><button class="primary" id="submit" ${full ? "disabled" : ""}>${tx("submit")}</button></div>
     </div></div>`);
 
-  const audio = new Audio(item.url);
-  active.clear(); active.add(audio);
+  const gps = captureGps();
+  const audio = (sw || standalone) ? null : new Audio(item.url);
+  active.clear(); if (audio) active.add(audio);
   const play = document.getElementById("play");
   const status = document.getElementById("status");
   const fill = document.getElementById("fill");
   const form = document.getElementById("survey-form");
   const msg = document.getElementById("msg");
   const btn = document.getElementById("submit");
-  if (full) setText(status, "rate_listen");
+  if (full && status) setText(status, "rate_listen");
 
-  const log = (event) => api("play", { method: "POST", body: {
-    participant_id: S.pid, presentation_id: item.presentation_id, event, at_ms: Math.round(audio.currentTime * 1000),
-  } }).catch(() => {});
+  if (audio) {
+    const log = (event) => api("play", { method: "POST", body: {
+      participant_id: S.pid, presentation_id: item.presentation_id, event, at_ms: Math.round(audio.currentTime * 1000),
+    } }).catch(() => {});
 
-  audio.onerror = () => { status.className = "status err"; setText(status, "audio_error"); };
-  audio.onplaying = () => { setText(play, "pause"); log("play"); };
-  audio.onpause = () => { if (!audio.ended) { setText(play, "play"); log("pause"); } };
-  audio.ontimeupdate = () => {
-    if (audio.duration) fill.style.width = `${(100 * audio.currentTime) / audio.duration}%`;
-    if (!audio.ended && audio.currentTime > 0) {
-      status.className = "status";
-      status.removeAttribute("data-i18n");
-      status.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration || S.cfg.clip_duration_s)}`;
-    }
-  };
-  audio.onended = async () => {
-    await log("ended");
-    fill.style.width = "100%";
-    status.className = "status ok";
-    setText(status, "rate_heard");
-    setText(play, "replay");
-    play.disabled = !S.cfg.allow_replay;
-    if (form) form.classList.remove("locked");
-    if (btn) btn.disabled = false;
-  };
-  play.onclick = () => {
-    document.getElementById("leftnote").hidden = true;
-    if (audio.paused) audio.play().catch(() => { status.className = "status err"; setText(status, "audio_error"); });
-    else audio.pause();
-  };
+    audio.onerror = () => { status.className = "status err"; setText(status, "audio_error"); };
+    audio.onplaying = () => { setText(play, "pause"); log("play"); };
+    audio.onpause = () => { if (!audio.ended) { setText(play, "play"); log("pause"); } };
+    audio.ontimeupdate = () => {
+      if (audio.duration) fill.style.width = `${(100 * audio.currentTime) / audio.duration}%`;
+      if (!audio.ended && audio.currentTime > 0) {
+        status.className = "status";
+        status.removeAttribute("data-i18n");
+        status.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration || S.cfg.clip_duration_s)}`;
+      }
+    };
+    audio.onended = async () => {
+      await log("ended");
+      fill.style.width = "100%";
+      status.className = "status ok";
+      setText(status, "rate_heard");
+      setText(play, "replay");
+      play.disabled = !S.cfg.allow_replay;
+      if (form) form.classList.remove("locked");
+      if (btn) btn.disabled = false;
+    };
+    play.onclick = () => {
+      document.getElementById("leftnote").hidden = true;
+      if (audio.paused) audio.play().catch(() => { status.className = "status err"; setText(status, "audio_error"); });
+      else audio.pause();
+    };
+  }
 
   btn.onclick = async () => {
     const answers = {};
@@ -162,10 +173,12 @@ function showSurveyItem(item) {
     msg.hidden = true;
     btn.disabled = true;
     try {
-      const res = await api("response", { method: "POST", body: {
-        participant_id: S.pid, presentation_id: item.presentation_id, answers,
-      } });
-      audio.pause(); active.clear();
+      const body = { participant_id: S.pid, presentation_id: item.presentation_id, answers };
+      const g = gps.get();
+      if (g) body.gps = g;
+      const res = await api("response", { method: "POST", body });
+      if (audio) audio.pause();
+      active.clear();
       if (res.done) showEnd(); else loadNextSurvey();
     } catch (e) {
       btn.disabled = false;

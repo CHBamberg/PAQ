@@ -92,6 +92,15 @@ function paq_init_db(array $cfg): void {
         try { $pdo->query("SELECT external_id FROM $table LIMIT 1"); }
         catch (Throwable $e) { $pdo->exec("ALTER TABLE $table ADD COLUMN external_id " . (paq_is_sqlite($pdo) ? 'TEXT' : 'VARCHAR(40) NULL')); }
     }
+    $gpsCols = paq_is_sqlite($pdo)
+        ? ['latitude' => 'REAL NULL', 'longitude' => 'REAL NULL', 'accuracy_m' => 'REAL NULL', 'gps_timestamp' => 'TEXT NULL']
+        : ['latitude' => 'DOUBLE NULL', 'longitude' => 'DOUBLE NULL', 'accuracy_m' => 'FLOAT NULL', 'gps_timestamp' => 'VARCHAR(40) NULL'];
+    foreach (['ratings', 'survey_sessions'] as $tbl) {
+        foreach ($gpsCols as $col => $type) {
+            try { $pdo->query("SELECT $col FROM $tbl LIMIT 1"); }
+            catch (Throwable $e) { $pdo->exec("ALTER TABLE $tbl ADD COLUMN $col $type"); }
+        }
+    }
     // clips and PAQ terms are managed in the admin area; the CSV files only seed empty tables
     paq_begin($pdo);
     try {
@@ -359,9 +368,8 @@ function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSe
 
 /** 'ok' | 'missing' | 'invalid' | 'expired' | 'used_up' */
 function paq_code_status(PDO $pdo, array $cfg, string $code): string {
-    if (!$cfg['access']['require_code']) return 'ok';
     $code = paq_normalise_code($code);
-    if ($code === '') return 'missing';
+    if ($code === '') return $cfg['access']['require_code'] ? 'missing' : 'ok';
     $row = paq_access_codes($cfg)[$code] ?? null;
     if ($row === null) return 'invalid';
     $until = trim((string)($row['valid_until'] ?? ''));
