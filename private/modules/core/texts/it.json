@@ -99,5 +99,6 @@
   "interviewer_password": "Password",
   "interviewer_wrong": "La password non è corretta.",
   "part_title": "Parte {n} di {total}",
-  "part_text": "La parte precedente è terminata. Segue la parte successiva dello studio."
+  "part_text": "La parte precedente è terminata. Segue la parte successiva dello studio.",
+  "soundwalk_gps_consent": "Questo studio può registrare la tua posizione GPS per associare le tue valutazioni ai luoghi visitati. Puoi rifiutare l'accesso alla posizione; le tue valutazioni saranno registrate senza dati GPS."
 }
