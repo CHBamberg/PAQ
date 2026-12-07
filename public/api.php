@@ -280,7 +280,7 @@ case 'POST session':
     if ($person === null) {
         // rate limit per IP and group code from the invitation link
         if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
-        if ($cfg['access']['require_code']) {
+        if ($code !== null || $cfg['access']['require_code']) {
             $status = paq_code_status($pdo, $cfg, (string)$code);
             if ($status !== 'ok') fail(403, "access_code_$status");
         }

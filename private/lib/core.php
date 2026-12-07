@@ -368,9 +368,8 @@ function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSe
 
 /** 'ok' | 'missing' | 'invalid' | 'expired' | 'used_up' */
 function paq_code_status(PDO $pdo, array $cfg, string $code): string {
-    if (!$cfg['access']['require_code']) return 'ok';
     $code = paq_normalise_code($code);
-    if ($code === '') return 'missing';
+    if ($code === '') return $cfg['access']['require_code'] ? 'missing' : 'ok';
     $row = paq_access_codes($cfg)[$code] ?? null;
     if ($row === null) return 'invalid';
     $until = trim((string)($row['valid_until'] ?? ''));

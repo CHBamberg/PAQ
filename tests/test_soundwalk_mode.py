@@ -292,3 +292,50 @@ def test_group_setting_soundwalk_via_admin_and_open_access_preserves_code(env):
     finally:
         clear_setting(env, "access.require_code")
         sql(env, "DELETE FROM group_settings WHERE gcode = 'TSTGCODE'")
+
+
+def test_open_access_rejects_invalid_expired_exhausted_codes_and_allows_anonymous(env):
+    """When require_code=false, anonymous sessions succeed, while invalid/expired/used_up codes are rejected across PAQ/RGT/survey."""
+    set_setting(env, "access.require_code", False)
+    clear_setting(env, "soundwalk.mode")
+    for i in range(1, 5):
+        sql(env, "INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'rgt')", i)
+    sql(env, "INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (1, 'example_survey')")
+    # Add a 1-use code that is already exhausted by a prior session
+    with open(env["priv"] / "access_codes.csv", "a", encoding="utf-8") as f:
+        f.write("ONCECODE,1,,once\n")
+    try:
+        set_setting(env, "modules.enabled", ["paq"])
+        # Use up ONCECODE once
+        s1, r1 = call(env, "session", "POST", {"language": "en", "access_code": "ONCE-CODE", "module": "paq"})
+        assert s1 == 200, r1
+
+        for mod in ["paq", "rgt", "example_survey"]:
+            set_setting(env, "modules.enabled", [mod])
+            # 1. Legitimate anonymous session (no access_code) succeeds with NULL access_code
+            sa, ra = call(env, "session", "POST", {"language": "en", "module": mod})
+            assert sa == 200, (mod, ra)
+
+            # 2. Invalid code rejected
+            si, ri = call(env, "session", "POST", {"language": "en", "access_code": "BOGUS-CODE", "module": mod})
+            assert si == 403 and ri["detail"] == "access_code_invalid", (mod, si, ri)
+
+            # 3. Expired code rejected
+            se, re_ = call(env, "session", "POST", {"language": "en", "access_code": "OLDCODE1", "module": mod})
+            assert se == 403 and re_["detail"] == "access_code_expired", (mod, se, re_)
+
+            # 4. Exhausted code rejected
+            su, ru = call(env, "session", "POST", {"language": "en", "access_code": "ONCECODE", "module": mod})
+            assert su == 403 and ru["detail"] == "access_code_used_up", (mod, su, ru)
+
+        # 5. follow_up_person rejects cross-group / anonymous-to-group escalation
+        set_setting(env, "modules.enabled", ["paq", "example_survey"])
+        sa, ra = call(env, "session", "POST", {"language": "en", "module": "paq"})
+        assert sa == 200
+        sql(env, "UPDATE participants SET finished_at = '2026-01-01T00:00:00Z', stop_reason = 'completed' WHERE participant_id = ?", ra["participant_id"])
+        sf, rf = call(env, "session", "POST", {"language": "en", "module": "example_survey", "person_id": ra["participant_id"], "access_code": TESTGRP})
+        assert sf == 403 and rf["detail"] == "invalid follow-up"
+    finally:
+        clear_setting(env, "access.require_code")
+        sql(env, "DELETE FROM clip_use WHERE module_id IN ('rgt', 'example_survey')")
+        set_setting(env, "modules.enabled", ["paq"])

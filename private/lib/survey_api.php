@@ -246,21 +246,17 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
 
     case 'POST session':
         $b = body();
+        $rawCode = trim((string)($b['access_code'] ?? ''));
+        $code = $rawCode !== '' ? paq_normalise_code($rawCode) : null;
         $person = isset($b['person_id']) && is_string($b['person_id']) && $b['person_id'] !== ''
-            ? follow_up_person($pdo, $b, $b['access_code'] ?? null) : null;
+            ? follow_up_person($pdo, $b, $code) : null;
         $extId = external_id($pdo, $cfg, $b, $person);
-        $code = null;
         if ($person === null) {
-            if ($cfg['access']['require_code']) {
-                $st = paq_code_status($pdo, $cfg, (string)($b['access_code'] ?? ''));
+            if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
+            if ($code !== null || $cfg['access']['require_code']) {
+                $st = paq_code_status($pdo, $cfg, (string)$code);
                 if ($st !== 'ok') fail(403, 'access_code_' . $st);
             }
-            $rawCode = trim((string)($b['access_code'] ?? ''));
-            if ($rawCode !== '') $code = paq_normalise_code($rawCode);
-            if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
-        } else {
-            $rawCode = trim((string)($b['access_code'] ?? ''));
-            if ($rawCode !== '') $code = paq_normalise_code($rawCode);
         }
 
         $swMode = paq_soundwalk_mode($cfg);

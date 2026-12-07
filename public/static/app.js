@@ -375,7 +375,7 @@ async function init() {
     } catch { /* unknown participant: start again */ }
     store.del("paq_pid"); store.del("paq_person"); store.del("paq_profile");
   }
-  if (S.cfg.require_code && S.mode === "online") {
+  if ((S.cfg.require_code || S.code) && S.mode === "online") {
     try {
       const a = await api("access", { query: { c: S.code || "" } });
       if (a.status !== "ok") return showInactive(a.status);
