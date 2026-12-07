@@ -7,9 +7,9 @@
   "settings": [
     {"key": "study.config_version", "per_group": false, "type": "string", "max": 50, "group": "Study", "label": "Configuration version",
      "help": "Stored with every session. Change it whenever you change a setting that affects the data."},
-    {"key": "study.languages", "type": "enum_multi", "options": ["de", "en"], "group": "Study", "label": "Offered languages",
+    {"key": "study.languages", "type": "enum_multi", "options": ["de", "en", "it"], "group": "Study", "label": "Offered languages",
      "help": "Every language needs the eight PAQ terms (Content > PAQ terms) and interface texts."},
-    {"key": "study.default_language", "type": "enum", "options": ["de", "en"], "group": "Study", "label": "Default language"},
+    {"key": "study.default_language", "type": "enum", "options": ["de", "en", "it"], "group": "Study", "label": "Default language"},
     {"key": "study.environment_source", "type": "enum", "options": ["real", "recorded", "virtual"], "group": "Study", "label": "Judged environment: source",
      "help": "ISO/TS 12913-2 clause 5 b) and Annex A.3. real: the participant judges the place itself; recorded: a sound recording of it; virtual: a simulated or synthesised environment. Stored with every session. Default: recorded."},
     {"key": "study.environment_indoor", "type": "enum", "options": ["unspecified", "indoor", "outdoor"], "group": "Study", "label": "Judged environment: indoor or outdoor",

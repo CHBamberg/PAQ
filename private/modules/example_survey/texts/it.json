@@ -1,0 +1,19 @@
+{
+  "example_survey_title": "Breve questionario sul contesto",
+  "example_survey_intro": "Rispondi ad alcune brevi domande sulla tua visita e sulle tue impressioni.",
+  "example_survey_q_visit_purpose": "Qual era lo scopo principale della tua visita?",
+  "example_survey_q_visit_purpose_walk": "Fare una passeggiata",
+  "example_survey_q_visit_purpose_commute": "Passaggio / spostamento",
+  "example_survey_q_visit_purpose_rest": "Riposo o relax",
+  "example_survey_q_visit_purpose_other": "Altro",
+  "example_survey_q_noticed_sounds": "Quali suoni hai notato?",
+  "example_survey_q_noticed_sounds_traffic": "Traffico stradale",
+  "example_survey_q_noticed_sounds_voices": "Voci umane",
+  "example_survey_q_noticed_sounds_birds": "Uccelli o animali",
+  "example_survey_q_noticed_sounds_water": "Acqua",
+  "example_survey_q_noticed_sounds_music": "Musica",
+  "example_survey_q_comfort": "Quanto ti sei sentito a tuo agio qui nel complesso?",
+  "example_survey_q_comfort_low": "Per niente a mio agio",
+  "example_survey_q_comfort_high": "Molto a mio agio",
+  "example_survey_q_notes": "Altre note? (opzionale)"
+}
