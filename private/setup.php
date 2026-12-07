@@ -69,7 +69,7 @@ if (in_array('--reset-data', $argv, true)) {
     $pdo = paq_db($cfg);
     try { $pdo->exec('UPDATE presentations SET repeat_of = NULL'); } catch (Throwable $e) {}
     try { $pdo->exec('UPDATE rgt_constructs SET nearest_construct = NULL'); } catch (Throwable $e) {}
-    foreach (['scale_answers', 'interview_steps', 'rgt_play_events', 'rgt_judgements', 'rgt_responses', 'rgt_constructs', 'rgt_triads', 'rgt_participants',
+    foreach (['survey_answers', 'survey_play_events', 'survey_presentations', 'survey_sessions', 'scale_answers', 'interview_steps', 'rgt_play_events', 'rgt_judgements', 'rgt_responses', 'rgt_constructs', 'rgt_triads', 'rgt_participants',
               'ratings', 'play_events', 'presentations', 'participants', 'session_starts'] as $table) {
         try { $n = $pdo->exec("DELETE FROM $table"); line('ok', "deleted $n rows from $table"); }
         catch (Throwable $e) { line('note', "$table: " . $e->getMessage()); }
@@ -170,6 +170,88 @@ try {
                 $pdoM->exec("ALTER TABLE ratings MODIFY COLUMN $col TINYINT NULL");
                 line('ok', "ratings.$col made nullable (circumplex format)");
             }
+        }
+    }
+
+    // Survey sessions: idempotent migration for demographics, listening situation, and ISO metadata columns
+    $surveyMetaCols = paq_is_sqlite($pdoM)
+        ? [
+            'headphones_model' => 'TEXT NULL', 'hearing_problems' => 'TEXT NULL',
+            'listening_device' => 'TEXT NULL', 'listening_environment' => 'TEXT NULL',
+            'age_group' => 'TEXT NULL', 'gender' => 'TEXT NULL', 'first_language' => 'TEXT NULL',
+            'first_language_other' => 'TEXT NULL', 'sound_expertise' => 'TEXT NULL', 'residence' => 'TEXT NULL',
+            'site_relation' => 'TEXT NULL', 'participant_type' => 'TEXT NULL',
+            'environment_source' => "TEXT NOT NULL DEFAULT 'recorded'", 'environment_indoor' => 'INTEGER NULL',
+            'study_type' => "TEXT NOT NULL DEFAULT 'laboratory'",
+        ]
+        : [
+            'headphones_model' => 'VARCHAR(200) NULL', 'hearing_problems' => 'VARCHAR(200) NULL',
+            'listening_device' => 'VARCHAR(30) NULL', 'listening_environment' => 'VARCHAR(30) NULL',
+            'age_group' => 'VARCHAR(20) NULL', 'gender' => 'VARCHAR(20) NULL', 'first_language' => 'VARCHAR(20) NULL',
+            'first_language_other' => 'VARCHAR(100) NULL', 'sound_expertise' => 'VARCHAR(30) NULL', 'residence' => 'VARCHAR(30) NULL',
+            'site_relation' => 'VARCHAR(10) NULL', 'participant_type' => 'VARCHAR(10) NULL',
+            'environment_source' => "VARCHAR(10) NOT NULL DEFAULT 'recorded'", 'environment_indoor' => 'TINYINT NULL',
+            'study_type' => "VARCHAR(12) NOT NULL DEFAULT 'laboratory'",
+        ];
+    foreach ($surveyMetaCols as $col => $type) {
+        try { $pdoM->query("SELECT $col FROM survey_sessions LIMIT 1"); }
+        catch (Throwable $e) {
+            $pdoM->exec("ALTER TABLE survey_sessions ADD COLUMN $col $type");
+            line('ok', "survey_sessions.$col added");
+        }
+    }
+
+    // Survey answers: idempotent migration to add presentation_id and clip_id while preserving existing rows
+    $hasSurveyPres = true;
+    try { $pdoM->query('SELECT presentation_id FROM survey_answers LIMIT 1'); }
+    catch (Throwable $e) { $hasSurveyPres = false; }
+    if (!$hasSurveyPres) {
+        if (paq_is_sqlite($pdoM)) {
+            $pdoM->exec('PRAGMA foreign_keys = OFF');
+            $pdoM->beginTransaction();
+            try {
+                $pdoM->exec("CREATE TABLE survey_answers_new (
+                    answer_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    participant_id TEXT NOT NULL REFERENCES survey_sessions(participant_id),
+                    module_id TEXT NOT NULL,
+                    presentation_id INTEGER REFERENCES survey_presentations(presentation_id),
+                    clip_id INTEGER REFERENCES clips(clip_id),
+                    question_id TEXT NOT NULL,
+                    answer_text TEXT,
+                    submitted_at TEXT NOT NULL,
+                    UNIQUE (participant_id, presentation_id, question_id))");
+                $pdoM->exec("INSERT INTO survey_answers_new (answer_id, participant_id, module_id, question_id, answer_text, submitted_at)
+                    SELECT answer_id, participant_id, module_id, question_id, answer_text, submitted_at FROM survey_answers");
+                $pdoM->exec('DROP TABLE survey_answers');
+                $pdoM->exec('ALTER TABLE survey_answers_new RENAME TO survey_answers');
+                $pdoM->exec('CREATE INDEX IF NOT EXISTS idx_survey_answers_module ON survey_answers (module_id)');
+                $pdoM->commit();
+                line('ok', 'survey_answers migrated (presentation_id, clip_id)');
+            } catch (Throwable $e) {
+                $pdoM->rollBack();
+                $pdoM->exec('PRAGMA foreign_keys = ON');
+                throw $e;
+            }
+            $pdoM->exec('PRAGMA foreign_keys = ON');
+        } else {
+            $pdoM->exec('ALTER TABLE survey_answers ADD COLUMN presentation_id INT NULL AFTER module_id, ADD COLUMN clip_id INT NULL AFTER presentation_id');
+            line('ok', 'survey_answers.presentation_id and clip_id added');
+        }
+    }
+    // MySQL: add uq_survey_pres_answer BEFORE dropping uq_survey_answer (which backs the participant_id FK;
+    // runs independently of $hasSurveyPres so deployments that already added presentation_id also get fixed).
+    if (!paq_is_sqlite($pdoM)) {
+        $stIdx = $pdoM->prepare("SELECT DISTINCT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'survey_answers'");
+        $stIdx->execute();
+        $idxs = $stIdx->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('uq_survey_pres_answer', $idxs, true)) {
+            $pdoM->exec('ALTER TABLE survey_answers ADD UNIQUE KEY uq_survey_pres_answer (participant_id, presentation_id, question_id)');
+            line('ok', 'survey_answers.uq_survey_pres_answer added');
+        }
+        if (in_array('uq_survey_answer', $idxs, true)) {
+            $pdoM->exec('ALTER TABLE survey_answers DROP INDEX uq_survey_answer');
+            line('ok', 'survey_answers.uq_survey_answer dropped');
         }
     }
     

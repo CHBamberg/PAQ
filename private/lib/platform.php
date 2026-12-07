@@ -13,13 +13,129 @@ declare(strict_types=1);
 function platform_modules(string $privateDir): array {
     $mods = [];
     foreach (glob($privateDir . '/modules/*/module.json') ?: [] as $f) {
+        $dirId = basename(dirname($f));
         $m = json_decode((string)file_get_contents($f), true);
-        if (!is_array($m) || empty($m['id'])) { error_log("[paq] invalid module manifest $f"); continue; }
+        if (!is_array($m) || empty($m['id']) || !is_string($m['id']) || $m['id'] !== $dirId || !preg_match('/^[a-z][a-z0-9_-]{0,39}$/i', $m['id'])) {
+            error_log("[paq] invalid module manifest $f");
+            continue;
+        }
         $m += ['settings' => [], 'content' => [], 'status' => 'planned', 'default_enabled' => false, 'order' => 50];
+        if (($m['kind'] ?? 'block') === 'survey') {
+            $info = platform_survey_inspect($privateDir, $m);
+            $m['_survey'] = $info;
+            if (!$info['valid']) $m['status'] = 'invalid';
+        }
         $mods[$m['id']] = $m;
     }
     uasort($mods, fn($a, $b) => $a['order'] <=> $b['order']);
     return $mods;
+}
+
+/**
+ * Validate a survey module's question structure and per-language text files.
+ * English (texts/en.json) is mandatory and must be complete; other languages are offered only when valid and complete.
+ */
+function platform_survey_inspect(string $privateDir, array $m): array {
+    $id = (string)$m['id'];
+    $errors = [];
+    $questions = [];
+    $rawQs = $m['questions'] ?? null;
+    if (!is_array($rawQs) || !$rawQs) {
+        $errors[] = 'questions must be a non-empty array';
+    } else {
+        $seen = [];
+        foreach ($rawQs as $idx => $q) {
+            if (!is_array($q)) { $errors[] = "question #$idx must be an object"; continue; }
+            $qid = $q['id'] ?? '';
+            if (!is_string($qid) || !preg_match('/^[a-z][a-z0-9_]{0,39}$/i', $qid)) {
+                $errors[] = "question #$idx has invalid id"; continue;
+            }
+            if (isset($seen[$qid])) { $errors[] = "duplicate question id '$qid'"; continue; }
+            $seen[$qid] = true;
+            $type = $q['type'] ?? '';
+            if (!in_array($type, ['text', 'single', 'multiple', 'scale'], true)) {
+                $errors[] = "question '$qid' has unsupported type '$type'"; continue;
+            }
+            $norm = ['id' => $qid, 'type' => $type, 'required' => ($q['required'] ?? true) !== false];
+            if ($type === 'text') {
+                $max = $q['max_length'] ?? 500;
+                if (!is_int($max) || $max < 1 || $max > 4000) { $errors[] = "question '$qid' max_length must be 1..4000"; continue; }
+                $norm['max_length'] = $max;
+                $norm['multiline'] = !empty($q['multiline']);
+            } elseif ($type === 'single' || $type === 'multiple') {
+                $opts = $q['options'] ?? null;
+                if (!is_array($opts) || !$opts) { $errors[] = "question '$qid' must define non-empty options"; continue; }
+                $optSeen = [];
+                $badOpt = false;
+                foreach ($opts as $opt) {
+                    if (!is_string($opt) || !preg_match('/^[a-z0-9_-]{1,40}$/i', $opt) || isset($optSeen[$opt])) {
+                        $errors[] = "question '$qid' has invalid or duplicate option"; $badOpt = true; break;
+                    }
+                    $optSeen[$opt] = true;
+                }
+                if ($badOpt) continue;
+                $norm['options'] = array_values($opts);
+            } elseif ($type === 'scale') {
+                $pts = $q['points'] ?? 5;
+                if (!is_int($pts) || $pts < 2 || $pts > 11) { $errors[] = "question '$qid' points must be 2..11"; continue; }
+                $norm['points'] = $pts;
+            }
+            $questions[] = $norm;
+        }
+    }
+
+    $reqKeys = ["{$id}_title"];
+    foreach ($questions as $q) {
+        $reqKeys[] = "{$id}_q_{$q['id']}";
+        if ($q['type'] === 'single' || $q['type'] === 'multiple') {
+            foreach ($q['options'] as $opt) $reqKeys[] = "{$id}_q_{$q['id']}_{$opt}";
+        } elseif ($q['type'] === 'scale') {
+            $reqKeys[] = "{$id}_q_{$q['id']}_low";
+            $reqKeys[] = "{$id}_q_{$q['id']}_high";
+        }
+    }
+
+    $validateLang = function (string $file) use ($reqKeys): array {
+        if (!is_file($file)) return ['missing file'];
+        $raw = json_decode((string)file_get_contents($file), true);
+        if (!is_array($raw)) return ['invalid JSON'];
+        $errs = [];
+        foreach ($reqKeys as $k) {
+            $v = $raw[$k] ?? null;
+            if (!is_string($v) || trim($v) === '') $errs[] = "missing or empty key '$k'";
+            elseif (mb_strlen($v) > 4000) $errs[] = "key '$k' exceeds 4000 chars";
+        }
+        return $errs;
+    };
+
+    $tdir = "$privateDir/modules/$id/texts";
+    $enErrs = $validateLang("$tdir/en.json");
+    foreach ($enErrs as $e) $errors[] = "texts/en.json: $e";
+
+    $languages = [];
+    $langErrors = [];
+    if (!$errors) {
+        $languages[] = 'en';
+        if (is_dir($tdir)) {
+            $files = glob("$tdir/*.json") ?: [];
+            sort($files);
+            foreach ($files as $f) {
+                $lang = basename($f, '.json');
+                if ($lang === 'en' || !preg_match('/^[a-z0-9_-]+$/i', $lang)) continue;
+                $le = $validateLang($f);
+                if ($le) $langErrors[$lang] = $le;
+                else $languages[] = $lang;
+            }
+        }
+    }
+
+    return [
+        'valid' => !$errors,
+        'errors' => $errors,
+        'languages' => $languages,
+        'lang_errors' => $langErrors,
+        'questions' => $questions,
+    ];
 }
 
 /** Definitions of all editable settings: key => definition (with the module id). */
@@ -214,14 +330,16 @@ function platform_validate(array $cfg): array {
         return [$e->getMessage()];
     }
     $e = [];
-    $terms = paq_terms($cfg);
-    foreach ($cfg['study']['languages'] as $l) {
-        foreach (PAQ_KEYS as $k) {
-            if (($terms[$k][$l]['term'] ?? '') === '') $e[] = "PAQ term for $k in language $l is missing";
+    if (platform_module_enabled($cfg, 'paq')) {
+        $terms = paq_terms($cfg);
+        foreach ($cfg['study']['languages'] as $l) {
+            foreach (PAQ_KEYS as $k) {
+                if (($terms[$k][$l]['term'] ?? '') === '') $e[] = "PAQ term for $k in language $l is missing";
+            }
         }
+        if (!$e && $cfg['paq']['require_verified_terms'] && !in_array($cfg['study']['default_language'], paq_verified_languages($cfg), true))
+            $e[] = 'the default language has unverified PAQ terms, but "offer only languages with verified terms" is on';
     }
-    if (!$e && $cfg['paq']['require_verified_terms'] && !in_array($cfg['study']['default_language'], paq_verified_languages($cfg), true))
-        $e[] = 'the default language has unverified PAQ terms, but "offer only languages with verified terms" is on';
     return $e;
 }
 
@@ -287,11 +405,72 @@ function platform_store_overrides(PDO $pdo, array $keys, array $overrides, ?stri
 
 // ------------------------------------------------------------------ interface texts
 
-/** Default texts: {lang: {key: text}} from public/static/texts.json. */
-function platform_default_texts(string $publicDir): array {
+/** Merge {lang: {key: text}} layers in order; later layers win per (lang, key). */
+function platform_merge_texts(array ...$layers): array {
+    $out = [];
+    foreach ($layers as $layer) {
+        foreach ($layer as $lang => $map) {
+            if (!is_array($map)) continue;
+            foreach ($map as $k => $v) $out[$lang][$k] = $v;
+        }
+    }
+    return $out;
+}
+
+/**
+ * Validated per-module, per-language text files from private/modules/<id>/texts/<lang>.json.
+ * Loads 'core' first, then other modules in sorted order. Invalid files or entries are logged and skipped.
+ */
+function platform_module_texts(string $privateDir, ?array $modules = null, ?array $langs = null): array {
+    $modDir = $privateDir . '/modules';
+    if (!is_dir($modDir)) return [];
+    $allMods = platform_modules($privateDir);
+    $found = [];
+    foreach (glob($modDir . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+        $id = basename($dir);
+        if (!preg_match('/^[a-z0-9_-]+$/i', $id)) continue;
+        if ($modules !== null && !in_array($id, $modules, true)) continue;
+        if (isset($allMods[$id]['_survey']) && !$allMods[$id]['_survey']['valid']) continue;
+        $found[] = $id;
+    }
+    sort($found);
+    if (in_array('core', $found, true)) {
+        $found = array_merge(['core'], array_values(array_diff($found, ['core'])));
+    }
+    $out = [];
+    foreach ($found as $id) {
+        $tdir = "$modDir/$id/texts";
+        if (!is_dir($tdir)) continue;
+        $allowedLangs = $allMods[$id]['_survey']['languages'] ?? null;
+        foreach (glob($tdir . '/*.json') ?: [] as $file) {
+            $lang = basename($file, '.json');
+            if (!preg_match('/^[a-z0-9_-]+$/i', $lang)) continue;
+            if ($allowedLangs !== null && !in_array($lang, $allowedLangs, true)) continue;
+            if ($langs !== null && !in_array($lang, $langs, true)) continue;
+            $raw = json_decode((string)file_get_contents($file), true);
+            if (!is_array($raw)) {
+                error_log("[paq] invalid module text JSON ignored: $id/texts/$lang.json");
+                continue;
+            }
+            foreach ($raw as $k => $v) {
+                if (!is_string($k) || !preg_match('/^[a-z0-9_.-]+$/i', $k) || !is_string($v) || trim($v) === '' || mb_strlen($v) > 4000) {
+                    error_log("[paq] invalid text entry ignored in $id/texts/$lang.json: " . (string)$k);
+                    continue;
+                }
+                $out[$lang][$k] = $v;
+            }
+        }
+    }
+    return $out;
+}
+
+/** Default texts: {lang: {key: text}} from public/static/texts.json overlaid with module text files. */
+function platform_default_texts(string $publicDir, ?string $privateDir = null): array {
     $f = $publicDir . '/static/texts.json';
     $t = is_file($f) ? json_decode((string)file_get_contents($f), true) : null;
-    return is_array($t) ? $t : [];
+    $base = is_array($t) ? $t : [];
+    $priv = $privateDir ?? (is_dir(dirname($publicDir) . '/private') ? dirname($publicDir) . '/private' : null);
+    return $priv !== null ? platform_merge_texts($base, platform_module_texts($priv)) : $base;
 }
 
 /** Placeholders like {n} that a text must keep. */

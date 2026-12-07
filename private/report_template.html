@@ -45,7 +45,7 @@ select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6
 <label><input type="checkbox" name="include_marked" value="1"> include sessions marked as excluded</label>
 <label><input type="checkbox" name="include_unfinished" value="1"> include unfinished sessions</label>
 <label><input type="checkbox" name="include_repeats" value="1"> include repeated recordings in the results</label>
-<nav><a href="#s1">1 Participation</a><a href="#s2">2 Checks</a><a href="#s3">3 Results</a><a href="#s4">4 Data</a></nav>
+<nav><a href="#s1">1 Participation</a><a href="#s2">2 Checks</a><a href="#s3">3 Results</a><a href="#s-surveys">Questionnaires</a><a href="#s4">4 Data</a></nav>
 </form>
 <main>
 <div id="warnings"></div>
@@ -56,8 +56,9 @@ select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6
 <p class="muted small" style="margin:8px 0 0">Create, edit, delete and configure groups in the admin area, tab <a href="admin.php?tab=groups" target="_top">Groups</a>. Add <code>&amp;lang=en</code> or <code>&amp;lang=de</code> to a link to set the start language.
 “started” counts every started session with the code, which is what the maximum refers to. </p>
 <!--ADMIN--></div>
-<h3>Overview</h3>
+<h3>PAQ overview</h3>
 <div class="kpis" id="kpis"></div>
+<div id="survey-kpis"></div>
 <h3>Demographics and listening situation (sessions included in the results)</h3>
 <div class="grid" id="demo"></div>
 <details class="panel"><summary>All sessions (one row each)</summary><div style="overflow-x:auto"><table id="t-people"></table></div></details>
@@ -83,9 +84,14 @@ and a <b>diamond</b> in the same colour at its ISO coordinates (ISOPleasant hori
 <h3>Answer distribution per item (all included ratings)</h3>
 <div class="panel" id="dist"></div>
 
+<h2 id="s-surveys">Questionnaires</h2>
+<div id="survey-results"></div>
+
 <h2 id="s4">4 Data</h2>
-<p><a href="report.php?download=ratings">ratings.csv</a> (one row per rating, all sessions, with ISO coordinates and flags) ·
-<a href="report.php?download=participants">participants.csv</a> (one row per participant, no browser string).</p>
+<div id="data-links">
+<p><a href="report.php?download=ratings">ratings.csv</a> (one row per PAQ rating, with ISO coordinates and flags) ·
+<a href="report.php?download=participants">participants.csv</a> (one row per PAQ participant, no browser string).</p>
+</div>
 </main>
 <script>
 const D = __DATA__;
@@ -100,7 +106,67 @@ if (D.all_groups.length) {
   $("#opts").insertAdjacentHTML("beforeend", `<input type="hidden" name="gsel" value="1"><span class="muted">Groups:</span>`
     + D.all_groups.slice().sort().map((g) => `<label><input type="checkbox" name="g[]" value="${esc(g)}"${D.groups_on === null || D.groups_on.includes(g) ? " checked" : ""}> ${esc(g)}</label>`).join(""));
 }
-document.querySelectorAll("#opts input").forEach((el) => el.addEventListener("change", () => $("#opts").submit()));
+document.querySelectorAll("#opts input").forEach((el) => el.addEventListener("change", () => {
+  const gBoxes = [...document.querySelectorAll("#opts input[name='g[]']")];
+  const gsel = document.querySelector("#opts input[name='gsel']");
+  if (gsel && gBoxes.length && gBoxes.every((b) => b.checked)) {
+    gsel.disabled = true;
+    gBoxes.forEach((b) => (b.disabled = true));
+  }
+  $("#opts").submit();
+}));
+
+// CSV export links propagate active test-group and group filters
+const dlParams = new URLSearchParams();
+if (D.options.include_test) dlParams.set("include_test", "1");
+if (D.groups_on !== null) {
+  dlParams.set("gsel", "1");
+  D.groups_on.forEach((g) => dlParams.append("g[]", g));
+}
+const dlQ = dlParams.toString() ? "&" + dlParams.toString() : "";
+let dlHtml = `<p><b>PAQ:</b> <a href="report.php?download=ratings${esc(dlQ)}">paq_ratings.csv</a> (one row per PAQ rating, with ISO coordinates and flags) · `
+  + `<a href="report.php?download=participants${esc(dlQ)}">paq_participants.csv</a> (one row per PAQ participant, no browser string).</p>`;
+if (D.survey_modules && D.survey_modules.length) {
+  dlHtml += `<p><b>Questionnaires:</b> ` + D.survey_modules.map((m) =>
+    `<a href="report.php?download=survey&amp;module=${encodeURIComponent(m.id)}${esc(dlQ)}">${esc(m.short_name)} (survey_${esc(m.id)}.csv)</a>`
+  ).join(" · ") + ` · <a href="report.php?download=survey_long${esc(dlQ)}">survey_long.csv</a> (all questionnaire answers, long format).</p>`;
+}
+dlHtml += `<p class="muted small">CSV exports follow the “include test groups” and “Groups” filters above (${D.options.include_test ? "test groups are currently <b>included</b>" : "test groups are currently <b>excluded</b>"}; unfinished, marked, and repeated rows remain in the CSVs with their status columns).</p>`;
+$("#data-links").innerHTML = dlHtml;
+
+// questionnaire overview (filtered consistently by include_test, include_marked, include_unfinished, and Groups)
+if (!D.surveys || !D.surveys.length) {
+  $("#survey-kpis").innerHTML = "";
+  $("#survey-results").innerHTML = '<div class="panel muted">No questionnaire modules configured.</div>';
+} else {
+  $("#survey-kpis").innerHTML = `<h3>Questionnaire overview</h3><div class="kpis">` + D.surveys.map((sv) =>
+    `<div class="kpi"><b>${sv.included}</b><span><a href="#s-surveys">${esc(sv.short_name)}</a> included (${sv.started} started, ${sv.finished} finished, ${sv.responses} responses)</span></div>`
+  ).join("") + `</div>`;
+  $("#survey-results").innerHTML = D.surveys.map((sv) => {
+    const kpis = `<div class="kpis" style="margin-bottom:10px">`
+      + [[sv.started, "sessions started"], [sv.finished, "finished"], [sv.included, "included in results"], [sv.responses, "recording responses"]]
+        .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")
+      + `</div>`;
+    if (!sv.included) {
+      return `<div class="panel"><h3>${esc(sv.name)}</h3>${kpis}<p class="muted">No questionnaire responses match the current filters.${D.options.include_test ? "" : " Test groups are excluded unless “include test groups” is checked above."}</p></div>`;
+    }
+    const clipTbl = sv.by_clip.length
+      ? `<table><tr><th>Recording</th><th class="num">responses</th></tr>` + sv.by_clip.map((c) => `<tr><td>${esc(c.filename)}</td><td class="num">${c.n_responses}</td></tr>`).join("") + `</table>`
+      : "";
+    const qsHtml = `<div class="grid" style="margin-top:10px">` + sv.questions.map((q) => {
+      if (q.type === "text") {
+        const items = q.samples.map((s) => `<li><span class="muted">[${esc(s.group)}${s.clip ? " · " + esc(s.clip) : ""}]</span> ${esc(s.text)}</li>`).join("");
+        return `<div class="panel"><b>${esc(q.label)}</b> <span class="muted small">(${q.n})</span>${items ? `<ul class="small" style="margin:6px 0 0;padding-left:18px">${items}</ul>` : '<div class="muted">no text answers</div>'}</div>`;
+      }
+      const entries = Object.entries(q.counts || {});
+      const max = Math.max(1, ...entries.map((x) => x[1]));
+      return `<div class="panel"><b>${esc(q.label)}</b> <span class="muted small">(n=${q.n})</span>`
+        + (entries.map(([k, n]) => `<div class="bar"><i style="width:${Math.round(100 * n / max)}px"></i>${esc(k)} <span class="muted">${n}</span></div>`).join("") || '<div class="muted">no data</div>')
+        + `</div>`;
+    }).join("") + `</div>`;
+    return `<div class="panel"><h3>${esc(sv.name)}</h3>${kpis}${clipTbl}${qsHtml}</div>`;
+  }).join("");
+}
 
 // warnings
 $("#warnings").innerHTML = D.warnings.map((w) => {

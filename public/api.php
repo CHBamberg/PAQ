@@ -146,10 +146,12 @@ function annex_a2(array $b): array {
 function follow_up_person(PDO $pdo, array $b, ?string $code): ?string {
     $first = (string)($b['person_id'] ?? '');
     if ($first === '') return null;
-    foreach (['participants', 'rgt_participants'] as $table) {
-        $st = $pdo->prepare("SELECT participant_id, person_id, access_code, finished_at FROM $table WHERE participant_id = ?");
-        $st->execute([$first]);
-        $r = $st->fetch();
+    foreach (['participants', 'rgt_participants', 'survey_sessions'] as $table) {
+        try {
+            $st = $pdo->prepare("SELECT participant_id, person_id, access_code, finished_at FROM $table WHERE participant_id = ?");
+            $st->execute([$first]);
+            $r = $st->fetch();
+        } catch (Throwable $e) { $r = false; }
         if (!$r) continue;
         if ($r['finished_at'] === null) fail(409, 'the earlier part is not finished');
         if (paq_normalise_code((string)($r['access_code'] ?? '')) !== paq_normalise_code((string)($code ?? ''))) fail(403, 'invalid follow-up');
@@ -169,13 +171,14 @@ $raw = $method === 'POST' ? (json_decode(file_get_contents('php://input') ?: '{}
 $pidForGroup = (string)($_GET['pid'] ?? ($raw['participant_id'] ?? ''));
 $pidModule = null;                                   // module of the session a request is about
 if ($pidForGroup !== '') {
-    foreach (['participants' => 'paq', 'rgt_participants' => 'rgt'] as $table => $mod) {
+    foreach (['participants' => 'paq', 'rgt_participants' => 'rgt', 'survey_sessions' => null] as $table => $mod) {
         try {
-            $st = $pdo->prepare("SELECT access_code FROM $table WHERE participant_id = ?");
+            $cols = $mod === null ? 'access_code, module_id' : 'access_code';
+            $st = $pdo->prepare("SELECT $cols FROM $table WHERE participant_id = ?");
             $st->execute([$pidForGroup]);
             $row = $st->fetch();
         } catch (Throwable $e) { $row = false; }
-        if ($row) { $pidModule = $mod; if ($groupCode === null) $groupCode = $row['access_code'] ?: null; break; }
+        if ($row) { $pidModule = $mod ?? $row['module_id']; if ($groupCode === null) $groupCode = $row['access_code'] ?: null; break; }
     }
 }
 if ($groupCode === null && isset($raw['access_code']) && is_string($raw['access_code'])) $groupCode = $raw['access_code'];
@@ -203,6 +206,9 @@ if ($pidModule !== null) $module = $pidModule;
 elseif ($route === 'config' && isset($_GET['module'])) $module = (string)$_GET['module'];
 elseif ($method === 'POST' && $route === 'session' && isset($raw['module'])) $module = (string)$raw['module'];
 if ($runModules && !in_array($module, $runModules, true)) fail(400, 'module not available');
+if ($route === 'texts' && $method === 'GET') {
+    out(platform_module_texts($cfg['_private_dir'], null, paq_offered_languages($cfg)));
+}
 if ($route === 'interviewer_check') {                 // the interviewer password is checked before anything is asked
     require_once $privateDir . '/lib/rgt_api.php';
     out(['ok' => in_array('rgt', $runModules, true) && (bool)$cfg['rgt']['interviewer_enabled'] && rgt_interviewer_ok($cfg)]);
@@ -215,10 +221,12 @@ if ($route === 'interviewer_check') {                 // the interviewer passwor
 function external_id(PDO $pdo, array $cfg, array $b, ?string $person): ?string {
     if (($cfg['interface']['participant_id'] ?? 'off') === 'off') return null;
     if ($person !== null) {
-        foreach (['participants', 'rgt_participants'] as $table) {
-            $st = $pdo->prepare("SELECT external_id FROM $table WHERE participant_id = ?");
-            $st->execute([$person]);
-            $r = $st->fetch();
+        foreach (['participants', 'rgt_participants', 'survey_sessions'] as $table) {
+            try {
+                $st = $pdo->prepare("SELECT external_id FROM $table WHERE participant_id = ?");
+                $st->execute([$person]);
+                $r = $st->fetch();
+            } catch (Throwable $e) { $r = false; }
             if ($r) return ($r['external_id'] ?? '') !== '' ? $r['external_id'] : null;
         }
         return null;
@@ -232,6 +240,11 @@ function external_id(PDO $pdo, array $cfg, array $b, ?string $person): ?string {
 if ($module === 'rgt') {
     require_once $privateDir . '/lib/rgt_api.php';
     rgt_serve($cfg, $pdo, $route, $method, __DIR__ . '/audio');
+}
+$allMods = platform_modules($privateDir);
+if (($allMods[$module]['kind'] ?? '') === 'survey') {
+    require_once $privateDir . '/lib/survey_api.php';
+    survey_serve($cfg, $pdo, $route, $method, $module, __DIR__ . '/audio');
 }
 
 // a module that is switched off in the admin area serves nothing but its config (the page then says so)

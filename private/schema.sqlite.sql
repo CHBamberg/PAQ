@@ -264,3 +264,72 @@ CREATE TABLE IF NOT EXISTS rgt_play_events (
 );
 CREATE INDEX IF NOT EXISTS idx_rgt_play_events_triad ON rgt_play_events (triad_id);
 CREATE INDEX IF NOT EXISTS idx_rgt_constructs_participant ON rgt_constructs (participant_id);
+
+-- ---------------------------------------------------------------------------
+-- Generic JSON questionnaire modules (kind = 'survey'): one session per module run, one row per question answered.
+
+CREATE TABLE IF NOT EXISTS survey_sessions (
+    participant_id       TEXT PRIMARY KEY,
+    module_id            TEXT NOT NULL,
+    person_id            TEXT,
+    external_id          TEXT,
+    access_code          TEXT,
+    invited_mode         TEXT,
+    language             TEXT NOT NULL,
+    started_at           TEXT NOT NULL,
+    finished_at          TEXT,
+    stop_reason          TEXT,
+    headphones_model     TEXT,
+    hearing_problems     TEXT,
+    listening_device     TEXT,
+    listening_environment TEXT,
+    age_group            TEXT,
+    gender               TEXT,
+    first_language       TEXT,
+    first_language_other TEXT,
+    sound_expertise      TEXT,
+    residence            TEXT,
+    site_relation        TEXT,
+    participant_type     TEXT,
+    environment_source   TEXT NOT NULL DEFAULT 'recorded',
+    environment_indoor   INTEGER,
+    study_type           TEXT NOT NULL DEFAULT 'laboratory',
+    config_version       TEXT,
+    user_agent           TEXT,
+    excluded             INTEGER NOT NULL DEFAULT 0,
+    exclusion_reason     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_survey_sessions_module ON survey_sessions (module_id);
+
+CREATE TABLE IF NOT EXISTS survey_presentations (
+    presentation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id  TEXT NOT NULL REFERENCES survey_sessions(participant_id),
+    module_id       TEXT NOT NULL,
+    order_index     INTEGER NOT NULL,
+    clip_id         INTEGER NOT NULL REFERENCES clips(clip_id),
+    presented_at    TEXT,
+    UNIQUE (participant_id, order_index)
+);
+
+CREATE TABLE IF NOT EXISTS survey_play_events (
+    event_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    presentation_id INTEGER NOT NULL REFERENCES survey_presentations(presentation_id),
+    clip_id         INTEGER NOT NULL REFERENCES clips(clip_id),
+    event           TEXT NOT NULL,
+    at_ms           INTEGER,
+    logged_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_survey_play_events_pres ON survey_play_events (presentation_id);
+
+CREATE TABLE IF NOT EXISTS survey_answers (
+    answer_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id   TEXT NOT NULL REFERENCES survey_sessions(participant_id),
+    module_id        TEXT NOT NULL,
+    presentation_id  INTEGER REFERENCES survey_presentations(presentation_id),
+    clip_id          INTEGER REFERENCES clips(clip_id),
+    question_id      TEXT NOT NULL,
+    answer_text      TEXT,
+    submitted_at     TEXT NOT NULL,
+    UNIQUE (participant_id, presentation_id, question_id)
+);
+CREATE INDEX IF NOT EXISTS idx_survey_answers_module ON survey_answers (module_id);

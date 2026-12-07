@@ -289,3 +289,79 @@ CREATE TABLE IF NOT EXISTS rgt_play_events (
     FOREIGN KEY (triad_id) REFERENCES rgt_triads(triad_id),
     FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Generic JSON questionnaire modules (kind = 'survey'): one session per module run, one row per question answered.
+
+CREATE TABLE IF NOT EXISTS survey_sessions (
+    participant_id        VARCHAR(32) NOT NULL PRIMARY KEY,
+    module_id             VARCHAR(40) NOT NULL,
+    person_id             VARCHAR(32) NULL,
+    external_id           VARCHAR(40) NULL,
+    access_code           VARCHAR(32) NULL,
+    invited_mode          VARCHAR(20) NULL,
+    language              VARCHAR(10) NOT NULL,
+    started_at            VARCHAR(40) NOT NULL,
+    finished_at           VARCHAR(40) NULL,
+    stop_reason           VARCHAR(30) NULL,
+    headphones_model      VARCHAR(200) NULL,
+    hearing_problems      VARCHAR(200) NULL,
+    listening_device      VARCHAR(30) NULL,
+    listening_environment VARCHAR(30) NULL,
+    age_group             VARCHAR(20) NULL,
+    gender                VARCHAR(20) NULL,
+    first_language        VARCHAR(20) NULL,
+    first_language_other  VARCHAR(100) NULL,
+    sound_expertise       VARCHAR(30) NULL,
+    residence             VARCHAR(30) NULL,
+    site_relation         VARCHAR(10) NULL,
+    participant_type      VARCHAR(10) NULL,
+    environment_source    VARCHAR(10) NOT NULL DEFAULT 'recorded',
+    environment_indoor    TINYINT NULL,
+    study_type            VARCHAR(12) NOT NULL DEFAULT 'laboratory',
+    config_version        VARCHAR(40) NULL,
+    user_agent            VARCHAR(500) NULL,
+    excluded              TINYINT NOT NULL DEFAULT 0,
+    exclusion_reason      VARCHAR(500) NULL,
+    KEY idx_survey_sessions_module (module_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS survey_presentations (
+    presentation_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    participant_id  VARCHAR(32) NOT NULL,
+    module_id       VARCHAR(40) NOT NULL,
+    order_index     INT NOT NULL,
+    clip_id         INT NOT NULL,
+    presented_at    VARCHAR(40) NULL,
+    UNIQUE KEY uq_survey_pres_order (participant_id, order_index),
+    FOREIGN KEY (participant_id) REFERENCES survey_sessions(participant_id),
+    FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS survey_play_events (
+    event_id        INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    presentation_id INT NOT NULL,
+    clip_id         INT NOT NULL,
+    event           VARCHAR(10) NOT NULL,
+    at_ms           INT NULL,
+    logged_at       VARCHAR(40) NOT NULL,
+    KEY idx_survey_play_events_pres (presentation_id),
+    FOREIGN KEY (presentation_id) REFERENCES survey_presentations(presentation_id),
+    FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS survey_answers (
+    answer_id        INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    participant_id   VARCHAR(32) NOT NULL,
+    module_id        VARCHAR(40) NOT NULL,
+    presentation_id  INT NULL,
+    clip_id          INT NULL,
+    question_id      VARCHAR(40) NOT NULL,
+    answer_text      MEDIUMTEXT NULL,
+    submitted_at     VARCHAR(40) NOT NULL,
+    UNIQUE KEY uq_survey_pres_answer (participant_id, presentation_id, question_id),
+    KEY idx_survey_answers_module (module_id),
+    FOREIGN KEY (participant_id) REFERENCES survey_sessions(participant_id),
+    FOREIGN KEY (presentation_id) REFERENCES survey_presentations(presentation_id),
+    FOREIGN KEY (clip_id) REFERENCES clips(clip_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

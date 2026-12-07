@@ -52,24 +52,36 @@ if (!$loggedIn) admin_login_page();
 try {
     $pdo = paq_db($cfg);
     $cfg = platform_apply_db($cfg, $pdo);
-    if (isset($_GET['download'])) {
-        $what = (string)$_GET['download'];
-        $exports = ['ratings' => 'paq_export_ratings', 'participants' => 'paq_export_participants',
-                    'rgt_constructs' => 'rgt_export_constructs', 'rgt_participants' => 'rgt_export_participants'];
-        if (!isset($exports[$what])) { http_response_code(404); exit('unknown download'); }
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . (str_starts_with($what, 'rgt_') ? '' : 'paq_') . $what . '_' . gmdate('Ymd_His') . '.csv"');
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");                                             // BOM: Excel reads UTF-8
-        $exports[$what]($out, $pdo, $cfg);
-        exit;
-    }
     $opt = [];
     $isRgt = ($_GET['module'] ?? '') === 'rgt';
     // the RGT page filters in the browser: only options given in the address are passed on (the others keep the defaults of the page)
     foreach (['include_test', 'include_marked', 'include_unfinished', 'include_repeats'] as $k) if (!$isRgt || isset($_GET[$k])) $opt[$k] = !empty($_GET[$k]);
     if ($isRgt && isset($_GET['include_excluded'])) $opt['include_excluded'] = !empty($_GET['include_excluded']);
     $opt['groups'] = isset($_GET['gsel']) ? array_values(array_map('strval', (array)($_GET['g'] ?? []))) : null;   // groups switched on (null = all)
+    if (isset($_GET['download'])) {
+        $what = (string)$_GET['download'];
+        $exports = ['ratings' => 'paq_export_ratings', 'participants' => 'paq_export_participants',
+                    'rgt_constructs' => 'rgt_export_constructs', 'rgt_participants' => 'rgt_export_participants',
+                    'survey_long' => 'survey_export_long_csv'];
+        if ($what === 'survey') {
+            $mod = (string)($_GET['module'] ?? '');
+            $mods = platform_modules($cfg['_private_dir']);
+            if (!isset($mods[$mod]) || ($mods[$mod]['kind'] ?? '') !== 'survey') { http_response_code(404); exit('unknown survey module'); }
+            header('Content-Type: text/csv; charset=utf-8');
+            header('Content-Disposition: attachment; filename="survey_' . preg_replace('/[^a-z0-9_-]/i', '_', $mod) . '_' . gmdate('Ymd_His') . '.csv"');
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            survey_export_csv($out, $pdo, $cfg, $mod, $opt);
+            exit;
+        }
+        if (!isset($exports[$what])) { http_response_code(404); exit('unknown download'); }
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . (str_starts_with($what, 'rgt_') ? '' : 'paq_') . $what . '_' . gmdate('Ymd_His') . '.csv"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");                                             // BOM: Excel reads UTF-8
+        $exports[$what]($out, $pdo, $cfg, $opt);
+        exit;
+    }
     $page = $isRgt ? rgt_report_html($cfg, $pdo, $opt) : paq_report_html($cfg, $pdo, $opt);
     if (isset($_GET['embed'])) {                                               // shown inside the admin area (Report tab)
         $page = preg_replace('#<div style="float:right;font-size:13px">.*?</div>#s', '', $page, 1);

@@ -72,9 +72,9 @@ a very short session; no demographic answer (weak).</p>
 <div id="groups"></div>
 
 <h2 id="s4">4 Data</h2>
-<p class="muted small">CSV files of all sessions of the module (also those switched off above): one row per answered comparison, one row per session.
+<p class="muted small" id="rgt-dl-note">CSV files follow the “include test groups” and group filters above (unfinished, marked, and excluded rows remain in the CSVs with their status columns): one row per answered comparison, one row per session.
 They contain the same checks as column <code>flags</code>.</p>
-<p><a href="report.php?download=rgt_constructs">Answers (CSV)</a> · <a href="report.php?download=rgt_participants">Sessions (CSV)</a></p>
+<p><a id="dl-rgt-con" href="report.php?download=rgt_constructs">Answers (CSV)</a> · <a id="dl-rgt-part" href="report.php?download=rgt_participants">Sessions (CSV)</a></p>
 </main>
 <script type="application/json" id="report-data">__DATA__</script>
 <script>
@@ -114,6 +114,16 @@ function people() {
 function groupsOf(ps) { return [...new Set(ps.map((p) => p.group))].sort(); }
 
 function render() {
+  const dlP = new URLSearchParams();
+  if ($("#f-test").checked) dlP.set("include_test", "1");
+  if (D.all_groups.length > 1 && groupOn.size < D.all_groups.length) {
+    dlP.set("gsel", "1");
+    [...groupOn].forEach((g) => dlP.append("g[]", g));
+  }
+  const dlQ = dlP.toString() ? "&" + dlP.toString() : "";
+  $("#dl-rgt-con").href = `report.php?download=rgt_constructs${dlQ}`;
+  $("#dl-rgt-part").href = `report.php?download=rgt_participants${dlQ}`;
+
   const ps = people();
   const gs = groupsOf(ps);
   const fin = ps.filter(isFinished);

@@ -13,6 +13,7 @@ const S = {
   invited: ["online", "in_person"].includes(params.get("invited")) ? params.get("invited") : null,
   code: null,          // group code from the invitation link (?c=...)
   volumeUrl: null,      // random study clip for the volume-setting page
+  volumeDone: false,    // true once the participant has completed the volume page
   demographics: null,
   module: "paq",        // the module this link runs (from the configuration)
   mode: "online",       // RGT only: "interviewer" with ?mode=interviewer
@@ -144,15 +145,11 @@ function calculateTotalSteps(cfg) {
   
   for (let i = 0; i < runModules.length; i++) {
     const mod = runModules[i];
-    if (mod === "paq") {
-      // PAQ: count clips only (progress advances per soundscape, not per rating)
+    if (mod === "paq" || (cfg.module_kinds && cfg.module_kinds[mod] === "survey")) {
       const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
-      // If clips_per_participant is 0, we use the configured clips file
-      // For the progress bar, we'll use clips_per_participant if > 0, otherwise estimate
-      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;  // estimate if all clips
+      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
       total += clips;
     } else {
-      // Block modules (RGT, etc.): count as 1 step each
       total += 1;
     }
   }
@@ -297,6 +294,10 @@ async function loadTexts(overrides) {
     const r = await fetch("static/texts.json", { cache: "no-cache" });
     if (r.ok) TEXT = await r.json();
   } catch { /* defaults stay empty; keys are shown */ }
+  try {
+    const m = await api("texts");
+    for (const l of Object.keys(m || {})) TEXT[l] = { ...(TEXT[l] || {}), ...m[l] };
+  } catch { /* fall back to static/texts.json */ }
   for (const l of Object.keys(overrides || {})) TEXT[l] = { ...(TEXT[l] || {}), ...overrides[l] };
 }
 
@@ -316,8 +317,17 @@ async function init() {
     if (ID_PATTERN.test(fromLink)) S.externalId = fromLink;
   }
   try {
-    // the steps of the other modules (static/rgt.js); texts keep working through the "<module>_<key>" rule in t()
-    for (const m of S.modules) if (m !== "paq") await import(`./${m}.js`);
+    // the steps of the other modules (static/rgt.js or generic static/survey.js); texts keep working through "<module>_<key>"
+    let surveyMod = null;
+    for (const m of S.modules) {
+      if (m === "paq") continue;
+      if (S.cfg.module_kinds && S.cfg.module_kinds[m] === "survey") {
+        if (!surveyMod) surveyMod = await import("./survey.js");
+        surveyMod.registerSurveyModule(m);
+      } else {
+        await import(`./${m}.js`);
+      }
+    }
   } catch (e) { return showError(e); }
   S.hooks = S.impl[S.module] || {};
   await loadTexts(S.cfg.texts);
@@ -587,6 +597,7 @@ async function createSession(extra, followUp = false) {
       store.set("paq_profile", JSON.stringify(S.profile));
     }
     if (followUp) return;
+    if (!res.volume_url && S.hooks.next) return S.hooks.next();
     showVolume();
   } catch (e) {
     if (followUp) throw e;
@@ -621,7 +632,7 @@ function showVolume() {
     if (audio.paused) audio.play().catch(audioFailed);
     else audio.pause();
   };
-  go.onclick = () => { audio.pause(); active.clear(); (S.hooks.instructions || showInstructions)(); };
+  go.onclick = () => { audio.pause(); active.clear(); S.volumeDone = true; (S.hooks.instructions || showInstructions)(); };
 }
 
 /** A sound could not be loaded or played: say so instead of failing silently. */
@@ -1003,7 +1014,7 @@ async function showNextPart(next) {
   
   render(`<div class="panel part"><h1>${tx("part_title", { n, total: totalModules })}</h1><p>${tx("part_text")}</p>
     <div class="actions"><button class="primary" id="go">${tx("start")}</button></div></div>`);
-  document.getElementById("go").onclick = () => (S.hooks.instructions || showInstructions)();
+  document.getElementById("go").onclick = () => (S.volumeUrl && !S.volumeDone ? showVolume() : (S.hooks.instructions || showInstructions)());
 }
 
 /** The module is finished: if another module follows, start it after a short page; otherwise the end page. */

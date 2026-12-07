@@ -87,11 +87,26 @@ function adm_module_cards(array $mods, array $on, bool $withHelp): string {
     $html = ''; $n = 0;
     foreach ($ids as $id) {
         $m = $mods[$id]; $ready = $m['status'] === 'ready'; $isOn = in_array($id, $on, true);
+        $surveyNote = '';
+        if (($m['kind'] ?? '') === 'survey' && isset($m['_survey'])) {
+            $sv = $m['_survey'];
+            if (!$sv['valid']) {
+                $surveyNote = '<p class="warn">Invalid questionnaire module (not offered): ' . adm_h(implode('; ', $sv['errors'])) . '</p>';
+            } else {
+                $langInfo = 'Languages: ' . adm_h(implode(', ', $sv['languages']));
+                if ($sv['lang_errors']) {
+                    $skipped = [];
+                    foreach ($sv['lang_errors'] as $l => $errs) $skipped[] = "$l (" . implode(', ', $errs) . ")";
+                    $langInfo .= ' &middot; <span class="warn">Skipped: ' . adm_h(implode('; ', $skipped)) . '</span>';
+                }
+                $surveyNote = '<p class="mut">' . $langInfo . '</p>';
+            }
+        }
         $html .= '<div class="card modcard" draggable="true"><span class="drag" title="drag to reorder" aria-hidden="true">&#8942;&#8942;</span> '
             . '<span class="mv"><button type="button" class="mvup" aria-label="move up">&#9650;</button><button type="button" class="mvdn" aria-label="move down">&#9660;</button></span> '
             . '<label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . ($isOn ? ' checked' : '') . ($ready ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
-            . ($ready ? ' &nbsp; <label class="mut">position <input type="number" name="order[' . adm_h($id) . ']" value="' . ($isOn ? ++$n : '') . '" min="1" max="99" style="width:4em" aria-label="position of ' . adm_h($m['name']) . '"></label>' : ' <span class="mut">not available yet</span>')
-            . ($withHelp ? '<p class="help">' . adm_h($m['description'] ?? '') . '</p>' : '') . '</div>';
+            . ($ready ? ' &nbsp; <label class="mut">position <input type="number" name="order[' . adm_h($id) . ']" value="' . ($isOn ? ++$n : '') . '" min="1" max="99" style="width:4em" aria-label="position of ' . adm_h($m['name']) . '"></label>' : ' <span class="mut">' . (($m['status'] ?? '') === 'invalid' ? 'invalid configuration' : 'not available yet') . '</span>')
+            . ($withHelp ? '<p class="help">' . adm_h($m['description'] ?? '') . '</p>' : '') . $surveyNote . '</div>';
     }
     return '<div class="mods">' . $html . '</div><p class="help">Drag the cards (or use the arrows) to change the order; the position numbers follow.</p>';
 }
@@ -100,6 +115,18 @@ function adm_module_cards(array $mods, array $on, bool $withHelp): string {
 function adm_clip_step_error(array $mods, array $on): ?string {
     $steps = array_filter($on, fn($id) => ($mods[$id]['kind'] ?? '') === 'clip_step');
     if ($steps && !in_array('paq', $on, true)) return 'Interview, PRSS-SF and ROS run on the PAQ clip pages: tick the PAQ module as well.';
+    return null;
+}
+
+/** Error text if a survey module has no associated recordings (clip_use / group_clips), else null. */
+function adm_survey_clip_error(PDO $pdo, array $cfg, array $mods, array $on, ?string $gcode = null): ?string {
+    $checkCfg = $cfg + ['_gcode' => $gcode ?? ''];
+    foreach ($on as $id) {
+        if (($mods[$id]['kind'] ?? '') !== 'survey') continue;
+        if (!platform_clip_ids($pdo, $checkCfg, $id)) {
+            return "{$mods[$id]['name']} has no recordings associated: assign at least one recording in Clips first.";
+        }
+    }
     return null;
 }
 
@@ -112,6 +139,7 @@ function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
     $mods = platform_modules($cfg0['_private_dir']);
     $on = adm_posted_modules($mods, $post);
     if ($e = adm_clip_step_error($mods, $on)) return [false, $e];
+    if ($e = adm_survey_clip_error($pdo, $cfg0, $mods, $on)) return [false, $e];
     platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on]);
     $msg = $on ? 'Modules saved: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.') : 'All modules are off now: participants see a notice.';
     return [true, $msg];
@@ -129,7 +157,7 @@ function adm_clips(PDO $pdo): array {
 
 /** Modules that use recordings (manifest content contains "clips"): id => manifest. */
 function adm_clip_modules(array $cfg): array {
-    return array_filter(platform_modules($cfg['_private_dir']), fn($m) => in_array('clips', $m['content'], true));
+    return array_filter(platform_modules($cfg['_private_dir']), fn($m) => ($m['kind'] ?? '') === 'survey' || in_array('clips', $m['content'], true));
 }
 
 /** Audio files in the audio folder (.flac / .wav), sorted by name. */
@@ -351,21 +379,30 @@ function adm_page_overview(array $cfg, PDO $pdo, string $audioDir): string {
     $allClips = adm_clips($pdo);
     $forMod = fn($id) => array_values(array_filter($allClips, fn($c) => in_array($id, $c['modules'], true)));
     $clips = [];
-    foreach (['paq', 'rgt'] as $id) if (in_array($id, $on, true)) $clips = array_merge($clips, $forMod($id));
+    foreach ($on as $id) {
+        if ($id === 'paq' || $id === 'rgt' || (($mods[$id]['kind'] ?? '') === 'survey' && !empty($mods[$id]['_survey']['valid']))) {
+            $clips = array_merge($clips, $forMod($id));
+        }
+    }
     $miss = array_filter($clips, fn($c) => !is_file($audioDir . '/' . $c['filename']));
     $unver = array_diff($cfg['study']['languages'], paq_verified_languages($cfg));
-    $rs = $rd = 0;
+    $rs = $rd = $ss = $sd = 0;
     try { $rs = $one('SELECT COUNT(*) FROM rgt_participants'); $rd = $one('SELECT COUNT(*) FROM rgt_participants WHERE finished_at IS NOT NULL'); } catch (Throwable $e) { /* tables are created by setup.php */ }
+    try { $ss = $one('SELECT COUNT(*) FROM survey_sessions'); $sd = $one('SELECT COUNT(*) FROM survey_sessions WHERE finished_at IS NOT NULL'); } catch (Throwable $e) { /* tables are created by setup.php */ }
     $h = '<div class="card"><b>Study</b><br>Languages: ' . adm_h(implode(', ', $cfg['study']['languages'])) . '<br>PAQ sessions started: ' . $started . ', finished: ' . $done
-        . '<br>Repertory grid sessions started: ' . $rs . ', finished: ' . $rd . '</div>';
+        . '<br>Repertory grid sessions started: ' . $rs . ', finished: ' . $rd
+        . '<br>Survey sessions started: ' . $ss . ', finished: ' . $sd . '</div>';
     $h .= '<div class="card"><b>Modules</b><br>';
     foreach ($mods as $id => $m) $h .= adm_h($m['name']) . ': ' . (in_array($id, $on, true) ? '<b>on</b>' : 'off') . ($m['status'] !== 'ready' ? ' <span class="mut">(not available yet)</span>' : '') . '<br>';
     $h .= '</div><div class="card"><b>Checks</b><br>';
-    foreach (['paq' => 'PAQ', 'rgt' => 'Repertory grid'] as $id => $label) {
-        if (!in_array($id, $on, true)) continue;
+    foreach ($on as $id) {
+        if ($id === 'paq') $label = 'PAQ';
+        elseif ($id === 'rgt') $label = 'Repertory grid';
+        elseif (($mods[$id]['kind'] ?? '') === 'survey' && !empty($mods[$id]['_survey']['valid'])) $label = $mods[$id]['name'] ?? $id;
+        else continue;
         $n = count($forMod($id));
-        $h .= $n . ' clip(s) used by the ' . $label . ' module.<br>';
-        if (!$n) $h .= '<span class="warn">No clips for the ' . $label . ' module: tick recordings under Clips.</span><br>';
+        $h .= $n . ' clip(s) used by the ' . adm_h($label) . ' module.<br>';
+        if (!$n) $h .= '<span class="warn">No clips for the ' . adm_h($label) . ' module: tick recordings under Clips.</span><br>';
         elseif ($id === 'rgt' && $n < 3) $h .= '<span class="warn">The repertory grid needs at least 3 recordings.</span><br>';
     }
     if ($miss) $h .= '<span class="warn">Audio file missing: ' . adm_h(implode(', ', array_column($miss, 'filename'))) . '</span><br>';
