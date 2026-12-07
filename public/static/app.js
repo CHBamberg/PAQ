@@ -13,6 +13,7 @@ const S = {
   invited: ["online", "in_person"].includes(params.get("invited")) ? params.get("invited") : null,
   code: null,          // group code from the invitation link (?c=...)
   volumeUrl: null,      // random study clip for the volume-setting page
+  volumeDone: false,    // true once the participant has completed the volume page
   demographics: null,
   module: "paq",        // the module this link runs (from the configuration)
   mode: "online",       // RGT only: "interviewer" with ?mode=interviewer
@@ -144,15 +145,11 @@ function calculateTotalSteps(cfg) {
   
   for (let i = 0; i < runModules.length; i++) {
     const mod = runModules[i];
-    if (mod === "paq") {
-      // PAQ: count clips only (progress advances per soundscape, not per rating)
+    if (mod === "paq" || (cfg.module_kinds && cfg.module_kinds[mod] === "survey")) {
       const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
-      // If clips_per_participant is 0, we use the configured clips file
-      // For the progress bar, we'll use clips_per_participant if > 0, otherwise estimate
-      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;  // estimate if all clips
+      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
       total += clips;
     } else {
-      // Block modules (RGT, etc.): count as 1 step each
       total += 1;
     }
   }
@@ -320,8 +317,17 @@ async function init() {
     if (ID_PATTERN.test(fromLink)) S.externalId = fromLink;
   }
   try {
-    // the steps of the other modules (static/rgt.js); texts keep working through the "<module>_<key>" rule in t()
-    for (const m of S.modules) if (m !== "paq") await import(`./${m}.js`);
+    // the steps of the other modules (static/rgt.js or generic static/survey.js); texts keep working through "<module>_<key>"
+    let surveyMod = null;
+    for (const m of S.modules) {
+      if (m === "paq") continue;
+      if (S.cfg.module_kinds && S.cfg.module_kinds[m] === "survey") {
+        if (!surveyMod) surveyMod = await import("./survey.js");
+        surveyMod.registerSurveyModule(m);
+      } else {
+        await import(`./${m}.js`);
+      }
+    }
   } catch (e) { return showError(e); }
   S.hooks = S.impl[S.module] || {};
   await loadTexts(S.cfg.texts);
@@ -358,13 +364,18 @@ async function init() {
         S.personId = store.get("paq_person");
         try { S.profile = JSON.parse(store.get("paq_profile") || "null"); } catch { S.profile = null; }
         // Progress will be initialized in loadNext() from the actual API response
-        if (st.module && st.module !== S.module) await useModule(st.module);   // the person was in a later module
+        if (st.access_code && !S.code) {
+          S.code = st.access_code;
+          await useModule(st.module || S.module, true);
+        } else if (st.module && st.module !== S.module) {
+          await useModule(st.module);   // the person was in a later module
+        }
         return showResume(saved);
       }
     } catch { /* unknown participant: start again */ }
     store.del("paq_pid"); store.del("paq_person"); store.del("paq_profile");
   }
-  if (S.cfg.require_code && S.mode === "online") {
+  if ((S.cfg.require_code || S.code) && S.mode === "online") {
     try {
       const a = await api("access", { query: { c: S.code || "" } });
       if (a.status !== "ok") return showInactive(a.status);
@@ -416,6 +427,33 @@ function showResume(pid) {
   };
 }
 
+export function isSoundwalkMode() {
+  return S.cfg && S.cfg.soundwalk_mode === "soundwalk";
+}
+
+export function captureGps() {
+  let gpsData = null;
+  if (isSoundwalkMode() && S.cfg.gps_enabled && typeof navigator !== "undefined" && navigator.geolocation) {
+    const minAcc = Number(S.cfg.gps_accuracy_min_m ?? 50);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const acc = pos.coords.accuracy;
+        if (minAcc <= 0 || acc <= minAcc) {
+          gpsData = {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy_m: acc,
+            timestamp: new Date(pos.timestamp || Date.now()).toISOString(),
+          };
+        }
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 5000, maximumAge: 30000 }
+    );
+  }
+  return { get: () => gpsData };
+}
+
 function showWelcome() {
   const iv = S.mode === "interviewer" ? `
     <h2>${tx("interviewer_title")}</h2><p class="muted">${tx("interviewer_text")}</p>
@@ -423,6 +461,7 @@ function showWelcome() {
     <input type="password" id="pw" autocomplete="off">` : "";
   render(`<div class="panel"><h1>${tx("welcome_title")}</h1>
     <p>${tx("welcome_text")}</p><p>${tx("consent_text")}</p>
+    ${isSoundwalkMode() && S.cfg.gps_enabled ? `<p class="muted" id="gps-consent">${tx("soundwalk_gps_consent")}</p>` : ""}
     ${S.externalId && S.mode === "online" ? `<p class="muted">${tx("id_from_link", { id: S.externalId })}</p>` : ""}
     <label class="check"><input type="checkbox" id="consent"> <span>${tx("consent_check")}</span></label>
     ${iv}
@@ -591,6 +630,7 @@ async function createSession(extra, followUp = false) {
       store.set("paq_profile", JSON.stringify(S.profile));
     }
     if (followUp) return;
+    if (isSoundwalkMode() || !res.volume_url) { S.volumeDone = true; return (S.hooks.instructions || showInstructions)(); }
     showVolume();
   } catch (e) {
     if (followUp) throw e;
@@ -625,7 +665,7 @@ function showVolume() {
     if (audio.paused) audio.play().catch(audioFailed);
     else audio.pause();
   };
-  go.onclick = () => { audio.pause(); active.clear(); (S.hooks.instructions || showInstructions)(); };
+  go.onclick = () => { audio.pause(); active.clear(); S.volumeDone = true; (S.hooks.instructions || showInstructions)(); };
 }
 
 /** A sound could not be loaded or played: say so instead of failing silently. */
@@ -669,7 +709,8 @@ async function loadNext() {
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 function showRating(item) {
-  const full = S.cfg.require_full_play;
+  const sw = isSoundwalkMode() || item.soundwalk_mode === "soundwalk";
+  const full = sw ? false : S.cfg.require_full_play;
   const isCircumplex = S.cfg.response_format === "circumplex";
   // The steps on the page of this clip, in the order set for the group, e.g. ["interview", "paq", "prss"]. The player stays on
   // the page. Everything is sent together with the last step, so a reload never leaves a half-finished clip.
@@ -745,17 +786,21 @@ function showRating(item) {
       <p class="note" id="msg-${id}" hidden></p>
       <div class="actions"><span class="spacer"></span><button class="primary" id="go-${id}">${tx(steps[steps.length - 1] === id ? "rate_submit" : "rate_next")}</button></div></div>`;
   };
-  render(`<div class="panel"><h1>${tx("rate_label", { n: item.n_done + 1, total: item.n_total })}</h1>
-    <div class="player">
+  const mediaHtml = sw
+    ? `<div class="location-card"><h2>${esc(item.label || "")}</h2></div>`
+    : `<div class="player">
       <button class="primary" id="play">${tx("play")}</button>
       <div class="bar"><span id="fill"></span></div>
       <div class="status" id="status"></div>
-    </div>
+    </div>`;
+  render(`<div class="panel"><h1>${tx("rate_label", { n: item.n_done + 1, total: item.n_total })}</h1>
+    ${mediaHtml}
     <p class="note" id="leftnote" hidden></p>
     ${steps.map(stepHtml).join("")}</div>`);
 
-  const audio = new Audio(item.url);
-  active.clear(); active.add(audio);
+  const gps = captureGps();
+  const audio = sw ? null : new Audio(item.url);
+  active.clear(); if (audio) active.add(audio);
   const play = document.getElementById("play");
   const status = document.getElementById("status");
   const fill = document.getElementById("fill");
@@ -765,7 +810,7 @@ function showRating(item) {
   const circMarker = document.getElementById("circumplex-marker");
   const circReadout = document.getElementById("circumplex-readout");
   const submit = document.getElementById("submit");
-  if (full) setText(status, "rate_listen");
+  if (full && status) setText(status, "rate_listen");
 
   // steps: with listening enforced only the rating (locked) is visible before the clip was heard; the other steps appear afterwards
   let heard = !full;
@@ -844,8 +889,11 @@ function showRating(item) {
       const payload = isCircumplex
         ? { participant_id: S.pid, presentation_id: item.presentation_id, iso_pleasant: ratings.iso_pleasant, iso_eventful: ratings.iso_eventful, scales: answers, language: S.lang, rt_ms: paqMs }
         : { participant_id: S.pid, presentation_id: item.presentation_id, ratings, scales: answers, language: S.lang, rt_ms: paqMs };
+      const g = gps.get();
+      if (g) payload.gps = g;
       const res = await api("response", { method: "POST", body: payload });
-      audio.pause(); active.clear();
+      if (audio) audio.pause();
+      active.clear();
       // Update progress after clip is successfully submitted (item.n_done is 0-indexed clip number)
       // After completing clip 0, we're at 1/N progress; after clip 1, we're at 2/N, etc.
       updateClipProgress(item.n_done, item.n_total);
@@ -938,39 +986,41 @@ function showRating(item) {
   };
   showSteps();
 
-  const log = (event) => api("play", { method: "POST", body: {
-    participant_id: S.pid, presentation_id: item.presentation_id, event, at_ms: Math.round(audio.currentTime * 1000),
-  } }).catch(() => {});
+  if (audio) {
+    const log = (event) => api("play", { method: "POST", body: {
+      participant_id: S.pid, presentation_id: item.presentation_id, event, at_ms: Math.round(audio.currentTime * 1000),
+    } }).catch(() => {});
 
-  audio.onerror = () => { status.className = "status err"; setText(status, "audio_error"); };
-  audio.onplaying = () => { setText(play, "pause"); log("play"); };
-  audio.onpause = () => { if (!audio.ended) { setText(play, "play"); log("pause"); } };
-  audio.ontimeupdate = () => {
-    if (audio.duration) fill.style.width = `${(100 * audio.currentTime) / audio.duration}%`;
-    if (!audio.ended && audio.currentTime > 0) {
-      status.className = "status";
-      status.removeAttribute("data-i18n");
-      status.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration || S.cfg.clip_duration_s)}`;
-    }
-  };
-  audio.onended = async () => {
-    await log("ended");               // must reach the server before the answer does
-    fill.style.width = "100%";
-    status.className = "status ok";
-    setText(status, "rate_heard");
-    setText(play, "replay");
-    play.disabled = !S.cfg.allow_replay;
-    if (table) table.classList.remove("locked");
-    if (circWrap) circWrap.classList.remove("locked");
-    if (submit && ratings === null && (!isCircumplex || point !== null)) submit.disabled = false;
-    heard = true;
-    showSteps();
-  };
-  play.onclick = () => {
-    document.getElementById("leftnote").hidden = true;
-    if (audio.paused) audio.play().catch(() => { status.className = "status err"; setText(status, "audio_error"); });
-    else audio.pause();
-  };
+    audio.onerror = () => { status.className = "status err"; setText(status, "audio_error"); };
+    audio.onplaying = () => { setText(play, "pause"); log("play"); };
+    audio.onpause = () => { if (!audio.ended) { setText(play, "play"); log("pause"); } };
+    audio.ontimeupdate = () => {
+      if (audio.duration) fill.style.width = `${(100 * audio.currentTime) / audio.duration}%`;
+      if (!audio.ended && audio.currentTime > 0) {
+        status.className = "status";
+        status.removeAttribute("data-i18n");
+        status.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration || S.cfg.clip_duration_s)}`;
+      }
+    };
+    audio.onended = async () => {
+      await log("ended");               // must reach the server before the answer does
+      fill.style.width = "100%";
+      status.className = "status ok";
+      setText(status, "rate_heard");
+      setText(play, "replay");
+      play.disabled = !S.cfg.allow_replay;
+      if (table) table.classList.remove("locked");
+      if (circWrap) circWrap.classList.remove("locked");
+      if (submit && ratings === null && (!isCircumplex || point !== null)) submit.disabled = false;
+      heard = true;
+      showSteps();
+    };
+    play.onclick = () => {
+      document.getElementById("leftnote").hidden = true;
+      if (audio.paused) audio.play().catch(() => { status.className = "status err"; setText(status, "audio_error"); });
+      else audio.pause();
+    };
+  }
 }
 
 async function showNextPart(next) {
@@ -1007,7 +1057,7 @@ async function showNextPart(next) {
   
   render(`<div class="panel part"><h1>${tx("part_title", { n, total: totalModules })}</h1><p>${tx("part_text")}</p>
     <div class="actions"><button class="primary" id="go">${tx("start")}</button></div></div>`);
-  document.getElementById("go").onclick = () => (S.hooks.instructions || showInstructions)();
+  document.getElementById("go").onclick = () => (S.volumeUrl && !S.volumeDone ? showVolume() : (S.hooks.instructions || showInstructions)());
 }
 
 /** The module is finished: if another module follows, start it after a short page; otherwise the end page. */

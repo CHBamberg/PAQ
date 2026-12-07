@@ -35,12 +35,50 @@ const ISO_META_OPTIONS = [
 ];
 const ISO_META_DEFAULTS = ['environment_source' => 'recorded', 'environment_indoor' => 'unspecified', 'study_type' => 'laboratory'];
 
-/** The three ISO metadata settings of the effective configuration, invalid values replaced by the defaults. */
+/** Active session mode: 'clip' (default) or 'soundwalk'. */
+function paq_soundwalk_mode(array $cfg): string {
+    return ($cfg['soundwalk']['mode'] ?? 'clip') === 'soundwalk' ? 'soundwalk' : 'clip';
+}
+
+/** Validate optional GPS payload against soundwalk settings; returns [lat, lng, acc, ts] or [null, null, null, null]. */
+function paq_validate_gps(array $cfg, $rawGps, string $fallbackTs): array {
+    if (paq_soundwalk_mode($cfg) !== 'soundwalk' || empty($cfg['soundwalk']['gps_enabled']) || !is_array($rawGps)) {
+        return [null, null, null, null];
+    }
+    $lat = $rawGps['latitude'] ?? null;
+    $lng = $rawGps['longitude'] ?? null;
+    $acc = $rawGps['accuracy_m'] ?? null;
+    $minAcc = (float)($cfg['soundwalk']['gps_accuracy_min_m'] ?? 50);
+    if ((!is_int($lat) && !is_float($lat)) || !is_finite((float)$lat) || (float)$lat < -90.0 || (float)$lat > 90.0) {
+        return [null, null, null, null];
+    }
+    if ((!is_int($lng) && !is_float($lng)) || !is_finite((float)$lng) || (float)$lng < -180.0 || (float)$lng > 180.0) {
+        return [null, null, null, null];
+    }
+    if ($acc !== null) {
+        if ((!is_int($acc) && !is_float($acc)) || !is_finite((float)$acc) || (float)$acc < 0.0) {
+            return [null, null, null, null];
+        }
+        if ($minAcc > 0.0 && (float)$acc > $minAcc) {
+            return [null, null, null, null];
+        }
+    }
+    $ts = isset($rawGps['timestamp']) && is_string($rawGps['timestamp']) ? trim($rawGps['timestamp']) : '';
+    $ts = $ts !== '' ? mb_substr($ts, 0, 40) : $fallbackTs;
+    return [(float)$lat, (float)$lng, $acc !== null ? (float)$acc : null, $ts];
+}
+
+/** The three ISO metadata settings of the effective configuration, invalid values replaced by the defaults.
+ *  In soundwalk mode, environment_source is forced to 'real' and study_type is forced to 'field'. */
 function paq_iso_metadata(array $cfg): array {
     $out = [];
     foreach (ISO_META_DEFAULTS as $k => $def) {
         $v = $cfg['study'][$k] ?? null;
         $out[$k] = in_array($v, ISO_META_OPTIONS[$k], true) ? $v : $def;
+    }
+    if (paq_soundwalk_mode($cfg) === 'soundwalk') {
+        $out['environment_source'] = 'real';
+        $out['study_type'] = 'field';
     }
     return $out;
 }
@@ -105,6 +143,7 @@ function paq_load_config(string $privateDir, bool $checkFiles = true): array {
     $raw['stimuli'] = ($raw['stimuli'] ?? []) + ['volume_seconds' => 15];
     $raw['rgt'] = ($raw['rgt'] ?? []) + RGT_DEFAULTS;
     $raw['comment'] = ($raw['comment'] ?? []) + ['max_length' => 500, 'optional' => true, 'per_clip' => true];
+    $raw['soundwalk'] = ($raw['soundwalk'] ?? []) + ['mode' => 'clip', 'gps_enabled' => false, 'gps_accuracy_min_m' => 50.0];
     $raw['study'] = ($raw['study'] ?? []) + ISO_META_DEFAULTS;
     $raw['iso_angles'] = $raw['iso_angles'] ?? [];
     $raw['_private_dir'] = $privateDir;
@@ -234,6 +273,12 @@ function paq_validate_config(array $c, bool $checkFiles): void {
     if (!is_bool($cm['optional'])) $e[] = '[comment] optional must be true or false';
     if (!is_bool($cm['per_clip'])) $e[] = '[comment] per_clip must be true or false';
 
+    $sw = $c['soundwalk'];
+    if (!in_array($sw['mode'], ['clip', 'soundwalk'], true)) $e[] = '[soundwalk] mode must be "clip" or "soundwalk"';
+    if (!is_bool($sw['gps_enabled'])) $e[] = '[soundwalk] gps_enabled must be true or false';
+    if (!is_numeric($sw['gps_accuracy_min_m']) || $sw['gps_accuracy_min_m'] < 0)
+        $e[] = '[soundwalk] gps_accuracy_min_m must be 0 or positive';
+
     $drv = $c['server']['db_driver'];
     if (!in_array($drv, ['mysql', 'sqlite'], true)) $e[] = '[server] db_driver must be "mysql" or "sqlite"';
     if ($drv === 'sqlite' && empty($c['server']['db_path'])) $e[] = '[server] db_path missing';
@@ -252,6 +297,7 @@ function paq_validate_config(array $c, bool $checkFiles): void {
             if (count(array_unique(array_column($clips, 'filename'))) !== count($clips)) $e[] = 'clips_file lists a file name twice';
             $terms = paq_terms($c);
             foreach ($c['study']['languages'] as $l) {
+                if (!in_array($l, ['de', 'en'], true)) continue;
                 foreach (PAQ_KEYS as $k) {
                     if (($terms[$k][$l]['term'] ?? '') === '') $e[] = "paq_terms.csv: term for $k in language $l missing";
                 }
@@ -271,6 +317,9 @@ function paq_public_config(array $c): array {
     foreach (PAQ_KEYS as $k) {
         $items[] = ['key' => $k, 'terms' => array_map(fn($l) => $terms[$k][$l]['term'], array_combine($langs, $langs))];
     }
+    $mods = platform_modules($c['_private_dir']);
+    $kinds = [];
+    foreach ($c['_run_modules'] ?? [] as $id) $kinds[$id] = $mods[$id]['kind'] ?? 'block';
     return [
         'module' => 'paq',
         'languages' => $langs,
@@ -293,16 +342,21 @@ function paq_public_config(array $c): array {
         'group' => $c['_group'] ?? null,
         'test_group' => !empty($c['_test_group']),
         'modules' => $c['_run_modules'] ?? [],
+        'module_kinds' => $kinds,
         'interviewer_enabled' => in_array('rgt', $c['_run_modules'] ?? [], true) && !empty($c['rgt']['interviewer_enabled']),
         'module_enabled' => platform_module_enabled($c, 'paq'),
         'texts' => $c['_texts'] ?? new stdClass(),
         'volume_seconds' => (float)$c['stimuli']['volume_seconds'],
+        'soundwalk_mode' => paq_soundwalk_mode($c),
+        'gps_enabled' => (paq_soundwalk_mode($c) === 'soundwalk' && !empty($c['soundwalk']['gps_enabled'])),
+        'gps_accuracy_min_m' => (float)($c['soundwalk']['gps_accuracy_min_m'] ?? 50),
     ];
 }
 
 /** Keys that a [group.NAME] section may change. */
 const PAQ_GROUP_KEYS = ['interface.pause_when_hidden', 'interface.pause_on_blur', 'access.min_play_fraction',
     'access.max_sessions_per_ip_hour', 'stimuli.clips_per_participant', 'paq.response_format',
+    'soundwalk.mode', 'soundwalk.gps_enabled', 'soundwalk.gps_accuracy_min_m',
     'rgt.max_triads', 'rgt.min_triads', 'rgt.consecutive_not_new', 'rgt.time_limit_min', 'rgt.no_difference_delay_s', 'rgt.thinking_prompts',
     'study.environment_source', 'study.environment_indoor', 'study.study_type'];
 

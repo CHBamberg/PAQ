@@ -84,8 +84,15 @@ switch ($tab) {
     case 'clips':    $body = adm_page_clips($cfg, $pdo, $audioDir, $csrf); break;
     case 'report':
         $rm = ($_GET['module'] ?? '') === 'rgt' ? 'rgt' : 'paq';
-        $body = '<p>Report of: <a class="btn' . ($rm === 'paq' ? '' : ' sec') . '" href="admin.php?tab=report">PAQ</a> <a class="btn' . ($rm === 'rgt' ? '' : ' sec') . '" href="admin.php?tab=report&amp;module=rgt">Repertory grid</a></p>'
-            . '<iframe src="report.php?embed=1' . ($rm === 'rgt' ? '&amp;module=rgt' : '') . '" title="Report" style="width:100%;border:0;min-height:80vh" onload="try{this.style.height=(this.contentDocument.documentElement.scrollHeight+40)+\'px\'}catch(e){}"></iframe>';
+        $surveyLinks = '';
+        foreach (platform_modules($cfg['_private_dir']) as $mid => $m) {
+            if (($m['kind'] ?? '') === 'survey' && !empty($m['_survey']['valid'])) {
+                $base = 'report.php?download=survey&amp;module=' . adm_h($mid);
+                $surveyLinks .= ' <a class="btn sec survey-csv" data-base="' . $base . '" href="' . $base . '">' . adm_h($m['short_name'] ?? $mid) . ' CSV</a>';
+            }
+        }
+        $body = '<p>Report of: <a class="btn' . ($rm === 'paq' ? '' : ' sec') . '" href="admin.php?tab=report">PAQ</a> <a class="btn' . ($rm === 'rgt' ? '' : ' sec') . '" href="admin.php?tab=report&amp;module=rgt">Repertory grid</a>' . $surveyLinks . '</p>'
+            . '<iframe id="rep-frame" src="report.php?embed=1' . ($rm === 'rgt' ? '&amp;module=rgt' : '') . '" title="Report" style="width:100%;border:0;min-height:80vh" onload="try{this.style.height=(this.contentDocument.documentElement.scrollHeight+40)+\'px\';var q=new URLSearchParams(this.contentWindow.location.search);q.delete(\'embed\');q.delete(\'module\');var s=q.toString();document.querySelectorAll(\'a.survey-csv\').forEach(function(a){a.href=a.dataset.base+(s?\'&\'+s:\'\');});}catch(e){}"></iframe>';
         break;
     case 'groups':   $body = adm_page_groups($cfg0, $pdo, $audioDir, $csrf, __DIR__, $_GET); break;
     case 'terms':    $body = adm_page_terms($cfg, $csrf); break;

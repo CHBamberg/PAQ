@@ -64,7 +64,7 @@ function rgt_earlier_constructs(PDO $pdo, string $pid, ?int $exclude = null): ar
     return $st->fetchAll();
 }
 
-function rgt_next_triad(PDO $pdo, array $p): array {
+function rgt_next_triad(PDO $pdo, array $p, array $cfg = []): array {
     if ($p['finished_at']) return ['done' => true, 'stop_reason' => $p['stop_reason']];
     $st = $pdo->prepare('SELECT t.* FROM rgt_triads t LEFT JOIN rgt_responses r ON r.triad_id = t.triad_id
         WHERE t.participant_id = ? AND r.response_id IS NULL ORDER BY t.order_index LIMIT 1');
@@ -80,13 +80,17 @@ function rgt_next_triad(PDO $pdo, array $p): array {
         ->execute([$now, $p['participant_id']]);
     $n = $pdo->prepare('SELECT COUNT(*) FROM rgt_responses r JOIN rgt_triads t ON t.triad_id = r.triad_id WHERE t.participant_id = ?');
     $n->execute([$p['participant_id']]);
-    $fn = $pdo->prepare('SELECT filename FROM clips WHERE clip_id = ?');
+    $swMode = $cfg ? paq_soundwalk_mode($cfg) : 'clip';
+    $fn = $pdo->prepare('SELECT filename, label FROM clips WHERE clip_id = ?');
     $clips = [];
     foreach (RGT_POS as $pos => $col) {
         $fn->execute([$t[$col]]);
-        $clips[] = ['position' => $pos, 'url' => 'audio/' . rawurlencode((string)$fn->fetchColumn())];
+        $row = $fn->fetch() ?: ['filename' => '', 'label' => null];
+        $c = ['position' => $pos, 'url' => 'audio/' . rawurlencode((string)$row['filename'])];
+        if ($swMode === 'soundwalk') $c['label'] = ($row['label'] ?? '') !== '' ? $row['label'] : (string)$row['filename'];
+        $clips[] = $c;
     }
-    return ['done' => false, 'triad' => ['triad_id' => (int)$t['triad_id'], 'n_done' => (int)$n->fetchColumn(), 'clips' => $clips]];
+    return ['done' => false, 'triad' => ['triad_id' => (int)$t['triad_id'], 'n_done' => (int)$n->fetchColumn(), 'soundwalk_mode' => $swMode, 'clips' => $clips]];
 }
 
 function rgt_vector($v, int $max = 2048): ?array {
@@ -119,24 +123,24 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
             if (!$cfg['rgt']['interviewer_enabled'] || !rgt_interviewer_ok($cfg)) fail(403, 'invalid interviewer password');
             $mode = 'interviewer';
         }
-        $code = null;
+        $swMode = paq_soundwalk_mode($cfg);
+        $rawCode = trim((string)($b['access_code'] ?? ''));
+        $code = $rawCode !== '' ? paq_normalise_code($rawCode) : null;
         $person = null;                                          // set if this is the second module of a person
         if ($mode === 'online') {
-            if ($cfg['access']['require_code']) $code = paq_normalise_code((string)($b['access_code'] ?? ''));
             $person = follow_up_person($pdo, $b, $code);
             if ($person === null) {
                 if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
-                if ($cfg['access']['require_code']) {
-                    $status = paq_code_status($pdo, $cfg, $code);
+                if ($code !== null || $cfg['access']['require_code']) {
+                    $status = paq_code_status($pdo, $cfg, (string)$code);
                     if ($status !== 'ok') fail(403, "access_code_$status");
                 }
             }
         } else {
-            $code = paq_normalise_code((string)($b['access_code'] ?? '')) ?: null;
             $person = follow_up_person($pdo, $b, $code);
         }
         $extId = $mode === 'online' ? external_id($pdo, $cfg, $b, $person) : null;   // interviewer sessions stay without one
-        $ids = platform_clip_ids($pdo, $cfg, 'rgt', $audioDir);
+        $ids = platform_clip_ids($pdo, $cfg, 'rgt', $swMode === 'soundwalk' ? null : $audioDir);
         if (count($ids) < 3) fail(503, 'no_clips');
         paq_begin($pdo);
         try {
@@ -166,9 +170,13 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
             error_log('[paq] rgt session: ' . $e->getMessage());
             fail(500, 'could not create session');
         }
-        $q = $pdo->prepare('SELECT filename FROM clips WHERE clip_id = ?');
-        $q->execute([$ids[random_int(0, count($ids) - 1)]]);
-        out(['participant_id' => $pid, 'mode' => $mode, 'volume_url' => 'audio/' . rawurlencode((string)$q->fetchColumn())]);
+        $volumeUrl = null;
+        if ($swMode !== 'soundwalk') {
+            $q = $pdo->prepare('SELECT filename FROM clips WHERE clip_id = ?');
+            $q->execute([$ids[random_int(0, count($ids) - 1)]]);
+            $volumeUrl = 'audio/' . rawurlencode((string)$q->fetchColumn());
+        }
+        out(['participant_id' => $pid, 'mode' => $mode, 'volume_url' => $volumeUrl, 'soundwalk_mode' => $swMode]);
 
     case 'GET state':
         $p = rgt_participant($pdo, (string)($_GET['pid'] ?? ''));
@@ -176,7 +184,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
 
     case 'GET next':
         $p = rgt_participant($pdo, (string)($_GET['pid'] ?? ''));
-        out(rgt_next_triad($pdo, $p));
+        out(rgt_next_triad($pdo, $p, $cfg));
 
     case 'POST play':
         $b = body();
@@ -184,6 +192,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
         $pos = $b['position'] ?? '';
         $ev = $b['event'] ?? '';
         if (!isset(RGT_POS[$pos]) || !in_array($ev, ['play', 'pause', 'ended'], true)) fail(400, 'invalid event');
+        if (paq_soundwalk_mode($cfg) === 'soundwalk') out(['ok' => true]);
         $pdo->prepare('INSERT INTO rgt_play_events (triad_id, clip_id, event, at_ms, logged_at) VALUES (?,?,?,?,?)')
             ->execute([$t['triad_id'], $t[RGT_POS[$pos]], $ev, isset($b['at_ms']) ? (int)$b['at_ms'] : null, paq_now()]);
         out(['ok' => true]);
@@ -200,7 +209,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
             $chk = $pdo->prepare('SELECT 1 FROM rgt_responses WHERE triad_id = ?');
             $chk->execute([$t['triad_id']]);
             if ($chk->fetch()) throw new DomainException('409|triad already answered');
-            if ($lab['require_full_play'] && !rgt_clips_fully_played($pdo, $cfg, (int)$t['triad_id'], array_map(fn($col) => $t[$col], array_values(RGT_POS))))
+            if (paq_soundwalk_mode($cfg) !== 'soundwalk' && $lab['require_full_play'] && !rgt_clips_fully_played($pdo, $cfg, (int)$t['triad_id'], array_map(fn($col) => $t[$col], array_values(RGT_POS))))
                 throw new DomainException('400|all clips must be played to the end');
             $noDiff = !empty($b['no_difference']);
             $cid = null; $pairIds = [null, null]; $odd = null;

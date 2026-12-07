@@ -1,6 +1,8 @@
 """Tests of the repertory grid module against the PHP built-in server and a temporary SQLite database."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import sqlite3
 import urllib.error
@@ -231,12 +233,19 @@ def test_report_and_downloads(env):
     assert set(d["clips"]) >= {str(c) for r in d["rows"] for c in r["shown"]}
     d = rgt_data(a.get("/report.php?module=rgt")[1])                    # no option in the address: the page uses its defaults
     assert "include_test" not in d["opts"]
-    s, csv_text = a.get("/report.php?download=rgt_constructs")
+    s, csv_no_test = a.get("/report.php?download=rgt_constructs")
+    lines_no_test = csv_no_test.lstrip("﻿").splitlines()
+    assert lines_no_test[0].startswith("participant_id,person_id,external_id,group,mode")
+    assert all(r["group"] != "test" for r in csv.DictReader(io.StringIO(csv_no_test.lstrip("\ufeff"))))
+    s, csv_text = a.get("/report.php?download=rgt_constructs&include_test=1")
     lines = csv_text.lstrip("﻿").splitlines()
     assert lines[0].startswith("participant_id,person_id,external_id,group,mode") and len(lines) > 10
     assert "interviewer" in csv_text and "ok" in csv_text                # the interviewer's judgement and note
-    s, csv_text = a.get("/report.php?download=rgt_participants")
+    s, csv_p_no_test = a.get("/report.php?download=rgt_participants")
+    assert all(r["group"] != "test" for r in csv.DictReader(io.StringIO(csv_p_no_test.lstrip("\ufeff"))))
+    s, csv_text = a.get("/report.php?download=rgt_participants&include_test=1")
     assert "user_agent" not in csv_text and "config_snapshot" not in csv_text
+    assert any(r["group"] == "test" for r in csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff"))))
     _, tab = a.get("/admin.php?tab=report&module=rgt")
     assert "report.php?embed=1&amp;module=rgt" in tab
     _, over = a.get("/admin.php")

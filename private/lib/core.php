@@ -92,6 +92,15 @@ function paq_init_db(array $cfg): void {
         try { $pdo->query("SELECT external_id FROM $table LIMIT 1"); }
         catch (Throwable $e) { $pdo->exec("ALTER TABLE $table ADD COLUMN external_id " . (paq_is_sqlite($pdo) ? 'TEXT' : 'VARCHAR(40) NULL')); }
     }
+    $gpsCols = paq_is_sqlite($pdo)
+        ? ['latitude' => 'REAL NULL', 'longitude' => 'REAL NULL', 'accuracy_m' => 'REAL NULL', 'gps_timestamp' => 'TEXT NULL']
+        : ['latitude' => 'DOUBLE NULL', 'longitude' => 'DOUBLE NULL', 'accuracy_m' => 'FLOAT NULL', 'gps_timestamp' => 'VARCHAR(40) NULL'];
+    foreach (['ratings', 'survey_sessions'] as $tbl) {
+        foreach ($gpsCols as $col => $type) {
+            try { $pdo->query("SELECT $col FROM $tbl LIMIT 1"); }
+            catch (Throwable $e) { $pdo->exec("ALTER TABLE $tbl ADD COLUMN $col $type"); }
+        }
+    }
     // clips and PAQ terms are managed in the admin area; the CSV files only seed empty tables
     paq_begin($pdo);
     try {
@@ -292,6 +301,18 @@ function paq_update_access_code(array $cfg, string $code, string $note, int $max
     });
 }
 
+/** True if $table exists in the current SQLite or MySQL database. */
+function paq_table_exists(PDO $pdo, string $table): bool {
+    if (paq_is_sqlite($pdo)) {
+        $st = $pdo->prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+        $st->execute([$table]);
+        return (bool)$st->fetchColumn();
+    }
+    $st = $pdo->prepare('SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
+    $st->execute([$table]);
+    return (bool)$st->fetchColumn();
+}
+
 /** Remove a code. Refused if sessions were started with it (they would lose their group); end such a group with "valid until" instead. */
 function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSessions = false): void {
     $want = paq_normalise_code($code);
@@ -320,6 +341,15 @@ function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSe
             $pdo->exec("DELETE FROM rgt_constructs WHERE participant_id IN ($rp)");
             $pdo->exec("DELETE FROM rgt_triads WHERE participant_id IN ($rp)");
             $pdo->exec("DELETE FROM rgt_participants WHERE access_code = " . $pdo->quote($want));
+            // generic survey sessions of the group (skip only when the table genuinely does not exist)
+            $sp = "SELECT participant_id FROM survey_sessions WHERE access_code = " . $pdo->quote($want);
+            $spr = "SELECT presentation_id FROM survey_presentations WHERE participant_id IN ($sp)";
+            if (paq_table_exists($pdo, 'survey_sessions')) {
+                if (paq_table_exists($pdo, 'survey_play_events')) $pdo->exec("DELETE FROM survey_play_events WHERE presentation_id IN ($spr)");
+                if (paq_table_exists($pdo, 'survey_answers')) $pdo->exec("DELETE FROM survey_answers WHERE participant_id IN ($sp)");
+                if (paq_table_exists($pdo, 'survey_presentations')) $pdo->exec("DELETE FROM survey_presentations WHERE participant_id IN ($sp)");
+                $pdo->exec("DELETE FROM survey_sessions WHERE access_code = " . $pdo->quote($want));
+            }
             paq_commit($pdo);
         } catch (Throwable $e) {
             paq_rollback($pdo);
@@ -338,9 +368,8 @@ function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSe
 
 /** 'ok' | 'missing' | 'invalid' | 'expired' | 'used_up' */
 function paq_code_status(PDO $pdo, array $cfg, string $code): string {
-    if (!$cfg['access']['require_code']) return 'ok';
     $code = paq_normalise_code($code);
-    if ($code === '') return 'missing';
+    if ($code === '') return $cfg['access']['require_code'] ? 'missing' : 'ok';
     $row = paq_access_codes($cfg)[$code] ?? null;
     if ($row === null) return 'invalid';
     $until = trim((string)($row['valid_until'] ?? ''));
@@ -353,15 +382,17 @@ function paq_code_status(PDO $pdo, array $cfg, string $code): string {
 }
 
 function paq_code_uses(PDO $pdo): array {
-    // one use = one person; the sessions of the modules a person went through (PAQ, then RGT) share a person_id
+    // one use = one person; the sessions of the modules a person went through (PAQ, RGT, survey) share a person_id
     $persons = [];                                                      // person key => [code, all sessions finished]
-    foreach (['participants', 'rgt_participants'] as $table) {
+    foreach (['participants', 'rgt_participants', 'survey_sessions'] as $table) {
         try {
-            $rows = $pdo->query("SELECT COALESCE(person_id, participant_id) AS person, access_code, finished_at FROM $table WHERE access_code IS NOT NULL")->fetchAll();
+            $rows = $pdo->query("SELECT COALESCE(person_id, participant_id) AS person, access_code, finished_at FROM $table WHERE access_code IS NOT NULL AND access_code <> ''")->fetchAll();
         } catch (Throwable $e) { continue; }                           // table missing before setup.php has run
         foreach ($rows as $r) {
             $k = $r['person'];
-            $persons[$k] = ['code' => $r['access_code'], 'done' => ($persons[$k]['done'] ?? true) && $r['finished_at'] !== null];
+            $c = paq_normalise_code((string)$r['access_code']);
+            if ($c === '') continue;
+            $persons[$k] = ['code' => $c, 'done' => ($persons[$k]['done'] ?? true) && $r['finished_at'] !== null];
         }
     }
     $out = [];

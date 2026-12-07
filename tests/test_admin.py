@@ -92,8 +92,8 @@ def test_csrf_required(env, adm):
 
 
 def test_settings_roundtrip_and_validation(env, adm):
-    base = [("study__languages[]", "de"), ("study__languages[]", "en"), ("study__default_language", "de"),
-            ("access__require_code", "1")]
+    base = [("study__languages[]", "de"), ("study__languages[]", "en"), ("study__languages[]", "it"),
+            ("study__default_language", "de"), ("access__require_code", "1")]
     out = act(adm, "settings", "save_settings", base + [("stimuli__clip_duration_s", "7")])
     assert "Settings saved" in out
     assert api(env, "config")["clip_duration_s"] == 7
@@ -111,7 +111,7 @@ def test_settings_roundtrip_and_validation(env, adm):
 def test_terms_and_texts(env, adm):
     terms = []
     for k in ["pleasant", "vibrant", "eventful", "chaotic", "annoying", "monotonous", "uneventful", "calm"]:
-        for l in ("de", "en"):
+        for l in ("de", "en", "it"):
             terms.append((f"term__{k}__{l}", "angenehm" if (k, l) == ("pleasant", "de") else k))
     out = act(adm, "terms", "save_terms", terms)
     assert "terms saved" in out

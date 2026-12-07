@@ -1,0 +1,19 @@
+{
+  "example_survey_title": "Kurzer Kontext-Fragebogen",
+  "example_survey_intro": "Bitte beantworten Sie ein paar kurze Fragen zu Ihrem Aufenthalt und Ihren Eindrücken.",
+  "example_survey_q_visit_purpose": "Was war der Hauptgrund Ihres Besuchs?",
+  "example_survey_q_visit_purpose_walk": "Spaziergang",
+  "example_survey_q_visit_purpose_commute": "Durchgang / Arbeitsweg",
+  "example_survey_q_visit_purpose_rest": "Ausruhen oder Entspannen",
+  "example_survey_q_visit_purpose_other": "Sonstiges",
+  "example_survey_q_noticed_sounds": "Welche Geräusche haben Sie wahrgenommen?",
+  "example_survey_q_noticed_sounds_traffic": "Straßenverkehr",
+  "example_survey_q_noticed_sounds_voices": "Menschliche Stimmen",
+  "example_survey_q_noticed_sounds_birds": "Vögel oder Tiere",
+  "example_survey_q_noticed_sounds_water": "Wasser",
+  "example_survey_q_noticed_sounds_music": "Musik",
+  "example_survey_q_comfort": "Wie wohl haben Sie sich hier insgesamt gefühlt?",
+  "example_survey_q_comfort_low": "Überhaupt nicht wohl",
+  "example_survey_q_comfort_high": "Sehr wohl",
+  "example_survey_q_notes": "Weitere Anmerkungen? (optional)"
+}

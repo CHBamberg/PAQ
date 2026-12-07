@@ -318,7 +318,56 @@ python -m pytest tests -q
 - `scripts/export_module_texts.py --db` supports SQLite databases (MySQL `text_overrides` are not read by the Python export script).
 - Admin edits still write to `text_overrides` / `group_texts` in the database rather than editing the JSON files on disk.
 
-## Task 7-8: (pending)
+## Task 7: Generic JSON questionnaire modules (`kind: "survey"`)
+
+**Status:** ✅ Implemented on `orch/questionnaire-files-task/1-questionnaires`
+
+### Researcher guide: adding a questionnaire module
+
+1. **Copy the template:** Copy `private/modules/example_survey/` to `private/modules/<id>/` (where `<id>` matches `/^[a-z][a-z0-9_-]{0,39}$/i`).
+2. **Edit `private/modules/<id>/module.json`** (JSON only):
+   - Set `"id": "<id>"` (must match the folder name), `"kind": "survey"`, `"status": "ready"`, `"default_enabled": false` (or `true`), `"content": ["clips", "texts"]`.
+   - Define `"questions"` (non-empty array). Supported question types:
+     - `"text"`: free text (`"required": true|false`, optional `"max_length"` `1..4000` default `500`, optional `"multiline": true|false`).
+     - `"single"`: single choice (`"required": true|false`, `"options": ["opt1", "opt2", ...]`).
+     - `"multiple"`: multiple choice (`"required": true|false`, `"options": ["opt1", "opt2", ...]`).
+     - `"scale"`: rating scale (`"required": true|false`, `"points": 2..11`, default `5`).
+3. **Create `private/modules/<id>/texts/en.json` (mandatory):**
+   - English is mandatory. If `texts/en.json` is missing, invalid JSON, or missing any required key, the module is marked `invalid` and **not offered** (errors are shown in Admin > Modules).
+   - Required keys:
+     - `"<id>_title"`: questionnaire page heading
+     - `"<id>_q_<qid>"`: question stem for each question
+     - `"<id>_q_<qid>_<opt>"`: label for each option on `single` / `multiple` questions
+     - `"<id>_q_<qid>_low"`, `"<id>_q_<qid>_high"`: endpoint labels for `scale` questions
+   - Optional key: `"<id>_intro"` (intro paragraph).
+4. **Add more languages (`private/modules/<id>/texts/<lang>.json`):**
+   - Any additional `<lang>.json` is discovered automatically and offered **only when** its JSON is valid and contains all required keys as non-empty strings (`<= 4000` chars), subject to `study.languages` in `config.ini` / Admin > Settings. Incomplete/invalid non-English files are skipped (reasons shown in Admin > Modules) without blocking the module.
+5. **Associate recordings, enable & order:**
+   - Questionnaires are **recording-based**: assign at least one recording in Admin > Clips (or Group > Clips) before enabling the module. Enabling a `survey` module without recordings is blocked in Admin > Modules and Admin > Groups, and `POST session` rejects sessions without eligible recordings (`503 no_clips`).
+   - Participants listen to each assigned recording (respecting `stimuli.require_full_play`, `stimuli.clips_per_participant`, `stimuli.randomise_order`, and `access.min_play_fraction`) and submit the questionnaire once per recording.
+6. **Export:** Download wide CSV (`report.php?download=survey&module=<id>`, also linked in Admin > Report) or long CSV (`report.php?download=survey_long`), both including `order_index`, `clip_id`, `filename`, `listen_s`, demographics, ISO metadata, and formula-injection-safe answers via `paq_csv_safe()`.
+
+### Data model & files changed
+
+- `private/schema.sqlite.sql`, `private/schema.mysql.sql`, `private/setup.php` — `survey_sessions`, `survey_presentations`, `survey_play_events`, and `survey_answers` tables (`UNIQUE(participant_id, presentation_id, question_id)`), plus idempotent migrations and `--reset-data` support. On MySQL upgrades from pre-`presentation_id` schemas, `uq_survey_pres_answer` is added before dropping `uq_survey_answer` (which InnoDB uses to back the `participant_id` foreign key); re-run `php private/setup.php` on existing MySQL deployments where `presentation_id` was added while `uq_survey_answer` remained.
+- `public/static/survey.js` — surfaces non-400/409 `POST response` errors in the UI instead of failing silently.
+- `private/lib/platform.php` — `platform_survey_inspect()`, `platform_modules()` validation, `platform_module_texts()` filtering invalid/incomplete survey languages.
+- `private/lib/survey_api.php`, `public/api.php` — `survey_serve()`, `survey_public_config()`, `survey_validate_answers()`, `survey_sessions` lookup for `pidForGroup`, `follow_up_person()`, and `external_id()`.
+- `private/lib/config.php`, `private/lib/rgt.php` — `module_kinds` in public config.
+- `private/lib/admin.php` — validation errors and language status in Admin > Modules; survey session started/finished counts and clip checks in Admin > Overview.
+- `private/lib/core.php` — `paq_code_uses()` includes `survey_sessions` (deduplicated by `person_id` across `participants`, `rgt_participants`, and `survey_sessions` so mixed-module runs count as 1 started and are finished only when all started module sessions are finished), enforcing `max_uses` and surfacing started/finished counts in Admin > Groups and Report > Groups; `paq_delete_access_code()` cascades to `survey_*` tables when deleting a group with its sessions.
+- `private/lib/report.php`, `private/lib/rgt_report.php`, `private/report_template.html`, `private/rgt_report_template.html`, `public/report.php`, `public/admin.php` — `survey_export_csv()`, `survey_export_long_csv()`, download endpoints and Report tab links; `paq_report_data()` discovers group names across both `participants` and `survey_sessions` (normalising `access_code` and hiding test groups unless `include_test=1`), scopes PAQ `kpi.started`/`kpi.finished`/`sessions` and `surveys` (`paq_survey_report_data()`) consistently by `include_test` and `Groups` (never exposing test participant rows in `__DATA__` unless `include_test=1` and never mixing survey answers into PAQ circumplex/item calculations), and renders `Questionnaire overview` KPIs (`#survey-kpis`) plus `#s-surveys` Questionnaires section (per-module counts, per-recording breakdown, per-question distributions/escaped free-text samples, legacy pre-`presentation_id` rows, and empty states); `report_template.html` and `rgt_report_template.html` expose clearly named PAQ (`paq_ratings.csv`, `paq_participants.csv`) vs questionnaire (`survey_<id>.csv`, `survey_long.csv`) and RGT CSV links under `4 Data` with `include_test` and `gsel`/`g[]` filter propagation, `public/admin.php` syncs top-bar questionnaire CSV links with the embedded report iframe's active filters, and PAQ, RGT, and survey CSV exports all exclude test groups by default when `include_test` is off.
+- `public/static/survey.js`, `public/static/app.js` — generic participant renderer (`text`, `single`, `multiple`, `scale`), required validation, live language switching, and no-volume-page flow when a survey starts first.
+- `private/modules/example_survey/` — copyable working example (`en` and `de`, all 4 question types).
+- `tests/test_questionnaires.py`, `tests/test_questionnaires_browser.py` — discovery, validation, languages, API, export, and Playwright tests.
+
+### Known limitations
+
+- Questionnaires are single-page block modules (`kind: "survey"`); conditional/branching logic and clip-step survey questions are not implemented.
+- No dedicated HTML summary/chart page for `survey` modules yet (data is exported as wide/long CSV).
+- Adding a brand-new language code (beyond `de`/`en`) to the global language switcher requires adding that code to `study.languages` in `private/config.ini` (the Admin > Settings UI only lists `de`/`en` checkboxes in `core/module.json`).
+
+## Task 8: (pending)
 
 To be documented as each task completes.
 

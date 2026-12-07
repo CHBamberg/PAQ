@@ -1,0 +1,19 @@
+{
+  "example_survey_title": "Short Context Questionnaire",
+  "example_survey_intro": "Please answer a few brief questions about your visit and impressions.",
+  "example_survey_q_visit_purpose": "What was the main purpose of your visit?",
+  "example_survey_q_visit_purpose_walk": "Taking a walk",
+  "example_survey_q_visit_purpose_commute": "Passing through / commuting",
+  "example_survey_q_visit_purpose_rest": "Resting or relaxing",
+  "example_survey_q_visit_purpose_other": "Other",
+  "example_survey_q_noticed_sounds": "Which sounds did you notice?",
+  "example_survey_q_noticed_sounds_traffic": "Road traffic",
+  "example_survey_q_noticed_sounds_voices": "Human voices",
+  "example_survey_q_noticed_sounds_birds": "Birds or animals",
+  "example_survey_q_noticed_sounds_water": "Water",
+  "example_survey_q_noticed_sounds_music": "Music",
+  "example_survey_q_comfort": "How comfortable did you feel here overall?",
+  "example_survey_q_comfort_low": "Not at all comfortable",
+  "example_survey_q_comfort_high": "Very comfortable",
+  "example_survey_q_notes": "Any additional notes? (optional)"
+}

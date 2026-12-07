@@ -2,7 +2,7 @@
 // Loaded by app.js when the link runs the RGT module. The welcome, demographics, listening situation and
 // volume pages are those of app.js; this file replaces what follows.
 
-import { S, t, tx, esc, setText, render, showError, setProgress, api, active, audioFailed, showEnd } from "./app.js";
+import { S, t, tx, esc, setText, render, showError, setProgress, api, active, audioFailed, showEnd, isSoundwalkMode } from "./app.js";
 import { preload, embedPoles } from "./embedder.js";
 
 const app = document.getElementById("app");
@@ -35,11 +35,17 @@ async function loadNext() {
 function showTriad(triad) {
   const shownAt = performance.now();
   const L = S.cfg.labels;
+  const sw = isSoundwalkMode() || triad.soundwalk_mode === "soundwalk";
   setProgress("triad_label", { n: triad.n_done + 1 });
   render(`<h1>${tx("triad_label", { n: triad.n_done + 1 })}</h1>
     <p>${tx("prompt")}</p>
     <div class="clips">
-      ${triad.clips.map((c) => `
+      ${triad.clips.map((c) => sw ? `
+        <div class="clip" data-pos="${c.position}">
+          <div class="letter">${c.position}</div>
+          <div class="location-label">${esc(c.label || c.position)}</div>
+          <button class="selbtn">${tx("select")}</button>
+        </div>` : `
         <div class="clip" data-pos="${c.position}">
           <div class="letter">${c.position}</div>
           <button class="playbtn">${tx("play")}</button>
@@ -48,7 +54,7 @@ function showTriad(triad) {
           <button class="selbtn" disabled>${tx("select")}</button>
         </div>`).join("")}
     </div>
-    <p class="note" id="listen">${tx("listen_first")}</p>
+    ${sw ? "" : `<p class="note" id="listen">${tx("listen_first")}</p>`}
     <p class="note" id="leftnote" hidden></p>
     <div class="panel" id="form" hidden>
       <div class="labels">
@@ -90,8 +96,9 @@ function showTriad(triad) {
   };
 
   const updateState = () => {
-    const allHeard = !S.cfg.require_full_play || heard.size === 3;
-    document.getElementById("listen").hidden = allHeard;
+    const allHeard = sw || !S.cfg.require_full_play || heard.size === 3;
+    const listenEl = document.getElementById("listen");
+    if (listenEl) listenEl.hidden = allHeard;
     app.querySelectorAll(".selbtn").forEach((b) => { b.disabled = !allHeard; });
     if (allHeard && allHeardAt === null) allHeardAt = performance.now();
     if (allHeard && delayMs === 0) document.getElementById("nodiff").hidden = false;
@@ -115,36 +122,38 @@ function showTriad(triad) {
   app.querySelectorAll(".clip").forEach((el) => {
     const pos = el.dataset.pos;
     const clip = triad.clips.find((c) => c.position === pos);
-    const audio = new Audio(clip.url);
-    audio.preload = "auto";
-    const btn = el.querySelector(".playbtn");
-    const bar = el.querySelector(".bar > span");
-    const status = el.querySelector(".status");
-    players[pos] = { audio };
-    active.add(audio);
-    const failed = () => { setText(status, "audio_error"); status.classList.add("err"); };
-    audio.onerror = failed;
-    btn.onclick = () => {
-      document.getElementById("leftnote").hidden = true;
-      if (audio.paused) { pauseOthers(pos); audio.play().catch(failed); } else audio.pause();
-    };
-    audio.onplay = () => { setText(btn, "pause"); logEvent(pos, "play").catch(() => {}); };
-    audio.onpause = () => {
-      setText(btn, "play");
-      if (!audio.ended) logEvent(pos, "pause").catch(() => {});
-    };
-    audio.ontimeupdate = () => {
-      if (audio.duration) bar.style.width = `${(100 * audio.currentTime) / audio.duration}%`;
-    };
-    audio.onended = async () => {
-      setText(btn, "play");
-      try { await logEvent(pos, "ended"); } catch (e) { return showError(e); }
-      heard.add(pos);
-      setText(status, "heard_ok");
-      status.classList.add("ok");
-      if (!S.cfg.allow_replay) btn.disabled = true;
-      updateState();
-    };
+    if (!sw) {
+      const audio = new Audio(clip.url);
+      audio.preload = "auto";
+      const btn = el.querySelector(".playbtn");
+      const bar = el.querySelector(".bar > span");
+      const status = el.querySelector(".status");
+      players[pos] = { audio };
+      active.add(audio);
+      const failed = () => { setText(status, "audio_error"); status.classList.add("err"); };
+      audio.onerror = failed;
+      btn.onclick = () => {
+        document.getElementById("leftnote").hidden = true;
+        if (audio.paused) { pauseOthers(pos); audio.play().catch(failed); } else audio.pause();
+      };
+      audio.onplay = () => { setText(btn, "pause"); logEvent(pos, "play").catch(() => {}); };
+      audio.onpause = () => {
+        setText(btn, "play");
+        if (!audio.ended) logEvent(pos, "pause").catch(() => {});
+      };
+      audio.ontimeupdate = () => {
+        if (audio.duration) bar.style.width = `${(100 * audio.currentTime) / audio.duration}%`;
+      };
+      audio.onended = async () => {
+        setText(btn, "play");
+        try { await logEvent(pos, "ended"); } catch (e) { return showError(e); }
+        heard.add(pos);
+        setText(status, "heard_ok");
+        status.classList.add("ok");
+        if (!S.cfg.allow_replay) btn.disabled = true;
+        updateState();
+      };
+    }
     el.querySelector(".selbtn").onclick = () => {
       const i = selected.indexOf(pos);
       if (i >= 0) selected.splice(i, 1);
@@ -152,6 +161,7 @@ function showTriad(triad) {
       updateState();
     };
   });
+  if (sw) updateState();
 
   const send = async (payload, poles) => {
     Object.values(players).forEach((p) => p.audio.pause());
