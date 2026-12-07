@@ -273,14 +273,15 @@ case 'POST session':
     $lang = (string)($b['language'] ?? '');
     if (!in_array($lang, paq_offered_languages($cfg), true)) fail(400, 'unsupported language');
     $invited = in_array($b['invited_mode'] ?? null, ['online', 'in_person'], true) ? $b['invited_mode'] : null;
-    $code = $cfg['access']['require_code'] ? paq_normalise_code((string)($b['access_code'] ?? '')) : null;
+    $rawCode = trim((string)($b['access_code'] ?? ''));
+    $code = $rawCode !== '' ? paq_normalise_code($rawCode) : null;
     $person = follow_up_person($pdo, $b, $code);                // set if this is the second module of a person
     $extId = external_id($pdo, $cfg, $b, $person);              // null if the group is anonymous
     if ($person === null) {
         // rate limit per IP and group code from the invitation link
         if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
         if ($cfg['access']['require_code']) {
-            $status = paq_code_status($pdo, $cfg, $code);
+            $status = paq_code_status($pdo, $cfg, (string)$code);
             if ($status !== 'ok') fail(403, "access_code_$status");
         }
     }

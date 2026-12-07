@@ -258,3 +258,37 @@ def test_survey_module_works_without_recordings_and_exports_gps(env):
     sl_rows = [r for r in csv.DictReader(io.StringIO(sl_csv)) if r["participant_id"] == pid]
     assert len(sl_rows) == 4
     assert float(sl_rows[0]["latitude"]) == pytest.approx(49.891)
+
+
+def test_group_setting_soundwalk_via_admin_and_open_access_preserves_code(env):
+    """Saving soundwalk.mode=soundwalk on a group in Admin applies to that group even when require_code=false."""
+    clear_setting(env, "soundwalk.mode")
+    set_setting(env, "modules.enabled", ["paq"])
+    op = admin_opener(env)
+    _, g_page = admin_get(op, env, "/admin.php?tab=groups&code=TSTGCODE&part=settings")
+    csrf = csrf_of(g_page)
+    st, saved = admin_post(op, env, "/admin.php?tab=groups", {
+        "csrf": csrf,
+        "action": "group_settings",
+        "code": "TSTGCODE",
+        "study__languages[]": ["de", "en", "it"],
+        "soundwalk__mode": "soundwalk",
+    })
+    assert st == 200
+    assert "Group settings saved" in saved, saved
+
+    # Group TSTGCODE gets soundwalk, while another group (OPENCODE) stays in clip mode
+    assert call(env, "config", c="TSTGCODE")[1]["soundwalk_mode"] == "soundwalk"
+    assert call(env, "config", c="OPENCODE")[1]["soundwalk_mode"] == "clip"
+
+    # Even when access.require_code = false, access_code is preserved on session so GET next stays in soundwalk mode
+    set_setting(env, "access.require_code", False)
+    try:
+        res = start_session(env, "paq")
+        assert res["soundwalk_mode"] == "soundwalk"
+        assert res["volume_url"] is None
+        nxt = call(env, "next", pid=res["participant_id"])[1]["item"]
+        assert nxt["soundwalk_mode"] == "soundwalk"
+    finally:
+        clear_setting(env, "access.require_code")
+        sql(env, "DELETE FROM group_settings WHERE gcode = 'TSTGCODE'")

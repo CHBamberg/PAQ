@@ -364,7 +364,12 @@ async function init() {
         S.personId = store.get("paq_person");
         try { S.profile = JSON.parse(store.get("paq_profile") || "null"); } catch { S.profile = null; }
         // Progress will be initialized in loadNext() from the actual API response
-        if (st.module && st.module !== S.module) await useModule(st.module);   // the person was in a later module
+        if (st.access_code && !S.code) {
+          S.code = st.access_code;
+          await useModule(st.module || S.module, true);
+        } else if (st.module && st.module !== S.module) {
+          await useModule(st.module);   // the person was in a later module
+        }
         return showResume(saved);
       }
     } catch { /* unknown participant: start again */ }

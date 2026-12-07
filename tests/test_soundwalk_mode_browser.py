@@ -121,3 +121,115 @@ def test_standalone_survey_browser_in_soundwalk_mode(sw_site):
         assert "Thank you!" in page.locator("main").inner_text()
         assert errors == []
         browser.close()
+
+
+def test_group_soundwalk_setting_hides_player_for_paq_and_rgt_while_clip_group_keeps_player(sw_site):
+    """Per-group soundwalk.mode=soundwalk in group_settings hides players in PAQ & RGT; clip-mode group keeps player."""
+    # Ensure study-wide mode is clip, and only SWMDCODE has group_settings soundwalk.mode = "soundwalk"
+    db(sw_site, "DELETE FROM settings WHERE skey = 'soundwalk.mode'")
+    db(sw_site, "DELETE FROM group_settings WHERE gcode = 'SWMDCODE'")
+    db(sw_site, "INSERT INTO group_settings (gcode, skey, svalue, updated_at) VALUES ('SWMDCODE', 'soundwalk.mode', '\"soundwalk\"', '2026-01-01T00:00:00Z')")
+    db(sw_site, "DELETE FROM clip_use WHERE module_id = 'rgt'")
+    for i in range(1, 5):
+        db(sw_site, "UPDATE clips SET label = ? WHERE clip_id = ?", f"Soundwalk Stop {i}", i)
+        db(sw_site, "INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'rgt')", i)
+    set_setting(sw_site, "interface.demographics", False)
+    set_setting(sw_site, "interface.listening_situation", False)
+
+    try:
+        # 1. PAQ in soundwalk group: no volume page, no .player
+        set_setting(sw_site, "modules.enabled", ["paq"])
+        with sync_api.sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            page.goto(f"{sw_site['url']}/?c={CODE}&lang=en")
+            page.wait_for_selector("#consent")
+            page.check("#consent")
+            page.click("#go")
+            page.wait_for_selector("#go")
+            assert page.locator("#play").count() == 0
+            page.click("#go")
+            page.wait_for_selector(".location-card")
+            assert page.locator(".player").count() == 0
+            assert page.locator("#play").count() == 0
+            browser.close()
+
+        # 2. RGT in soundwalk group: no volume page, no .playbtn, select buttons enabled immediately
+        set_setting(sw_site, "modules.enabled", ["rgt"])
+        with sync_api.sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            page.goto(f"{sw_site['url']}/?c={CODE}&lang=en")
+            page.wait_for_selector("#consent")
+            page.check("#consent")
+            page.click("#go")
+            page.wait_for_selector("#go")
+            assert page.locator("#play").count() == 0
+            page.click("#go")
+            page.wait_for_selector(".clips .location-label")
+            assert page.locator(".playbtn").count() == 0
+            assert not page.locator(".selbtn").first.is_disabled()
+            browser.close()
+
+        # 3. Clip-mode group (OPENCODE) in the same study still shows volume page (#play)
+        set_setting(sw_site, "modules.enabled", ["paq"])
+        with sync_api.sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            page.goto(f"{sw_site['url']}/?c=OPENCODE&lang=en")
+            page.wait_for_selector("#consent")
+            page.check("#consent")
+            page.click("#go")
+            page.wait_for_selector("#play")
+            assert page.locator("#play").is_visible()
+            browser.close()
+    finally:
+        db(sw_site, "DELETE FROM group_settings WHERE gcode = 'SWMDCODE'")
+        db(sw_site, "DELETE FROM clip_use WHERE module_id = 'rgt'")
+        set_setting(sw_site, "modules.enabled", ["paq"])
+
+
+def test_group_soundwalk_survey_with_assigned_recordings_hides_player(sw_site):
+    """Exact user repro: only example_survey enabled, recordings assigned, group soundwalk.mode=soundwalk -> no player."""
+    db(sw_site, "DELETE FROM settings WHERE skey = 'soundwalk.mode'")
+    db(sw_site, "DELETE FROM group_settings WHERE gcode = 'SWMDCODE'")
+    db(sw_site, "INSERT INTO group_settings (gcode, skey, svalue, updated_at) VALUES ('SWMDCODE', 'soundwalk.mode', '\"soundwalk\"', '2026-01-01T00:00:00Z')")
+    db(sw_site, "DELETE FROM clip_use WHERE module_id = 'example_survey'")
+    db(sw_site, "UPDATE clips SET label = 'Market Stop' WHERE clip_id = 1")
+    db(sw_site, "INSERT INTO clip_use (clip_id, module_id) VALUES (1, 'example_survey')")
+    set_setting(sw_site, "modules.enabled", ["example_survey"])
+    set_setting(sw_site, "interface.demographics", False)
+    set_setting(sw_site, "interface.listening_situation", False)
+
+    try:
+        with sync_api.sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            page.goto(f"{sw_site['url']}/?c={CODE}&lang=en")
+            page.wait_for_selector("#consent")
+            page.check("#consent")
+            page.click("#go")
+
+            page.wait_for_selector("#survey-form")
+            assert page.locator(".player").count() == 0
+            assert page.locator("#play").count() == 0
+            assert "Market Stop" in page.locator(".location-card").inner_text()
+
+            page.check("input[name='sq_visit_purpose'][value='walk']")
+            page.check("input[name='sq_noticed_sounds'][value='birds']")
+            page.check("input[name='sq_comfort'][value='4']")
+            page.click("#submit")
+
+            page.wait_for_function("() => document.querySelector('main')?.innerText.includes('Thank you!')")
+            assert errors == []
+            browser.close()
+
+        row = db(sw_site, "SELECT environment_source, study_type, finished_at FROM survey_sessions ORDER BY started_at DESC LIMIT 1")[0]
+        assert row[0] == "real" and row[1] == "field" and row[2] is not None
+    finally:
+        db(sw_site, "DELETE FROM group_settings WHERE gcode = 'SWMDCODE'")
+        db(sw_site, "DELETE FROM clip_use WHERE module_id = 'example_survey'")
+        set_setting(sw_site, "modules.enabled", ["paq"])
