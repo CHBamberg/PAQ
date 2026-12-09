@@ -583,10 +583,11 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
     $codeRows = paq_access_codes($cfg);
     $metaCols = ['participant_id', 'person_id', 'external_id', 'group', 'language', 'started_at', 'finished_at', 'stop_reason',
         'order_index', 'clip_id', 'filename', 'listen_s',
-        'headphones_model', 'listening_device', 'listening_environment', 'visit_purpose', 'age_group', 'gender', 'first_language',
+        'headphones_model', 'listening_device', 'listening_environment', 'intake_visit_purpose', 'age_group', 'gender', 'first_language',
         'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'site_relation', 'participant_type',
         'environment_source', 'environment_indoor', 'study_type', 'latitude', 'longitude', 'accuracy_m', 'gps_timestamp', 'excluded'];
-    paq_csv_row($out, array_merge($metaCols, $qIds));
+    $qCols = array_map(fn($qid) => in_array($qid, $metaCols, true) ? 'q_' . $qid : $qid, $qIds);
+    paq_csv_row($out, array_merge($metaCols, $qCols));
 
     $clips = [];
     foreach ($pdo->query('SELECT clip_id, filename FROM clips')->fetchAll() as $c) $clips[(int)$c['clip_id']] = $c['filename'];

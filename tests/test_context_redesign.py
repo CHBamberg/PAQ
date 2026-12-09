@@ -79,15 +79,57 @@ def test_example_survey_retired_for_new_sessions_but_resumable_and_exportable(en
             raise AssertionError(f"No Thank you: errors={errors}, body={page.inner_text('body')!r}") from e
         browser.close()
 
-    # Export historical example_survey CSV
+    # Export historical example_survey CSV and verify no duplicate headers (raw csv.reader, not DictReader)
     raw = op.open(f"{env['url']}/report.php?download=survey&module=example_survey&include_test=1").read()
-    rows = _read_csv(raw)
+    parsed = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+    header = parsed[0]
+    assert len(header) == len(set(header)), f"Duplicate CSV headers: {header}"
+    assert "intake_visit_purpose" in header and "visit_purpose" in header, header
+    rows = [dict(zip(header, r)) for r in parsed[1:]]
     hist_rows = [r for r in rows if r["participant_id"] == hist_pid]
     assert len(hist_rows) == 1
+    assert hist_rows[0]["intake_visit_purpose"] == ""
     assert hist_rows[0]["visit_purpose"] == "rest"
     assert hist_rows[0]["noticed_sounds"] == "water"
     assert hist_rows[0]["comfort"] == "5"
     assert hist_rows[0]["notes"] == "Historical session note"
+
+
+def test_pre_deploy_example_survey_followup_reload_does_not_duplicate_paq(env):
+    """Reloading mid-example_survey follow-up after PAQ finished and example_survey removed from modules.enabled does NOT start a second PAQ."""
+    set_setting(env, "modules.enabled", ["paq"])
+    set_setting(env, "soundwalk.mode", "soundwalk")
+    paq_done = "P-PRE-PAQ1"
+    ex_mid = "P-PRE-EX1"
+    with sqlite3.connect(env["db"]) as c:
+        c.execute(
+            """INSERT INTO participants (participant_id, person_id, access_code, language, started_at, finished_at, stop_reason, config_version, config_snapshot)
+               VALUES (?, ?, ?, 'en', '2026-01-01T00:00:00Z', '2026-01-01T00:05:00Z', 'completed', '1', '{}')""",
+            (paq_done, paq_done, TESTGRP),
+        )
+        c.execute(
+            """INSERT INTO survey_sessions (participant_id, module_id, person_id, access_code, language, started_at, config_version)
+               VALUES (?, 'example_survey', ?, ?, 'en', '2026-01-01T00:06:00Z', '1')""",
+            (ex_mid, paq_done, TESTGRP),
+        )
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"{env['url']}/?c={TESTGRP}&lang=en")
+        page.evaluate(f"localStorage.setItem('paq_pid', '{ex_mid}'); localStorage.setItem('paq_person', '{paq_done}');")
+        page.reload()
+        page.wait_for_selector("#yes")
+        page.click("#yes")
+        page.wait_for_selector("#survey-form")
+        page.click("input[name='sq_visit_purpose'][value='rest']")
+        page.click("input[name='sq_noticed_sounds'][value='water']")
+        page.click("input[name='sq_comfort'][value='5']")
+        page.click("#submit")
+        page.wait_for_function("document.body.innerText.includes('Thank you')", timeout=5000)
+        assert page.locator("#paq").count() == 0
+        browser.close()
+    with sqlite3.connect(env["db"]) as c:
+        assert c.execute("SELECT COUNT(*) FROM participants").fetchone()[0] == 1
 
 
 def test_visit_purpose_in_listening_situation_and_disabled_config(env):

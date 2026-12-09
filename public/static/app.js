@@ -1116,7 +1116,8 @@ async function showNextPart(next) {
 
 /** The module is finished: if another module follows, start it after a short page; otherwise the end page. */
 async function showEnd() {
-  const next = S.modules[S.modules.indexOf(S.module) + 1];
+  const idx = S.modules.indexOf(S.module);
+  const next = idx >= 0 ? S.modules[idx + 1] : null;
   if (next) return showNextPart(next);
   
   // Update progress bar to 100% before showing the end screen

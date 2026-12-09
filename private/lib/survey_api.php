@@ -237,9 +237,11 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
                 || ($module !== 'example_survey' && in_array('example_survey', $rawMods, true) && !isset($doneMods['example_survey']));
             if ($isPreDeployFollowUp) {
                 $rem = array_values(array_filter($rawMods, fn($m) => $m === $module || !isset($doneMods[$m])));
+                if (!in_array($module, $rem, true)) array_unshift($rem, $module);
                 if ($rem) $state['session_modules'] = $rem;
-            } elseif ($doneMods) {
+            } elseif ($doneMods || !in_array($module, $cfg['_run_modules'] ?? [], true)) {
                 $rem = array_values(array_filter($cfg['_run_modules'] ?? [$module], fn($m) => $m === $module || !isset($doneMods[$m])));
+                if (!in_array($module, $rem, true)) array_unshift($rem, $module);
                 if ($rem) $state['session_modules'] = $rem;
             }
         }
