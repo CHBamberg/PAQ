@@ -153,9 +153,63 @@ function survey_next_item(PDO $pdo, array $p, array $cfg = []): array {
 }
 
 /** Validate and normalize submitted answers against the module's question schema. */
-/** Legacy wrapper: validation rules live in platform_validate_questions(), shared with clip_step questionnaires. */
 function survey_validate_answers(array $questions, array $given): array {
-    return platform_validate_questions($questions, $given);
+    $out = [];
+    foreach ($questions as $q) {
+        $qid = $q['id'];
+        $req = $q['required'] !== false;
+        $raw = $given[$qid] ?? null;
+
+        if ($q['type'] === 'text') {
+            $val = is_string($raw) ? trim(str_replace("\r\n", "\n", $raw)) : '';
+            if ($val === '') {
+                if ($req) throw new DomainException("400|answer for $qid is required");
+                $out[$qid] = null;
+                continue;
+            }
+            if (mb_strlen($val) > (int)$q['max_length']) {
+                throw new DomainException("400|answer for $qid exceeds max length {$q['max_length']}");
+            }
+            $out[$qid] = $val;
+        } elseif ($q['type'] === 'single') {
+            if ($raw === null || $raw === '') {
+                if ($req) throw new DomainException("400|answer for $qid is required");
+                $out[$qid] = null;
+                continue;
+            }
+            if (!is_string($raw) || !in_array($raw, $q['options'], true)) {
+                throw new DomainException("400|invalid option for $qid");
+            }
+            $out[$qid] = $raw;
+        } elseif ($q['type'] === 'multiple') {
+            if ($raw === null || $raw === []) {
+                if ($req) throw new DomainException("400|answer for $qid is required");
+                $out[$qid] = null;
+                continue;
+            }
+            if (!is_array($raw)) throw new DomainException("400|answer for $qid must be a list");
+            $picked = [];
+            foreach ($raw as $v) {
+                if (!is_string($v) || !in_array($v, $q['options'], true)) {
+                    throw new DomainException("400|invalid option for $qid");
+                }
+                if (!in_array($v, $picked, true)) $picked[] = $v;
+            }
+            if (!$picked && $req) throw new DomainException("400|answer for $qid is required");
+            $out[$qid] = $picked ? json_encode($picked, JSON_UNESCAPED_UNICODE) : null;
+        } elseif ($q['type'] === 'scale') {
+            if ($raw === null || $raw === '') {
+                if ($req) throw new DomainException("400|answer for $qid is required");
+                $out[$qid] = null;
+                continue;
+            }
+            if (!is_int($raw) || $raw < 1 || $raw > (int)$q['points']) {
+                throw new DomainException("400|rating for $qid must be a whole number from 1 to {$q['points']}");
+            }
+            $out[$qid] = (string)$raw;
+        }
+    }
+    return $out;
 }
 
 /** Handle one API request for a survey module. */
@@ -174,7 +228,7 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
 
     case 'GET state':
         $p = survey_session($pdo, (string)($_GET['pid'] ?? ''), $module);
-        out(['finished' => $p['finished_at'] !== null, 'access_code' => $p['access_code'], 'module' => $module, 'legacy_survey' => true]);
+        out(['finished' => $p['finished_at'] !== null, 'access_code' => $p['access_code'], 'module' => $module]);
 
     case 'GET next':
         $p = survey_session($pdo, (string)($_GET['pid'] ?? ''), $module);

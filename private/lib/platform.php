@@ -20,8 +20,7 @@ function platform_modules(string $privateDir): array {
             continue;
         }
         $m += ['settings' => [], 'content' => [], 'status' => 'planned', 'default_enabled' => false, 'order' => 50];
-        // Inspect both legacy "survey" modules and clip_step modules that declare fixed "questions"
-        if (($m['kind'] ?? 'block') === 'survey' || isset($m['questions'])) {
+        if (($m['kind'] ?? 'block') === 'survey') {
             $info = platform_survey_inspect($privateDir, $m);
             $m['_survey'] = $info;
             if (!$info['valid']) $m['status'] = 'invalid';
@@ -157,122 +156,27 @@ function platform_enabled_modules(array $cfg): array {
 }
 
 /** The modules a link runs, one after the other: the enabled block modules in the saved order (the group's order).
- *  Modules of kind "clip_step" (interview, scales, questionnaires) run on the clip page of the PAQ runner,
- *  so if any clip_step module is enabled without PAQ, the PAQ clip-page runner is still included at its position. */
+ *  Modules of kind "clip_step" (interview) are no blocks of their own: they run on the clip pages of another module. */
 function platform_run_modules(array $cfg): array {
     $mods = platform_modules($cfg['_private_dir']);
-    $out = [];
-    $paqAdded = false;
-    foreach (platform_enabled_modules($cfg) as $id) {
-        if ($id === 'core') continue;
-        if ($id === 'paq' || ($mods[$id]['kind'] ?? 'block') === 'clip_step') {
-            if (!$paqAdded) { $out[] = 'paq'; $paqAdded = true; }
-        } else {
-            $out[] = $id;
-        }
-    }
-    return $out;
+    return array_values(array_filter(platform_enabled_modules($cfg),
+        fn($id) => $id !== 'core' && ($mods[$id]['kind'] ?? 'block') !== 'clip_step'));
 }
 
-/** The steps on the page of each clip in the PAQ module, in the saved order, e.g. ["interview", "paq"].
- *  Without the PAQ module the clip page still runs the enabled clip-step modules (no PAQ rating step). */
+/** The steps on the page of each clip in the PAQ module, in the saved order, e.g. ["interview", "paq"]. */
 function platform_clip_steps(array $cfg, string $module = 'paq'): array {
-    if ($module === 'paq' && isset($cfg['_frozen_clip_steps']) && is_array($cfg['_frozen_clip_steps'])) {
-        return $cfg['_frozen_clip_steps'];
-    }
     $mods = platform_modules($cfg['_private_dir']);
     $on = platform_enabled_modules($cfg);
-    if ($module !== 'paq') return in_array($module, $on, true) ? [$module] : [];
-    $legacy = !empty($cfg['_legacy_snapshot']);
-    return array_values(array_filter($on, fn($id) => $id === 'paq'
-        || (($mods[$id]['kind'] ?? '') === 'clip_step' && (!$legacy || !isset($mods[$id]['questions'])))));
+    if ($module !== 'paq' || !in_array('paq', $on, true)) return [$module];
+    return array_values(array_filter($on, fn($id) => $id === 'paq' || (($mods[$id]['kind'] ?? '') === 'clip_step')));
 }
 
 /** Rating scales shown as steps on the clip page (manifest key "scale"): module id => ['points' => n, 'items' => [keys], 'subscales' => ..., 'total' => bool]. */
 function platform_clip_scales(array $cfg): array {
-    if (isset($cfg['_frozen_clip_scales']) && is_array($cfg['_frozen_clip_scales'])) {
-        return $cfg['_frozen_clip_scales'];
-    }
     $mods = platform_modules($cfg['_private_dir']);
     $res = [];
     foreach (platform_clip_steps($cfg) as $id) if (!empty($mods[$id]['scale'])) $res[$id] = $mods[$id]['scale'];
     return $res;
-}
-
-/** Questionnaires shown as steps on the clip page (manifest key "questions"): module id => normalised question list. */
-function platform_clip_questions(array $cfg): array {
-    if (isset($cfg['_frozen_clip_questions']) && is_array($cfg['_frozen_clip_questions'])) {
-        return $cfg['_frozen_clip_questions'];
-    }
-    $mods = platform_modules($cfg['_private_dir']);
-    $res = [];
-    foreach (platform_clip_steps($cfg) as $id) {
-        if (!empty($mods[$id]['questions']) && !empty($mods[$id]['_survey']['valid'])) $res[$id] = $mods[$id]['_survey']['questions'];
-    }
-    return $res;
-}
-
-/**
- * Validate and normalize submitted answers against a question schema.
- * Shared by clip_step questionnaire modules and legacy survey_sessions.
- */
-function platform_validate_questions(array $questions, array $given): array {
-    $out = [];
-    foreach ($questions as $q) {
-        $qid = $q['id'];
-        $req = $q['required'] !== false;
-        $raw = $given[$qid] ?? null;
-
-        if ($q['type'] === 'text') {
-            $val = is_string($raw) ? trim(str_replace("\r\n", "\n", $raw)) : '';
-            if ($val === '') {
-                if ($req) throw new DomainException("400|answer for $qid is required");
-                $out[$qid] = null;
-                continue;
-            }
-            if (mb_strlen($val) > (int)($q['max_length'] ?? 500)) {
-                throw new DomainException("400|answer for $qid exceeds max length " . (int)($q['max_length'] ?? 500));
-            }
-            $out[$qid] = $val;
-        } elseif ($q['type'] === 'single') {
-            if ($raw === null || $raw === '') {
-                if ($req) throw new DomainException("400|answer for $qid is required");
-                $out[$qid] = null;
-                continue;
-            }
-            if (!is_string($raw) || !in_array($raw, $q['options'], true)) {
-                throw new DomainException("400|invalid option for $qid");
-            }
-            $out[$qid] = $raw;
-        } elseif ($q['type'] === 'multiple') {
-            if ($raw === null || $raw === []) {
-                if ($req) throw new DomainException("400|answer for $qid is required");
-                $out[$qid] = null;
-                continue;
-            }
-            if (!is_array($raw)) throw new DomainException("400|answer for $qid must be a list");
-            $picked = [];
-            foreach ($raw as $v) {
-                if (!is_string($v) || !in_array($v, $q['options'], true)) {
-                    throw new DomainException("400|invalid option for $qid");
-                }
-                if (!in_array($v, $picked, true)) $picked[] = $v;
-            }
-            if (!$picked && $req) throw new DomainException("400|answer for $qid is required");
-            $out[$qid] = $picked ? json_encode($picked, JSON_UNESCAPED_UNICODE) : null;
-        } elseif ($q['type'] === 'scale') {
-            if ($raw === null || $raw === '') {
-                if ($req) throw new DomainException("400|answer for $qid is required");
-                $out[$qid] = null;
-                continue;
-            }
-            if (!is_int($raw) || $raw < 1 || $raw > (int)$q['points']) {
-                throw new DomainException("400|rating for $qid must be a whole number from 1 to {$q['points']}");
-            }
-            $out[$qid] = (string)$raw;
-        }
-    }
-    return $out;
 }
 
 /** The first module a link runs (the one with the consent and the questions about the participant). Null if none is enabled. */

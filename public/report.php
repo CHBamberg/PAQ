@@ -66,7 +66,7 @@ try {
         if ($what === 'survey') {
             $mod = (string)($_GET['module'] ?? '');
             $mods = platform_modules($cfg['_private_dir']);
-            if (!isset($mods[$mod]) || (($mods[$mod]['kind'] ?? '') !== 'survey' && !isset($mods[$mod]['questions']))) { http_response_code(404); exit('unknown survey module'); }
+            if (!isset($mods[$mod]) || ($mods[$mod]['kind'] ?? '') !== 'survey') { http_response_code(404); exit('unknown survey module'); }
             header('Content-Type: text/csv; charset=utf-8');
             header('Content-Disposition: attachment; filename="survey_' . preg_replace('/[^a-z0-9_-]/i', '_', $mod) . '_' . gmdate('Ymd_His') . '.csv"');
             $out = fopen('php://output', 'w');

@@ -347,11 +347,9 @@ function paq_delete_access_code(array $cfg, PDO $pdo, string $code, bool $withSe
             $pdo->exec("DELETE FROM play_events WHERE presentation_id IN ($pres)");
             $pdo->exec("DELETE FROM interview_steps WHERE presentation_id IN ($pres)");
             $pdo->exec("DELETE FROM scale_answers WHERE presentation_id IN ($pres)");
-            if (paq_table_exists($pdo, 'questionnaire_answers')) $pdo->exec("DELETE FROM questionnaire_answers WHERE presentation_id IN ($pres)");
             $pdo->exec("DELETE FROM ratings WHERE presentation_id IN ($pres)");
             $pdo->exec("UPDATE presentations SET repeat_of = NULL WHERE participant_id IN ($pids)");
             $pdo->exec("DELETE FROM presentations WHERE participant_id IN ($pids)");
-            if (paq_table_exists($pdo, 'comments')) $pdo->exec("DELETE FROM comments WHERE participant_id IN ($pids)");
             $pdo->exec("DELETE FROM participants WHERE access_code = " . $pdo->quote($want));
             // repertory grid sessions of the group
             $rp = "SELECT participant_id FROM rgt_participants WHERE access_code = " . $pdo->quote($want);

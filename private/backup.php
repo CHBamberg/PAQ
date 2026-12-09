@@ -13,7 +13,6 @@ require __DIR__ . '/lib/config.php';
 require __DIR__ . '/lib/core.php';
 
 const TABLES = ['clips', 'participants', 'presentations', 'ratings', 'play_events', 'interview_steps', 'scale_answers',
-    'questionnaire_answers', 'survey_answers', 'survey_play_events', 'survey_presentations', 'survey_sessions',
     'rgt_participants', 'rgt_triads', 'rgt_constructs', 'rgt_responses', 'rgt_judgements', 'rgt_play_events'];
 
 $cfg = paq_load_config(__DIR__, false);

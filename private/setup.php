@@ -69,7 +69,7 @@ if (in_array('--reset-data', $argv, true)) {
     $pdo = paq_db($cfg);
     try { $pdo->exec('UPDATE presentations SET repeat_of = NULL'); } catch (Throwable $e) {}
     try { $pdo->exec('UPDATE rgt_constructs SET nearest_construct = NULL'); } catch (Throwable $e) {}
-    foreach (['questionnaire_answers', 'survey_answers', 'survey_play_events', 'survey_presentations', 'survey_sessions', 'scale_answers', 'interview_steps', 'rgt_play_events', 'rgt_judgements', 'rgt_responses', 'rgt_constructs', 'rgt_triads', 'rgt_participants',
+    foreach (['survey_answers', 'survey_play_events', 'survey_presentations', 'survey_sessions', 'scale_answers', 'interview_steps', 'rgt_play_events', 'rgt_judgements', 'rgt_responses', 'rgt_constructs', 'rgt_triads', 'rgt_participants',
               'ratings', 'play_events', 'presentations', 'participants', 'session_starts'] as $table) {
         try { $n = $pdo->exec("DELETE FROM $table"); line('ok', "deleted $n rows from $table"); }
         catch (Throwable $e) { line('note', "$table: " . $e->getMessage()); }

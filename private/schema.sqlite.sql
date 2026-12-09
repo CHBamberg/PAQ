@@ -110,18 +110,6 @@ CREATE TABLE IF NOT EXISTS scale_answers (
     UNIQUE (presentation_id, module_id, item_key)
 );
 
--- Per-sound/per-station answers of clip_step questionnaire modules (e.g. fixed ISO/TS 12913-2 context).
--- Legacy standalone survey_* tables are preserved untouched for historical sessions and answers.
-CREATE TABLE IF NOT EXISTS questionnaire_answers (
-    answer_id       INTEGER PRIMARY KEY AUTOINCREMENT,
-    presentation_id INTEGER NOT NULL REFERENCES presentations(presentation_id),
-    module_id       TEXT NOT NULL,
-    question_id     TEXT NOT NULL,
-    answer_text     TEXT,
-    submitted_at    TEXT NOT NULL,
-    UNIQUE (presentation_id, module_id, question_id)
-);
-
 CREATE TABLE IF NOT EXISTS session_starts (
     ip_hash      TEXT NOT NULL,
     started_unix INTEGER NOT NULL

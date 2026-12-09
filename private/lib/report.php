@@ -278,7 +278,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
     } catch (Throwable $e) { /* survey_sessions missing before setup.php */ }
     $surveyMods = [];
     foreach (platform_modules($cfg['_private_dir']) as $mid => $m) {
-        if ((($m['kind'] ?? '') === 'survey' || isset($m['questions'])) && !empty($m['_survey']['valid'])) {
+        if (($m['kind'] ?? '') === 'survey' && !empty($m['_survey']['valid'])) {
             $surveyMods[] = ['id' => $mid, 'name' => (string)($m['name'] ?? $mid), 'short_name' => (string)($m['short_name'] ?? $mid)];
         }
     }
@@ -446,9 +446,7 @@ function paq_export_participants($out, PDO $pdo, array $cfg, array $opt = []): v
 
 /** Per-module summary of generic survey sessions & answers, filtered consistently by $opt (never exposes test data unless include_test is set). */
 function paq_survey_report_data(PDO $pdo, array $cfg, array $opt): array {
-    $hasSurvey = paq_table_exists($pdo, 'survey_sessions');
-    $hasQuest = paq_table_exists($pdo, 'questionnaire_answers');
-    if (!$hasSurvey && !$hasQuest) return [];
+    if (!paq_table_exists($pdo, 'survey_sessions')) return [];
     $names = paq_group_names($cfg);
     $codeRows = paq_access_codes($cfg);
     $clips = [];
@@ -456,37 +454,35 @@ function paq_survey_report_data(PDO $pdo, array $cfg, array $opt): array {
 
     $out = [];
     foreach (platform_modules($cfg['_private_dir']) as $mid => $m) {
-        if ((($m['kind'] ?? '') !== 'survey' && !isset($m['questions'])) || empty($m['_survey']['valid'])) continue;
+        if (($m['kind'] ?? '') !== 'survey' || empty($m['_survey']['valid'])) continue;
+        $st = $pdo->prepare('SELECT participant_id, access_code, finished_at, excluded FROM survey_sessions WHERE module_id = ? ORDER BY started_at');
+        $st->execute([$mid]);
         $started = $finished = 0;
         $includedPids = [];
-        if ($hasSurvey) {
-            $st = $pdo->prepare('SELECT participant_id, access_code, finished_at, excluded FROM survey_sessions WHERE module_id = ? ORDER BY started_at');
-            $st->execute([$mid]);
-            foreach ($st->fetchAll() as $s) {
-                $code = paq_normalise_code((string)($s['access_code'] ?? ''));
-                $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
-                $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
-                if ($isTest && empty($opt['include_test'])) continue;
-                if (($opt['groups'] ?? null) !== null && !in_array($grp, $opt['groups'], true)) continue;
-                $started++;
-                $done = ($s['finished_at'] ?? null) !== null;
-                if ($done) $finished++;
-                $use = true;
-                if ((int)($s['excluded'] ?? 0) === 1 && empty($opt['include_marked'])) $use = false;
-                if (!$done && empty($opt['include_unfinished'])) $use = false;
-                if ($use) $includedPids[$s['participant_id']] = $grp;
-            }
+        foreach ($st->fetchAll() as $s) {
+            $code = paq_normalise_code((string)($s['access_code'] ?? ''));
+            $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
+            $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
+            if ($isTest && empty($opt['include_test'])) continue;
+            if (($opt['groups'] ?? null) !== null && !in_array($grp, $opt['groups'], true)) continue;
+            $started++;
+            $done = ($s['finished_at'] ?? null) !== null;
+            if ($done) $finished++;
+            $use = true;
+            if ((int)($s['excluded'] ?? 0) === 1 && empty($opt['include_marked'])) $use = false;
+            if (!$done && empty($opt['include_unfinished'])) $use = false;
+            if ($use) $includedPids[$s['participant_id']] = $grp;
         }
 
         $responses = 0;
         $byClip = [];
         $qAnswers = [];
         $qTexts = [];
-        $seenResp = [];
-        $seenClip = [];
-        if ($hasSurvey && $includedPids) {
+        if ($includedPids) {
             $ansSt = $pdo->prepare('SELECT participant_id, presentation_id, clip_id, question_id, answer_text FROM survey_answers WHERE module_id = ? ORDER BY answer_id');
             $ansSt->execute([$mid]);
+            $seenResp = [];
+            $seenClip = [];
             foreach ($ansSt->fetchAll() as $r) {
                 $pid = $r['participant_id'];
                 if (!isset($includedPids[$pid])) continue;
@@ -509,59 +505,9 @@ function paq_survey_report_data(PDO $pdo, array $cfg, array $opt): array {
                     $qTexts[$qid][] = ['group' => $includedPids[$pid], 'clip' => $cid !== null ? ($clips[$cid] ?? (string)$cid) : '', 'text' => $txt];
                 }
             }
+            $responses = count($seenResp);
+            ksort($byClip);
         }
-        $includedNewPids = [];
-        if ($hasQuest) {
-            $qSt = $pdo->prepare('SELECT q.presentation_id, q.question_id, q.answer_text,
-                    p.participant_id, p.clip_id, p.is_repeat, pt.access_code, pt.finished_at, pt.excluded
-                FROM questionnaire_answers q
-                JOIN presentations p ON p.presentation_id = q.presentation_id
-                JOIN participants pt ON pt.participant_id = p.participant_id
-                WHERE q.module_id = ?
-                ORDER BY pt.started_at, p.order_index, q.answer_id');
-            $qSt->execute([$mid]);
-            $seenNewPart = [];
-            foreach ($qSt->fetchAll() as $r) {
-                $code = paq_normalise_code((string)($r['access_code'] ?? ''));
-                $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
-                $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
-                if ($isTest && empty($opt['include_test'])) continue;
-                if (($opt['groups'] ?? null) !== null && !in_array($grp, $opt['groups'], true)) continue;
-                $pid = (string)$r['participant_id'];
-                $done = ($r['finished_at'] ?? null) !== null;
-                if (!isset($seenNewPart[$pid])) {
-                    $seenNewPart[$pid] = true;
-                    $started++;
-                    if ($done) $finished++;
-                    $use = true;
-                    if ((int)($r['excluded'] ?? 0) === 1 && empty($opt['include_marked'])) $use = false;
-                    if (!$done && empty($opt['include_unfinished'])) $use = false;
-                    if ($use) $includedNewPids[$pid] = $grp;
-                }
-                if (!isset($includedNewPids[$pid])) continue;
-                if (empty($opt['include_repeats']) && (int)($r['is_repeat'] ?? 0) === 1) continue;
-                $respKey = 'Q:' . $r['presentation_id'];
-                $seenResp[$respKey] = true;
-                $cid = $r['clip_id'] !== null ? (int)$r['clip_id'] : null;
-                if ($cid !== null) {
-                    $clipRespKey = $cid . ':' . $respKey;
-                    if (!isset($seenClip[$clipRespKey])) {
-                        $seenClip[$clipRespKey] = true;
-                        $byClip[$cid]['clip_id'] = $cid;
-                        $byClip[$cid]['filename'] = $clips[$cid] ?? (string)$cid;
-                        $byClip[$cid]['n_responses'] = ($byClip[$cid]['n_responses'] ?? 0) + 1;
-                    }
-                }
-                $qid = (string)$r['question_id'];
-                $qAnswers[$qid][] = $r['answer_text'];
-                $txt = trim((string)($r['answer_text'] ?? ''));
-                if ($txt !== '') {
-                    $qTexts[$qid][] = ['group' => $grp, 'clip' => $cid !== null ? ($clips[$cid] ?? (string)$cid) : '', 'text' => $txt];
-                }
-            }
-        }
-        $responses = count($seenResp);
-        ksort($byClip);
 
         $enTexts = $m['texts']['en'] ?? [];
         $qSummary = [];
@@ -586,7 +532,7 @@ function paq_survey_report_data(PDO $pdo, array $cfg, array $opt): array {
                 $qSummary[] = ['id' => $qid, 'type' => $qType, 'label' => $label, 'n' => $nAns, 'counts' => $cnt];
             } elseif ($qType === 'scale') {
                 $cnt = [];
-                $min = (int)($q['min'] ?? 1); $max = (int)($q['points'] ?? ($q['max'] ?? 5));
+                $min = (int)($q['min'] ?? 1); $max = (int)($q['max'] ?? 5);
                 for ($v = $min; $v <= $max; $v++) $cnt[(string)$v] = 0;
                 $nAns = 0;
                 foreach ($vals as $v) {
@@ -614,7 +560,7 @@ function paq_survey_report_data(PDO $pdo, array $cfg, array $opt): array {
             'short_name' => (string)($m['short_name'] ?? $mid),
             'started' => $started,
             'finished' => $finished,
-            'included' => count($includedPids) + count($includedNewPids),
+            'included' => count($includedPids),
             'responses' => $responses,
             'by_clip' => array_values($byClip),
             'questions' => $qSummary,
@@ -627,7 +573,7 @@ function paq_survey_report_data(PDO $pdo, array $cfg, array $opt): array {
 function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $opt = []): void {
     $mods = platform_modules($cfg['_private_dir']);
     $m = $mods[$module] ?? null;
-    $questions = ($m && (($m['kind'] ?? '') === 'survey' || isset($m['questions']))) ? ($m['_survey']['questions'] ?? []) : [];
+    $questions = ($m && ($m['kind'] ?? '') === 'survey') ? ($m['_survey']['questions'] ?? []) : [];
     $qIds = array_column($questions, 'id');
     $qTypes = array_column($questions, 'type', 'id');
 
@@ -653,25 +599,22 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
         }
     } catch (Throwable $e) {}
 
-    $sessions = [];
+    $st = $pdo->prepare('SELECT * FROM survey_sessions WHERE module_id = ? ORDER BY started_at');
+    $st->execute([$module]);
+    $sessions = $st->fetchAll();
+
+    $presSt = $pdo->prepare('SELECT * FROM survey_presentations WHERE module_id = ? ORDER BY participant_id, order_index');
+    $presSt->execute([$module]);
     $presByPart = [];
+    foreach ($presSt->fetchAll() as $p) $presByPart[$p['participant_id']][] = $p;
+
+    $ansSt = $pdo->prepare('SELECT participant_id, presentation_id, question_id, answer_text FROM survey_answers WHERE module_id = ?');
+    $ansSt->execute([$module]);
     $byPres = [];
     $legacyByPart = [];
-    if (paq_table_exists($pdo, 'survey_sessions')) {
-        $st = $pdo->prepare('SELECT * FROM survey_sessions WHERE module_id = ? ORDER BY started_at');
-        $st->execute([$module]);
-        $sessions = $st->fetchAll();
-
-        $presSt = $pdo->prepare('SELECT * FROM survey_presentations WHERE module_id = ? ORDER BY participant_id, order_index');
-        $presSt->execute([$module]);
-        foreach ($presSt->fetchAll() as $p) $presByPart[$p['participant_id']][] = $p;
-
-        $ansSt = $pdo->prepare('SELECT participant_id, presentation_id, question_id, answer_text FROM survey_answers WHERE module_id = ?');
-        $ansSt->execute([$module]);
-        foreach ($ansSt->fetchAll() as $r) {
-            if ($r['presentation_id'] !== null) $byPres[(int)$r['presentation_id']][$r['question_id']] = $r['answer_text'];
-            else $legacyByPart[$r['participant_id']][$r['question_id']] = $r['answer_text'];
-        }
+    foreach ($ansSt->fetchAll() as $r) {
+        if ($r['presentation_id'] !== null) $byPres[(int)$r['presentation_id']][$r['question_id']] = $r['answer_text'];
+        else $legacyByPart[$r['participant_id']][$r['question_id']] = $r['answer_text'];
     }
 
     $writeRow = function (array $s, ?array $p, array $ans) use ($out, $names, $clips, $listen, $qIds, $qTypes): void {
@@ -720,44 +663,6 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
             $writeRow($s, null, $legacyByPart[$pid]);
         }
     }
-    if (paq_table_exists($pdo, 'questionnaire_answers')) {
-        $newListen = [];
-        $newFirst = [];
-        try {
-            foreach ($pdo->query('SELECT presentation_id, event, logged_at FROM play_events ORDER BY event_id')->fetchAll() as $e) {
-                $id = (int)$e['presentation_id'];
-                if ($e['event'] === 'play' && !isset($newFirst[$id])) $newFirst[$id] = paq_ts($e['logged_at']);
-                if ($e['event'] === 'ended' && isset($newFirst[$id])) $newListen[$id] = paq_ts($e['logged_at']) - $newFirst[$id];
-            }
-        } catch (Throwable $e) {}
-        $qSt = $pdo->prepare('SELECT q.presentation_id, q.question_id, q.answer_text,
-                p.order_index, p.clip_id,
-                pt.*, r.latitude, r.longitude, r.accuracy_m, r.gps_timestamp
-            FROM questionnaire_answers q
-            JOIN presentations p ON p.presentation_id = q.presentation_id
-            JOIN participants pt ON pt.participant_id = p.participant_id
-            LEFT JOIN ratings r ON r.presentation_id = p.presentation_id
-            WHERE q.module_id = ?
-            ORDER BY pt.started_at, p.order_index, q.answer_id');
-        $qSt->execute([$module]);
-        $byNewPres = [];
-        $metaNewPres = [];
-        foreach ($qSt->fetchAll() as $r) {
-            $prId = (int)$r['presentation_id'];
-            $byNewPres[$prId][$r['question_id']] = $r['answer_text'];
-            $metaNewPres[$prId] = $r;
-        }
-        foreach ($byNewPres as $prId => $ans) {
-            $s = $metaNewPres[$prId];
-            $code = paq_normalise_code((string)($s['access_code'] ?? ''));
-            $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
-            $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
-            if ($isTest && empty($opt['include_test'])) continue;
-            if (($opt['groups'] ?? null) !== null && !in_array($grp, $opt['groups'], true)) continue;
-            $listen[$prId] = $newListen[$prId] ?? null;
-            $writeRow($s, ['presentation_id' => $prId, 'order_index' => $s['order_index'], 'clip_id' => $s['clip_id']], $ans);
-        }
-    }
 }
 
 /** Export all survey_answers rows in long format. */
@@ -775,34 +680,6 @@ function survey_export_long_csv($out, PDO $pdo, array $cfg, array $opt = []): vo
         LEFT JOIN clips c ON c.clip_id = a.clip_id
         ORDER BY s.started_at, p.order_index, a.answer_id')->fetchAll();
     foreach ($rows as $r) {
-        $code = paq_normalise_code((string)($r['access_code'] ?? ''));
-        $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
-        $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);
-        if ($isTest && empty($opt['include_test'])) continue;
-        if (($opt['groups'] ?? null) !== null && !in_array($grp, $opt['groups'], true)) continue;
-        paq_csv_row($out, [
-            $r['participant_id'], $r['module_id'], $r['person_id'] ?? '', $r['external_id'] ?? '', $grp,
-            $r['language'], $r['order_index'] ?? '', $r['clip_id'] ?? '', $r['filename'] ?? '',
-            $r['question_id'], $r['answer_text'] ?? '',
-            $r['latitude'] ?? '', $r['longitude'] ?? '', $r['accuracy_m'] ?? '', $r['gps_timestamp'] ?? '',
-            $r['submitted_at'],
-        ]);
-    }
-    try {
-        $rows2 = $pdo->query('SELECT q.answer_id, q.module_id, q.question_id, q.answer_text, q.submitted_at,
-                p.participant_id, p.order_index, p.clip_id, c.filename,
-                pt.person_id, pt.external_id, pt.access_code, pt.language,
-                r.latitude, r.longitude, r.accuracy_m, r.gps_timestamp
-            FROM questionnaire_answers q
-            JOIN presentations p ON p.presentation_id = q.presentation_id
-            JOIN participants pt ON pt.participant_id = p.participant_id
-            LEFT JOIN clips c ON c.clip_id = p.clip_id
-            LEFT JOIN ratings r ON r.presentation_id = p.presentation_id
-            ORDER BY pt.started_at, p.order_index, q.answer_id')->fetchAll();
-    } catch (Throwable $e) {
-        $rows2 = [];
-    }
-    foreach ($rows2 as $r) {
         $code = paq_normalise_code((string)($r['access_code'] ?? ''));
         $grp = $code === '' ? '(no code)' : ($names[$code] ?? '(unknown code)');
         $isTest = $code !== '' && isset($codeRows[$code]) && paq_code_is_test($codeRows[$code]);

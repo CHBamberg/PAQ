@@ -347,7 +347,7 @@ async function init() {
   sw.hidden = S.cfg.languages.length < 2;
   applyLanguage();
 
-  if (!S.cfg.module_enabled && !(S.cfg.clip_steps && S.cfg.clip_steps.length)) {
+  if (!S.cfg.module_enabled) {
     return render(`<div class="panel"><h1>${tx("module_off_title")}</h1><p>${tx("module_off_text")}</p></div>`);
   }
   if (S.cfg.block_mobile && isMobile() && S.mode !== "interviewer") {
@@ -364,15 +364,11 @@ async function init() {
         S.personId = store.get("paq_person");
         try { S.profile = JSON.parse(store.get("paq_profile") || "null"); } catch { S.profile = null; }
         // Progress will be initialized in loadNext() from the actual API response
-        const needCode = Boolean(st.access_code && !S.code);
-        if (needCode) S.code = st.access_code;
-        if (st.legacy_survey) {
-          const surveyMod = await import("./survey.js");
-          surveyMod.registerSurveyModule(st.module);
-          S.cfg = await api("config", { query: { ...(S.code ? { c: S.code } : {}), module: st.module, pid: saved } });
-          await useModule(st.module, false);
-        } else if (needCode || (st.module && st.module !== S.module)) {
+        if (st.access_code && !S.code) {
+          S.code = st.access_code;
           await useModule(st.module || S.module, true);
+        } else if (st.module && st.module !== S.module) {
+          await useModule(st.module);   // the person was in a later module
         }
         return showResume(saved);
       }
@@ -715,12 +711,11 @@ const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 function showRating(item) {
   const sw = isSoundwalkMode() || item.soundwalk_mode === "soundwalk";
   const full = sw ? false : S.cfg.require_full_play;
+  const isCircumplex = S.cfg.response_format === "circumplex";
   // The steps on the page of this clip, in the order set for the group, e.g. ["interview", "paq", "prss"]. The player stays on
   // the page. Everything is sent together with the last step, so a reload never leaves a half-finished clip.
   const steps = item.steps && item.steps.length ? item.steps : ["paq"];
-  const isCircumplex = steps.includes("paq") && S.cfg.response_format === "circumplex";
   const scales = item.scales || {};
-  const questions = item.questions || {};
   // Initial progress update for this clip
   // n_done is 0-indexed clip number, item.n_total is total clips in this module
   // For PAQ module, each clip has clipSteps steps, so total clip steps = item.n_total × clipSteps
@@ -776,39 +771,6 @@ function showRating(item) {
       <p class="note muted" id="comment-counter">${t("comment_counter", { n: 0, max: maxLen })}</p>
       <p class="note" id="msg-comment" hidden></p>
       <div class="actions"><span class="spacer"></span><button class="primary" id="comment-next">${tx(steps[steps.length - 1] === "comment" ? "rate_submit" : "rate_next")}</button></div></div>`;
-    }
-    const qs = questions[id];
-    if (qs) {
-      const introKey = `${id}_intro`;
-      const hasIntro = t(introKey) !== introKey;
-      const hasReq = qs.some((q) => q.required !== false);
-      const qBody = qs.map((q) => {
-        const req = q.required !== false;
-        const stem = `<label class="block" for="q-${id}-${esc(q.id)}">${tx(`${id}_q_${q.id}`)}${req ? ' <span class="req" aria-hidden="true">*</span>' : ""}</label>`;
-        if (q.type === "text") {
-          const max = q.max_length || 500;
-          return `<div class="survey-q" data-qid="${esc(q.id)}">${stem}${q.multiline
-            ? `<textarea id="q-${id}-${esc(q.id)}" maxlength="${max}" rows="4" style="width:100%"${req ? ' aria-required="true"' : ""}></textarea>`
-            : `<input type="text" id="q-${id}-${esc(q.id)}" maxlength="${max}" autocomplete="off" style="width:80%"${req ? ' aria-required="true"' : ""}>`}</div>`;
-        }
-        if (q.type === "single" || q.type === "multiple") {
-          const inputType = q.type === "single" ? "radio" : "checkbox";
-          const opts = (q.options || []).map((o) =>
-            `<label><input type="${inputType}" name="q-${id}-${esc(q.id)}" value="${esc(o)}"> ${tx(`${id}_q_${q.id}_${o}`)}</label>`).join("");
-          return `<div class="survey-q" data-qid="${esc(q.id)}">${stem}<div class="radios"${req && q.type === "single" ? ' role="radiogroup" aria-required="true"' : ""}>${opts}</div></div>`;
-        }
-        if (q.type === "scale") {
-          const pts = Array.from({ length: q.points || 5 }, (_, i) => i + 1);
-          return `<div class="survey-q" data-qid="${esc(q.id)}">${stem}
-            <div class="anchors"><span>${tx(`${id}_q_${q.id}_low`)}</span><span>${tx(`${id}_q_${q.id}_high`)}</span></div>
-            <div class="radios"${req ? ' role="radiogroup" aria-required="true"' : ""}>${pts.map((n) => `<label><input type="radio" name="q-${id}-${esc(q.id)}" value="${n}" aria-label="${n}"> ${n}</label>`).join("")}</div></div>`;
-        }
-        return "";
-      }).join("");
-      return `<div class="step questions" id="step-${id}" data-questions="${id}" hidden>
-      <h2>${tx(`${id}_title`)}</h2>${hasIntro ? `<p class="muted">${tx(introKey)}</p>` : ""}${hasReq ? `<p class="muted req-legend">${tx("required_legend")}</p>` : ""}${qBody}
-      <p class="note" id="msg-${id}" hidden></p>
-      <div class="actions"><span class="spacer"></span><button class="primary" id="go-${id}">${tx(steps[steps.length - 1] === id ? "rate_submit" : "rate_next")}</button></div></div>`;
     }
     const sc = scales[id];
     if (!sc) return "";
@@ -924,11 +886,9 @@ function showRating(item) {
         await api("comment", { method: "POST", body: {
           participant_id: S.pid, comment_text: answers.comment } });
       }
-      const qAnswers = {};
-      for (const id of steps.filter((s) => questions[s])) qAnswers[id] = answers[id];
       const payload = isCircumplex
-        ? { participant_id: S.pid, presentation_id: item.presentation_id, iso_pleasant: ratings.iso_pleasant, iso_eventful: ratings.iso_eventful, scales: answers, questions: qAnswers, language: S.lang, rt_ms: paqMs }
-        : { participant_id: S.pid, presentation_id: item.presentation_id, ratings, scales: answers, questions: qAnswers, language: S.lang, rt_ms: paqMs };
+        ? { participant_id: S.pid, presentation_id: item.presentation_id, iso_pleasant: ratings.iso_pleasant, iso_eventful: ratings.iso_eventful, scales: answers, language: S.lang, rt_ms: paqMs }
+        : { participant_id: S.pid, presentation_id: item.presentation_id, ratings, scales: answers, language: S.lang, rt_ms: paqMs };
       const g = gps.get();
       if (g) payload.gps = g;
       const res = await api("response", { method: "POST", body: payload });
@@ -940,7 +900,7 @@ function showRating(item) {
       if (res.done) showEnd(); else loadNext();
     } catch (e) {
       document.querySelectorAll(".step button.primary").forEach((b) => { b.disabled = false; });
-      if (e.status === 400 || e.status === 409) { const errStep = steps[Math.min(idx, steps.length - 1)]; const id = errStep === "paq" ? "msg" : `msg-${errStep}`; const m = document.getElementById(id) || document.getElementById("leftnote"); m.textContent = e.message; m.hidden = false; }
+      if (e.status === 400 || e.status === 409) { const id = steps[idx] === "paq" ? "msg" : `msg-${steps[idx]}`; const m = document.getElementById(id) || document.getElementById("leftnote"); m.textContent = e.message; m.hidden = false; }
       else showError(e);
     }
   };
@@ -985,36 +945,6 @@ function showRating(item) {
   }
   
   for (const id of steps) {
-    const qs = questions[id];
-    if (qs) {
-      document.getElementById(`go-${id}`).onclick = () => {
-        const got = {};
-        for (const q of qs) {
-          const req = q.required !== false;
-          if (q.type === "text") {
-            const v = document.getElementById(`q-${id}-${q.id}`).value.trim();
-            if (req && v === "") { showMsg(`msg-${id}`, tx("rate_incomplete_all")); return; }
-            got[q.id] = v === "" ? null : v;
-          } else if (q.type === "single" || q.type === "scale") {
-            const c = document.querySelector(`input[name="q-${id}-${q.id}"]:checked`);
-            if (!c) {
-              if (req) { showMsg(`msg-${id}`, tx("rate_incomplete_all")); return; }
-              got[q.id] = null;
-              continue;
-            }
-            got[q.id] = q.type === "scale" ? Number(c.value) : c.value;
-          } else {
-            const vals = Array.from(document.querySelectorAll(`input[name="q-${id}-${q.id}"]:checked`)).map((c) => c.value);
-            if (req && vals.length === 0) { showMsg(`msg-${id}`, tx("rate_incomplete_all")); return; }
-            got[q.id] = vals.length ? vals : null;
-          }
-        }
-        answers[id] = got;
-        document.getElementById(`go-${id}`).disabled = true;
-        nextStep();
-      };
-      continue;
-    }
     const sc = scales[id];
     if (!sc) continue;
     document.getElementById(`go-${id}`).onclick = () => {
@@ -1033,7 +963,7 @@ function showRating(item) {
       nextStep();
     };
   }
-  if (submit) submit.onclick = () => {
+  submit.onclick = () => {
     if (isCircumplex) {
       if (!point) { showMsg("msg", tx("circumplex_missing")); return; }
       ratings = point;
@@ -1132,8 +1062,7 @@ async function showNextPart(next) {
 
 /** The module is finished: if another module follows, start it after a short page; otherwise the end page. */
 async function showEnd() {
-  const curIdx = S.modules.indexOf(S.module);
-  const next = curIdx >= 0 ? S.modules[curIdx + 1] : null;
+  const next = S.modules[S.modules.indexOf(S.module) + 1];
   if (next) return showNextPart(next);
   
   // Update progress bar to 100% before showing the end screen
