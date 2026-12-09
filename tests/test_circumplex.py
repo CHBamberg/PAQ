@@ -103,7 +103,7 @@ def test_circumplex_point_stored_with_null_items(env):
     pid, pres_id = start_session(env)
     s, r = call(env, "response", "POST", {
         "participant_id": pid, "presentation_id": pres_id,
-        "iso_pleasant": 0.42, "iso_eventful": -0.35, "language": "en", "rt_ms": 1200,
+        "iso_pleasant": 0.42, "iso_eventful": -0.35, "noticed_sounds": ["birds"], "comfort": 4, "language": "en", "rt_ms": 1200,
     })
     assert s == 200
     rows = sql(env, f"SELECT response_format, iso_pleasant, iso_eventful, {', '.join(PAQ_KEYS)} FROM ratings WHERE presentation_id = ?", pres_id)
@@ -141,7 +141,7 @@ def test_items_mode_unchanged_and_per_group_override(env):
     pid_items, pres_items = start_session(env, "TSTGCODE")
     s1, _ = call(env, "response", "POST", {
         "participant_id": pid_items, "presentation_id": pres_items,
-        "ratings": {k: 4 for k in PAQ_KEYS}, "language": "en",
+        "ratings": {k: 4 for k in PAQ_KEYS}, "noticed_sounds": ["birds"], "comfort": 4, "language": "en",
     })
     assert s1 == 200
 
@@ -149,7 +149,7 @@ def test_items_mode_unchanged_and_per_group_override(env):
     pid_circ, pres_circ = start_session(env, "OPENCODE")
     s2, _ = call(env, "response", "POST", {
         "participant_id": pid_circ, "presentation_id": pres_circ,
-        "iso_pleasant": -0.25, "iso_eventful": 0.75, "language": "en",
+        "iso_pleasant": -0.25, "iso_eventful": 0.75, "noticed_sounds": ["birds"], "comfort": 4, "language": "en",
     })
     assert s2 == 200
 

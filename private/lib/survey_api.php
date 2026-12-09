@@ -232,17 +232,29 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
         $personId = (string)($p['person_id'] ?? '');
         if ($p['finished_at'] === null && $personId !== '') {
             $doneMods = platform_done_modules($pdo, $personId);
-            $rawMods = platform_run_modules_raw($cfg, true);
-            $isPreDeployFollowUp = ($module === 'example_survey' && $personId !== $p['participant_id'])
-                || ($module !== 'example_survey' && in_array('example_survey', $rawMods, true) && !isset($doneMods['example_survey']));
-            if ($isPreDeployFollowUp) {
-                $rem = array_values(array_filter($rawMods, fn($m) => $m === $module || !isset($doneMods[$m])));
-                if (!in_array($module, $rem, true)) array_unshift($rem, $module);
-                if ($rem) $state['session_modules'] = $rem;
-            } elseif ($doneMods || !in_array($module, $cfg['_run_modules'] ?? [], true)) {
-                $rem = array_values(array_filter($cfg['_run_modules'] ?? [$module], fn($m) => $m === $module || !isset($doneMods[$m])));
-                if (!in_array($module, $rem, true)) array_unshift($rem, $module);
-                if ($rem) $state['session_modules'] = $rem;
+            $snap = json_decode((string)($p['config_snapshot'] ?? ''), true);
+            $isPostRedesign = is_array($snap) && !empty($snap['_retired_example_survey']);
+            if ($isPostRedesign) {
+                $runList = is_array($snap['_run_modules'] ?? null) ? $snap['_run_modules'] : ($cfg['_run_modules'] ?? [$module]);
+                if ($doneMods || !in_array($module, $runList, true)) {
+                    $rem = array_values(array_filter($runList, fn($m) => $m === $module || !isset($doneMods[$m])));
+                    if (!in_array($module, $rem, true)) array_unshift($rem, $module);
+                    if ($rem) $state['session_modules'] = $rem;
+                }
+            } else {
+                $snapCfg = (is_array($snap) && isset($snap['modules'])) ? ($snap + ['_private_dir' => $cfg['_private_dir']]) : $cfg;
+                $rawMods = platform_run_modules_raw($snapCfg, true);
+                $isPreDeployFollowUp = ($module === 'example_survey' && $personId !== $p['participant_id'])
+                    || ($module !== 'example_survey' && in_array('example_survey', $rawMods, true) && !isset($doneMods['example_survey']));
+                if ($isPreDeployFollowUp) {
+                    $rem = array_values(array_filter($rawMods, fn($m) => $m === $module || !isset($doneMods[$m])));
+                    if (!in_array($module, $rem, true)) array_unshift($rem, $module);
+                    if ($rem) $state['session_modules'] = $rem;
+                } elseif ($doneMods || !in_array($module, $cfg['_run_modules'] ?? [], true)) {
+                    $rem = array_values(array_filter($cfg['_run_modules'] ?? [$module], fn($m) => $m === $module || !isset($doneMods[$m])));
+                    if (!in_array($module, $rem, true)) array_unshift($rem, $module);
+                    if ($rem) $state['session_modules'] = $rem;
+                }
             }
         }
         out($state);
@@ -281,10 +293,17 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
                         }
                     } catch (Throwable $e) {}
                 }
-                if (!$allowFollowUp && in_array($module, (array)($cfg['modules']['enabled'] ?? []), true)) {
-                    $stPrev = $pdo->prepare('SELECT 1 FROM survey_sessions WHERE person_id = ? LIMIT 1');
+                if (!$allowFollowUp) {
+                    $stPrev = $pdo->prepare('SELECT config_snapshot FROM survey_sessions WHERE person_id = ? LIMIT 1');
                     $stPrev->execute([$person]);
-                    if ($stPrev->fetchColumn()) $allowFollowUp = true;
+                    $prevSnapRaw = $stPrev->fetchColumn();
+                    if ($prevSnapRaw !== false) {
+                        $prevSnap = $prevSnapRaw !== null && $prevSnapRaw !== '' ? json_decode((string)$prevSnapRaw, true) : null;
+                        if ((!is_array($prevSnap) || (empty($prevSnap['_retired_example_survey']) && empty($prevSnap['_context_before_sounds'])))
+                            && in_array($module, (array)($cfg['modules']['enabled'] ?? []), true)) {
+                            $allowFollowUp = true;
+                        }
+                    }
                 }
             }
             if (!$allowFollowUp) fail(403, 'module_disabled');
@@ -321,13 +340,16 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
             ? $b['language'] : ($info['languages'][0] ?? 'en');
         $invited = in_array($b['invited_mode'] ?? null, ['online', 'in_person'], true) ? $b['invited_mode'] : null;
         $iso = paq_iso_metadata($cfg);
+        $snapshot = $cfg; unset($snapshot['_private_dir']);
+        $snapshot['_context_before_sounds'] = true;
+        $snapshot['_retired_example_survey'] = true;
         paq_begin($pdo);
         try {
             $pdo->prepare('INSERT INTO survey_sessions (participant_id, module_id, person_id, external_id, access_code,
                 invited_mode, language, started_at, headphones_model, hearing_problems, listening_device, listening_environment,
                 age_group, gender, first_language, first_language_other, sound_expertise, residence,
                 site_relation, participant_type, visit_purpose, environment_source, environment_indoor, study_type,
-                config_version, user_agent) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                config_version, config_snapshot, user_agent) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
                 ->execute([
                     $pid, $module, $person ?? $pid, $extId, $code, $invited, $lang, paq_now(),
                     str_or_null($b['headphones_model'] ?? null, 200),
@@ -336,7 +358,8 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
                     in_array($b['listening_environment'] ?? null, ['quiet', 'some_noise', 'noisy'], true) ? $b['listening_environment'] : null,
                     ...demographics($b), ...annex_a2($b), visit_purpose_val($b),
                     $iso['environment_source'], paq_indoor_db($iso['environment_indoor']), $iso['study_type'],
-                    (string)$cfg['study']['config_version'], str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500),
+                    (string)$cfg['study']['config_version'], json_encode($snapshot, JSON_UNESCAPED_UNICODE),
+                    str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500),
                 ]);
             $insPres = $pdo->prepare('INSERT INTO survey_presentations (participant_id, module_id, order_index, clip_id) VALUES (?,?,?,?)');
             foreach ($plan as $row) {

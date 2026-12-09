@@ -132,6 +132,65 @@ def test_pre_deploy_example_survey_followup_reload_does_not_duplicate_paq(env):
         assert c.execute("SELECT COUNT(*) FROM participants").fetchone()[0] == 1
 
 
+def test_new_post_deploy_custom_survey_reload_does_not_resurrect_example_survey(env):
+    """NEW post-deploy custom survey session with settings still listing retired example_survey never resurrects example_survey on reload or follow-up."""
+    mod_dir = env["priv"] / "modules" / "custom_new_survey"
+    (mod_dir / "texts").mkdir(parents=True, exist_ok=True)
+    (mod_dir / "module.json").write_text(json.dumps({
+        "id": "custom_new_survey",
+        "name": "Custom New Survey",
+        "short_name": "CustomNew",
+        "kind": "survey",
+        "status": "ready",
+        "default_enabled": False,
+        "order": 35,
+        "content": ["texts"],
+        "questions": [{"id": "q1", "type": "text", "required": True, "max_length": 100}],
+    }), encoding="utf-8")
+    (mod_dir / "texts" / "en.json").write_text(json.dumps({
+        "custom_new_survey_title": "Custom New",
+        "custom_new_survey_q_q1": "Question 1?",
+    }), encoding="utf-8")
+
+    set_setting(env, "modules.enabled", ["custom_new_survey", "example_survey"])
+    set_setting(env, "soundwalk.mode", "soundwalk")
+    set_setting(env, "interface.demographics", False)
+    set_setting(env, "interface.listening_situation", False)
+
+    # 1. API: start new custom_new_survey session, check GET state does NOT include example_survey, and follow-up POST session for example_survey is 403
+    s, sr = call(env, "session", "POST", {"module": "custom_new_survey", "language": "en", "access_code": TESTGRP})
+    assert s == 200, sr
+    pid = sr["participant_id"]
+    s_st, st = call(env, f"state&pid={pid}")
+    assert s_st == 200
+    assert "example_survey" not in st.get("session_modules", []), st
+    # Finish custom_new_survey
+    s_ok, r_ok = call(env, "response", "POST", {"participant_id": pid, "answers": {"q1": "ok"}})
+    assert s_ok == 200 and r_ok["done"] is True
+    # Attempting retired example_survey follow-up from this post-deploy person_id MUST be rejected (403)
+    s_fu, r_fu = call(env, "session", "POST", {"module": "example_survey", "language": "en", "access_code": TESTGRP, "person_id": pid})
+    assert s_fu in (400, 403), (s_fu, r_fu)
+
+    # 2. Browser: start custom_new_survey, reload mid-survey, complete -> finishes at Thank you without resurrecting example_survey
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"{env['url']}/?c={TESTGRP}&lang=en")
+        page.wait_for_selector("#consent")
+        page.check("#consent")
+        page.click("#go")
+        page.wait_for_selector("#survey-form")
+        page.reload()
+        page.wait_for_selector("#yes")
+        page.click("#yes")
+        page.wait_for_selector("#survey-form")
+        page.fill("#sq-q1", "Browser answer")
+        page.click("#submit")
+        page.wait_for_function("document.body.innerText.includes('Thank you')", timeout=5000)
+        assert page.locator("input[name='sq_visit_purpose']").count() == 0
+        browser.close()
+
+
 def test_visit_purpose_in_listening_situation_and_disabled_config(env):
     """visit_purpose is required in listening-situation intake, exported in CSV, and NULL when disabled."""
     set_setting(env, "modules.enabled", ["paq"])
@@ -321,7 +380,7 @@ def test_sqlite_migration_and_mysql_schema_parity(env):
     """setup.php migrates an old SQLite DB without losing data, and schema.mysql.sql has matching columns."""
     root = Path(__file__).resolve().parents[1]
     mysql_sql = (root / "private" / "schema.mysql.sql").read_text(encoding="utf-8")
-    for col in ["visit_purpose", "noticed_sounds", "comfort", "notes"]:
+    for col in ["visit_purpose", "noticed_sounds", "comfort", "notes", "config_snapshot"]:
         assert col in mysql_sql, f"Missing {col} in schema.mysql.sql"
 
     with sqlite3.connect(env["db"]) as c:
@@ -329,6 +388,7 @@ def test_sqlite_migration_and_mysql_schema_parity(env):
         c.execute("ALTER TABLE participants DROP COLUMN visit_purpose")
         c.execute("ALTER TABLE rgt_participants DROP COLUMN visit_purpose")
         c.execute("ALTER TABLE survey_sessions DROP COLUMN visit_purpose")
+        c.execute("ALTER TABLE survey_sessions DROP COLUMN config_snapshot")
         c.execute("ALTER TABLE ratings DROP COLUMN noticed_sounds")
         c.execute("ALTER TABLE ratings DROP COLUMN comfort")
         c.execute("ALTER TABLE ratings DROP COLUMN notes")
@@ -345,7 +405,7 @@ def test_sqlite_migration_and_mysql_schema_parity(env):
         for tbl, cols in [
             ("participants", ["visit_purpose"]),
             ("rgt_participants", ["visit_purpose"]),
-            ("survey_sessions", ["visit_purpose"]),
+            ("survey_sessions", ["visit_purpose", "config_snapshot"]),
             ("ratings", ["noticed_sounds", "comfort", "notes"]),
         ]:
             names = {r[1] for r in c.execute(f"PRAGMA table_info({tbl})").fetchall()}

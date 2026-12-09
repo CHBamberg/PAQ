@@ -304,6 +304,7 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
     environment_indoor   INTEGER,
     study_type           TEXT NOT NULL DEFAULT 'laboratory',
     config_version       TEXT,
+    config_snapshot      TEXT,
     user_agent           TEXT,
     excluded             INTEGER NOT NULL DEFAULT 0,
     exclusion_reason     TEXT,

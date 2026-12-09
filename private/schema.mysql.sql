@@ -329,6 +329,7 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
     environment_indoor    TINYINT NULL,
     study_type            VARCHAR(12) NOT NULL DEFAULT 'laboratory',
     config_version        VARCHAR(40) NULL,
+    config_snapshot       MEDIUMTEXT NULL,
     user_agent            VARCHAR(500) NULL,
     excluded              TINYINT NOT NULL DEFAULT 0,
     exclusion_reason      VARCHAR(500) NULL,

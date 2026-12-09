@@ -150,6 +150,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
                 (bool)$r['randomise_clip_mapping'], (bool)$r['randomise_order'], (bool)$r['randomise_positions']);
             $snapshot = $cfg; unset($snapshot['_private_dir']);
             $snapshot['_context_before_sounds'] = true;
+            $snapshot['_retired_example_survey'] = true;
             $pdo->prepare('INSERT INTO rgt_participants (participant_id, mode, invited_mode, language, started_at, headphones_model,
                 hearing_problems, config_version, config_snapshot, clip_mapping, user_agent, access_code,
                 listening_device, listening_environment, age_group, gender, first_language, first_language_other,

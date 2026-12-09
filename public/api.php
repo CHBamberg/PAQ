@@ -317,6 +317,7 @@ case 'POST session':
         }
         $snapshot = $cfg; unset($snapshot['_private_dir']);
         $snapshot['_context_before_sounds'] = true;
+        $snapshot['_retired_example_survey'] = true;
         $iso = paq_iso_metadata($cfg);                 // ISO/TS 12913-2 A.3, from the settings of this session's group
         $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,
             headphones_model, hearing_problems, config_version, config_snapshot, user_agent, access_code,

@@ -70,7 +70,7 @@ def rate(env, pid, item, ratings=None, wait=True):
     call(env, "play", "POST", {"participant_id": pid, "presentation_id": pres, "event": "ended", "at_ms": 2000})
     r = ratings or {k: 3 for k in KEYS}
     return call(env, "response", "POST", {"participant_id": pid, "presentation_id": pres, "ratings": r,
-                                          "language": "en", "rt_ms": 5000})
+                                          "noticed_sounds": ["birds"], "comfort": 4, "language": "en", "rt_ms": 5000})
 
 
 # ------------------------------------------------------------------ basics
@@ -146,7 +146,7 @@ def test_full_session(env):
         s, d = call(env, "response", "POST", {"participant_id": pid, "presentation_id": item["presentation_id"], "ratings": bad})
         assert s == 400, bad
     good = {k: i % 5 + 1 for i, k in enumerate(KEYS)}
-    s, d = call(env, "response", "POST", {"participant_id": pid, "presentation_id": item["presentation_id"], "ratings": good, "language": "en", "rt_ms": 4000})
+    s, d = call(env, "response", "POST", {"participant_id": pid, "presentation_id": item["presentation_id"], "ratings": good, "noticed_sounds": ["birds"], "comfort": 4, "language": "en", "rt_ms": 4000})
     assert s == 200 and d["done"] is False
     s, d = call(env, "response", "POST", {"participant_id": pid, "presentation_id": item["presentation_id"], "ratings": good})
     assert s == 409                                          # no second answer for the same presentation
@@ -198,7 +198,7 @@ def test_test_group_can_answer_without_listening(env):
     pid = start(env, code=TESTGRP)[1]["participant_id"]
     item = call(env, "next", pid=pid)[1]["item"]
     s, _ = call(env, "response", "POST", {"participant_id": pid, "presentation_id": item["presentation_id"],
-                                          "ratings": {k: 3 for k in KEYS}, "language": "en", "rt_ms": 100})
+                                          "ratings": {k: 3 for k in KEYS}, "noticed_sounds": ["birds"], "comfort": 4, "language": "en", "rt_ms": 100})
     assert s == 200
     # a normal group still has to listen
     cfg = call(env, "config", c=OPEN)[1]
