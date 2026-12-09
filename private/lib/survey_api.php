@@ -4,20 +4,11 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/legacy_example_survey.php';
-
 /** Public config payload for a survey module. */
 function survey_public_config(array $cfg, string $module): array {
     $mods = platform_modules($cfg['_private_dir']);
     $m = $mods[$module] ?? null;
     $info = $m['_survey'] ?? ['valid' => false, 'languages' => [], 'questions' => []];
-    $texts = is_array($cfg['_texts'] ?? null) ? $cfg['_texts'] : [];
-    if ($module === 'example_survey') {
-        $info = legacy_example_survey_info();
-        foreach (legacy_example_survey_texts() as $l => $lt) {
-            $texts[$l] = array_merge($lt, $texts[$l] ?? []);
-        }
-    }
     $studyLangs = paq_offered_languages($cfg);
     $validLangs = $info['languages'] ?? [];
     $langs = array_values(array_intersect($studyLangs, $validLangs));
@@ -53,7 +44,7 @@ function survey_public_config(array $cfg, string $module): array {
         'interviewer_enabled' => in_array('rgt', $cfg['_run_modules'] ?? [], true) && !empty($cfg['rgt']['interviewer_enabled']),
         'module_enabled' => platform_module_enabled($cfg, $module) && !empty($info['valid']),
         'questions' => $info['questions'] ?? [],
-        'texts' => $texts ?: new stdClass(),
+        'texts' => $cfg['_texts'] ?? new stdClass(),
         'soundwalk_mode' => paq_soundwalk_mode($cfg),
         'gps_enabled' => (paq_soundwalk_mode($cfg) === 'soundwalk' && !empty($cfg['soundwalk']['gps_enabled'])),
         'gps_accuracy_min_m' => (float)($cfg['soundwalk']['gps_accuracy_min_m'] ?? 50),
@@ -170,12 +161,8 @@ function survey_validate_answers(array $questions, array $given): array {
 /** Handle one API request for a survey module. */
 function survey_serve(array $cfg, PDO $pdo, string $route, string $method, string $module, string $audioDir = ''): void {
     $mods = platform_modules($cfg['_private_dir']);
-    if ($module === 'example_survey') {
-        $info = legacy_example_survey_info();
-    } else {
-        $m = $mods[$module] ?? null;
-        $info = $m['_survey'] ?? ['valid' => false, 'questions' => []];
-    }
+    $m = $mods[$module] ?? null;
+    $info = $m['_survey'] ?? ['valid' => false, 'questions' => []];
     if (!$info['valid'] && !in_array($route, ['config', 'health'], true)) fail(503, 'module_invalid');
 
     switch ("$method $route") {
