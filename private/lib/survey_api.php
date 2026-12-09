@@ -232,7 +232,7 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
         $personId = (string)($p['person_id'] ?? '');
         if ($p['finished_at'] === null && $personId !== '') {
             $doneMods = platform_done_modules($pdo, $personId);
-            $rawMods = platform_run_modules_raw($cfg);
+            $rawMods = platform_run_modules_raw($cfg, true);
             $isPreDeployFollowUp = ($module === 'example_survey' && $personId !== $p['participant_id'])
                 || ($module !== 'example_survey' && in_array('example_survey', $rawMods, true) && !isset($doneMods['example_survey']));
             if ($isPreDeployFollowUp) {
@@ -260,12 +260,33 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
         out(['ok' => true]);
 
     case 'POST session':
-        if (!platform_module_enabled($cfg, $module)) fail(403, 'module_disabled');
         $b = body();
         $rawCode = trim((string)($b['access_code'] ?? ''));
         $code = $rawCode !== '' ? paq_normalise_code($rawCode) : null;
         $person = isset($b['person_id']) && is_string($b['person_id']) && $b['person_id'] !== ''
             ? follow_up_person($pdo, $b, $code) : null;
+        if (!platform_module_enabled($cfg, $module)) {
+            $allowFollowUp = false;
+            if ($person !== null && $module === 'example_survey') {
+                foreach (['participants', 'rgt_participants'] as $tbl) {
+                    try {
+                        $stSnap = $pdo->prepare("SELECT config_snapshot FROM $tbl WHERE person_id = ? LIMIT 1");
+                        $stSnap->execute([$person]);
+                        $snap = json_decode((string)$stSnap->fetchColumn(), true);
+                        if (is_array($snap) && empty($snap['_context_before_sounds']) && in_array($module, (array)($snap['modules']['enabled'] ?? []), true)) {
+                            $allowFollowUp = true;
+                            break;
+                        }
+                    } catch (Throwable $e) {}
+                }
+                if (!$allowFollowUp && in_array($module, (array)($cfg['modules']['enabled'] ?? []), true)) {
+                    $stPrev = $pdo->prepare('SELECT 1 FROM survey_sessions WHERE person_id = ? LIMIT 1');
+                    $stPrev->execute([$person]);
+                    if ($stPrev->fetchColumn()) $allowFollowUp = true;
+                }
+            }
+            if (!$allowFollowUp) fail(403, 'module_disabled');
+        }
         $extId = external_id($pdo, $cfg, $b, $person);
         if ($person === null) {
             if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');

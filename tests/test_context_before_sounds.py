@@ -15,7 +15,7 @@ from test_questionnaires import admin, assign_clips, call, csrf_token, set_setti
 
 
 def test_example_survey_always_first_and_standalone_even_with_clips(env):
-    """example_survey runs once before PAQ/RGT regardless of configured order or clip_use rows."""
+    """Retired example_survey is excluded from new sessions even if listed in modules.enabled or clip_use."""
     assign_clips(env, "example_survey", [1, 2])
     for i in range(1, 5):
         with sqlite3.connect(env["db"]) as c:
@@ -26,32 +26,12 @@ def test_example_survey_always_first_and_standalone_even_with_clips(env):
 
     s, cfg = call(env, "config")
     assert s == 200
-    assert cfg["modules"] == ["example_survey", "rgt", "paq"]
+    assert cfg["modules"] == ["rgt", "paq"]
 
     s, sess = call(env, "session", "POST", {
         "module": "example_survey", "language": "en", "access_code": "TSTGCODE",
     })
-    assert s == 200, sess
-    assert sess["volume_url"] is None
-    assert [q["id"] for q in sess["questions"]] == ["visit_purpose", "noticed_sounds", "comfort", "notes"]
-
-    pid = sess["participant_id"]
-    s, nxt = call(env, f"next&pid={pid}")
-    assert s == 200 and not nxt["done"]
-    assert nxt["item"]["standalone"] is True
-    assert nxt["item"]["n_total"] == 1
-
-    s, resp = call(env, "response", "POST", {
-        "participant_id": pid,
-        "presentation_id": None,
-        "answers": {"visit_purpose": "walk", "noticed_sounds": ["birds"], "comfort": 4, "notes": "pre-sound"},
-    })
-    assert s == 200 and resp["done"] is True
-
-    op = admin(env)
-    csv_txt = op.open(f"{env['url']}/report.php?download=survey&module=example_survey&include_test=1").read().decode("utf-8-sig")
-    rows = [r for r in csv.DictReader(io.StringIO(csv_txt)) if r["participant_id"] == pid]
-    assert len(rows) == 1 and rows[0]["visit_purpose"] == "walk" and rows[0]["notes"] == "pre-sound"
+    assert s in (400, 403), sess
 
 
 def test_other_survey_module_keeps_order_and_clips(env):
@@ -147,40 +127,29 @@ def test_browser_clip_and_soundwalk_order_calibration_and_resume(env):
         page.check("#consent")
         page.click("#go")
 
-        # 1. example_survey appears FIRST with no audio player and no volume calibration
-        page.wait_for_selector("#survey-form")
-        assert page.locator(".player").count() == 0
-
-        # Reload mid-example_survey -> Resume returns to #survey-form
-        page.reload()
-        page.wait_for_selector("#yes")
-        page.click("#yes")
-        page.wait_for_selector("#survey-form")
-
-        page.click("input[name='sq_visit_purpose'][value='walk']")
-        page.click("input[name='sq_noticed_sounds'][value='birds']")
-        page.click("input[name='sq_comfort'][value='4']")
-        page.click("#submit")
-
-        # 2. Part transition -> PAQ volume calibration sound MUST still appear before PAQ clips
-        page.wait_for_selector(".panel.part #go")
-        page.click(".panel.part #go")
-        page.wait_for_selector("#play")  # Volume calibration screen!
+        # 1. Volume calibration sound appears before PAQ clips (no standalone example_survey)
+        page.wait_for_selector("#play")
         page.click("#play")
         page.wait_for_selector("#go:not([disabled])")
         page.click("#go")
 
-        # PAQ instructions -> rating
+        # PAQ instructions -> rating (with reload resume)
         page.wait_for_selector("#go")
         page.click("#go")
         page.wait_for_selector("#paq")
+        page.reload()
+        page.wait_for_selector("#yes")
+        page.click("#yes")
+        page.wait_for_selector("#paq")
         for k in ["pleasant", "chaotic", "vibrant", "uneventful", "calm", "annoying", "eventful", "monotonous"]:
             page.check(f"input[name='{k}'][value='4']")
+        page.check("input[name='paq_noticed_sounds'][value='birds']")
+        page.check("input[name='paq_comfort'][value='4']")
         page.click("#submit")
         page.wait_for_function("document.body.innerText.includes('Thank you')")
         browser.close()
 
-    # Soundwalk mode: example_survey runs once before PAQ with no audio player/volume
+    # Soundwalk mode: PAQ runs with location card and no audio player/volume
     set_setting(env, "soundwalk.mode", "soundwalk")
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -189,41 +158,34 @@ def test_browser_clip_and_soundwalk_order_calibration_and_resume(env):
         page.wait_for_selector("#consent")
         page.check("#consent")
         page.click("#go")
-        page.wait_for_selector("#survey-form")
-        assert page.locator(".player").count() == 0
-        page.click("input[name='sq_visit_purpose'][value='rest']")
-        page.click("input[name='sq_noticed_sounds'][value='water']")
-        page.click("input[name='sq_comfort'][value='5']")
-        page.click("#submit")
-        page.wait_for_selector(".panel.part #go")
-        page.click(".panel.part #go")
         page.wait_for_selector("#go")
         page.click("#go")
         page.wait_for_selector(".location-card")
+        assert page.locator(".player").count() == 0
         browser.close()
 
 
 def test_demographics_first_example_second_and_remaining_order(env):
-    """Demographics first if selected, example_survey second if selected, remaining modules in configured relative order."""
-    # 1. Configurable relative order of remaining modules with example_survey always first in runModules
+    """Demographics first if selected, listening_situation second if selected, active modules in configured relative order."""
+    # 1. Configurable relative order of active modules (retired example_survey excluded)
     for i in range(1, 5):
         with sqlite3.connect(env["db"]) as c:
             c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'rgt')", (i,))
     set_setting(env, "modules.enabled", ["rgt", "custom_clip_survey", "paq", "example_survey"])
     s, cfg = call(env, "config")
-    assert s == 200 and cfg["modules"] == ["example_survey", "rgt", "custom_clip_survey", "paq"]
+    assert s == 200 and cfg["modules"] == ["rgt", "custom_clip_survey", "paq"]
 
     set_setting(env, "modules.enabled", ["paq", "rgt", "custom_clip_survey", "example_survey"])
     s, cfg2 = call(env, "config")
-    assert s == 200 and cfg2["modules"] == ["example_survey", "paq", "rgt", "custom_clip_survey"]
+    assert s == 200 and cfg2["modules"] == ["paq", "rgt", "custom_clip_survey"]
 
-    # 2. Browser: both demographics=True and example_survey enabled -> Demographics FIRST, example_survey SECOND, PAQ after
-    set_setting(env, "modules.enabled", ["paq", "example_survey"])
+    # 2. Browser: demographics=True and listening_situation=True -> Demographics FIRST, Listening situation (+visit_purpose) SECOND, PAQ after
+    set_setting(env, "modules.enabled", ["paq"])
     set_setting(env, "soundwalk.mode", "soundwalk")
     set_setting(env, "stimuli.clips_per_participant", 1)
     set_setting(env, "attention.enabled", False)
     set_setting(env, "interface.demographics", True)
-    set_setting(env, "interface.listening_situation", False)
+    set_setting(env, "interface.listening_situation", True)
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -240,24 +202,22 @@ def test_demographics_first_example_second_and_remaining_order(env):
                 page.locator(f"input[name='{nm}']").last.check()
         page.click("#go")
 
-        # SECOND: Short Context Questionnaire (example_survey), before any soundwalk place
-        page.wait_for_selector("#survey-form")
-        assert page.locator(".location-card").count() == 0
-        page.click("input[name='sq_visit_purpose'][value='walk']")
-        page.click("input[name='sq_noticed_sounds'][value='birds']")
-        page.click("input[name='sq_comfort'][value='4']")
-        page.click("#submit")
+        # SECOND: Listening situation with visit_purpose
+        page.wait_for_selector("input[name='device']")
+        page.click("input[name='device'][value='headphones']")
+        page.click("input[name='env'][value='quiet']")
+        page.click("input[name='visit_purpose'][value='walk']")
+        page.click("#go")
 
         # THIRD: PAQ soundwalk place
-        page.wait_for_selector(".panel.part #go")
-        page.click(".panel.part #go")
         page.wait_for_selector("#go")
         page.click("#go")
         page.wait_for_selector(".location-card")
+        assert page.locator("#survey-form").count() == 0
         browser.close()
 
-    # 3. Demographics=True alone (example_survey unselected) -> Demographics FIRST, then PAQ directly
-    set_setting(env, "modules.enabled", ["paq"])
+    # 3. Demographics=True alone (listening_situation=False) -> Demographics FIRST, then PAQ directly
+    set_setting(env, "interface.listening_situation", False)
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
@@ -323,6 +283,8 @@ def test_browser_in_progress_multimodule_reload_and_completion_at_deployment(env
         page.wait_for_selector("#paq")
         for k in ["pleasant", "chaotic", "vibrant", "uneventful", "calm", "annoying", "eventful", "monotonous"]:
             page.check(f"input[name='{k}'][value='4']")
+        page.check("input[name='paq_noticed_sounds'][value='birds']")
+        page.check("input[name='paq_comfort'][value='4']")
         page.click("#submit")
         # Must advance to example_survey instead of skipping it!
         page.wait_for_selector(".panel.part #go")

@@ -186,7 +186,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
         if ($p['finished_at'] === null && is_array($snap) && empty($snap['_context_before_sounds'])) {
             $snap['_private_dir'] = $cfg['_private_dir'];
             $done = platform_done_modules($pdo, (string)($p['person_id'] ?? ''));
-            $rem = array_values(array_filter(platform_run_modules_raw($snap), fn($m) => $m === 'rgt' || !isset($done[$m])));
+            $rem = array_values(array_filter(platform_run_modules_raw($snap, true), fn($m) => $m === 'rgt' || !isset($done[$m])));
             if ($rem) $state['session_modules'] = $rem;
         }
         out($state);

@@ -167,6 +167,8 @@ def test_soundwalk_mode_paq_no_volume_no_play_events_forced_iso_and_gps(env):
         "participant_id": pid,
         "presentation_id": nxt["presentation_id"],
         "ratings": ratings,
+        "noticed_sounds": ["birds"],
+        "comfort": 4,
         "language": "en",
         "rt_ms": 1100,
         "gps": {"latitude": 49.8988, "longitude": 10.9028, "accuracy_m": 15.0, "timestamp": "2026-01-01T10:00:00Z"},
@@ -179,6 +181,8 @@ def test_soundwalk_mode_paq_no_volume_no_play_events_forced_iso_and_gps(env):
         "participant_id": pid,
         "presentation_id": nxt2["presentation_id"],
         "ratings": ratings,
+        "noticed_sounds": ["birds"],
+        "comfort": 4,
         "language": "en",
         "rt_ms": 950,
         "gps": {"latitude": 49.9, "longitude": 10.9, "accuracy_m": 150.0, "timestamp": "2026-01-01T10:01:00Z"},
@@ -204,24 +208,56 @@ def test_soundwalk_mode_paq_no_volume_no_play_events_forced_iso_and_gps(env):
 
 
 def test_survey_module_works_without_recordings_and_exports_gps(env):
-    # Enable example_survey in admin WITHOUT any clips assigned to it
-    sql(env, "DELETE FROM clip_use WHERE module_id = 'example_survey'")
+    # Enable a standalone survey module in admin WITHOUT any clips assigned to it
+    mod_dir = env["priv"] / "modules" / "custom_sw_survey"
+    (mod_dir / "texts").mkdir(parents=True, exist_ok=True)
+    (mod_dir / "module.json").write_text(json.dumps({
+        "id": "custom_sw_survey",
+        "name": "Custom Soundwalk Survey",
+        "short_name": "CustomSW",
+        "kind": "survey",
+        "status": "ready",
+        "default_enabled": False,
+        "order": 35,
+        "content": ["texts"],
+        "questions": [
+            {"id": "visit_purpose", "type": "single", "required": True, "options": ["walk", "other"]},
+            {"id": "noticed_sounds", "type": "multiple", "required": True, "options": ["birds", "water"]},
+            {"id": "comfort", "type": "scale", "required": True, "points": 5},
+            {"id": "notes", "type": "text", "required": False, "multiline": True, "max_length": 500},
+        ],
+    }), encoding="utf-8")
+    (mod_dir / "texts" / "en.json").write_text(json.dumps({
+        "custom_sw_survey_title": "Custom SW",
+        "custom_sw_survey_intro": "Intro",
+        "custom_sw_survey_q_visit_purpose": "Purpose?",
+        "custom_sw_survey_q_visit_purpose_walk": "Walk",
+        "custom_sw_survey_q_visit_purpose_other": "Other",
+        "custom_sw_survey_q_noticed_sounds": "Sounds?",
+        "custom_sw_survey_q_noticed_sounds_birds": "Birds",
+        "custom_sw_survey_q_noticed_sounds_water": "Water",
+        "custom_sw_survey_q_comfort": "Comfort?",
+        "custom_sw_survey_q_comfort_low": "Low",
+        "custom_sw_survey_q_comfort_high": "High",
+        "custom_sw_survey_q_notes": "Notes",
+    }), encoding="utf-8")
+    sql(env, "DELETE FROM clip_use WHERE module_id = 'custom_sw_survey'")
     op = admin_opener(env)
     _, mod_page = admin_get(op, env, "/admin.php?tab=modules")
     csrf = csrf_of(mod_page)
     st, saved = admin_post(op, env, "/admin.php?tab=modules", {
         "csrf": csrf,
         "action": "save_modules",
-        "modules[]": ["example_survey"],
-        "order[example_survey]": "1",
+        "modules[]": ["custom_sw_survey"],
+        "order[custom_sw_survey]": "1",
     })
     assert st == 200
-    assert "Modules saved: example_survey" in saved
+    assert "Modules saved: custom_sw_survey" in saved
 
     set_setting(env, "soundwalk.mode", "soundwalk")
     set_setting(env, "soundwalk.gps_enabled", True)
 
-    res = start_session(env, "example_survey")
+    res = start_session(env, "custom_sw_survey")
     pid = res["participant_id"]
     assert res["volume_url"] is None
     assert res["soundwalk_mode"] == "soundwalk"
@@ -246,7 +282,7 @@ def test_survey_module_works_without_recordings_and_exports_gps(env):
     assert rr["done"] is True
 
     # Verify wide and long survey CSVs include GPS and environment_source=real, study_type=field
-    _, s_csv = admin_get(op, env, "/report.php?download=survey&module=example_survey&include_test=1")
+    _, s_csv = admin_get(op, env, "/report.php?download=survey&module=custom_sw_survey&include_test=1")
     s_rows = [r for r in csv.DictReader(io.StringIO(s_csv)) if r["participant_id"] == pid]
     assert len(s_rows) == 1
     assert s_rows[0]["environment_source"] == "real"
@@ -310,7 +346,7 @@ def test_open_access_rejects_invalid_expired_exhausted_codes_and_allows_anonymou
         s1, r1 = call(env, "session", "POST", {"language": "en", "access_code": "ONCE-CODE", "module": "paq"})
         assert s1 == 200, r1
 
-        for mod in ["paq", "rgt", "example_survey"]:
+        for mod in ["paq", "rgt"]:
             set_setting(env, "modules.enabled", [mod])
             # 1. Legitimate anonymous session (no access_code) succeeds with NULL access_code
             sa, ra = call(env, "session", "POST", {"language": "en", "module": mod})

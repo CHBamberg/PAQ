@@ -147,20 +147,20 @@ function platform_settings_defs(string $privateDir): array {
     return $defs;
 }
 
-/** Ids of the enabled modules (admin setting, else the manifests' default). Only "ready" modules can run. */
-function platform_enabled_modules(array $cfg): array {
+/** Ids of the enabled modules (admin setting, else the manifests' default). Only "ready" modules can run (or "retired" when resolving legacy in-progress sessions). */
+function platform_enabled_modules(array $cfg, bool $allowRetired = false): array {
     $mods = platform_modules($cfg['_private_dir']);
     $on = $cfg['modules']['enabled'] ?? null;
     if (!is_array($on)) $on = array_keys(array_filter($mods, fn($m) => $m['default_enabled']));
-    return array_values(array_filter($on, fn($id) => isset($mods[$id]) && $mods[$id]['status'] === 'ready'));
+    return array_values(array_filter($on, fn($id) => isset($mods[$id]) && ($mods[$id]['status'] === 'ready' || ($allowRetired && $mods[$id]['status'] === 'retired'))));
 }
 
 /** The modules a link runs, one after the other: the enabled block modules in the saved order (the group's order).
  *  Modules of kind "clip_step" (interview) are no blocks of their own: they run on the clip pages of another module. */
 /** Enabled block modules in their configured order (without reordering example_survey). */
-function platform_run_modules_raw(array $cfg): array {
+function platform_run_modules_raw(array $cfg, bool $allowRetired = false): array {
     $mods = platform_modules($cfg['_private_dir']);
-    return array_values(array_filter(platform_enabled_modules($cfg),
+    return array_values(array_filter(platform_enabled_modules($cfg, $allowRetired),
         fn($id) => $id !== 'core' && ($mods[$id]['kind'] ?? 'block') !== 'clip_step'));
 }
 

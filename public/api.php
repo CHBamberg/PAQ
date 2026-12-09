@@ -216,7 +216,7 @@ $module = $runModules[0] ?? 'paq';
 if ($pidModule !== null) $module = $pidModule;
 elseif ($route === 'config' && isset($_GET['module'])) $module = (string)$_GET['module'];
 elseif ($method === 'POST' && $route === 'session' && isset($raw['module'])) $module = (string)$raw['module'];
-if ($runModules && !in_array($module, $runModules, true) && $pidModule === null && !($route === 'config' && $module === 'example_survey')) fail(400, 'module not available');
+if ($runModules && !in_array($module, $runModules, true) && $pidModule === null && !($route === 'config' && $module === 'example_survey') && !($method === 'POST' && $route === 'session' && $module === 'example_survey' && !empty($raw['person_id']))) fail(400, 'module not available');
 if ($route === 'texts' && $method === 'GET') {
     out(platform_module_texts($cfg['_private_dir'], null, paq_offered_languages($cfg)));
 }
@@ -356,7 +356,7 @@ case 'GET state':
     if (is_array($snap) && isset($snap['stimuli'], $snap['study'], $snap['paq']) && empty($snap['_context_before_sounds'])) {
         $snap['_private_dir'] = $privateDir;
         $done = platform_done_modules($pdo, (string)($p['person_id'] ?? ''));
-        $rem = array_values(array_filter(platform_run_modules_raw($snap), fn($m) => $m === 'paq' || !isset($done[$m])));
+        $rem = array_values(array_filter(platform_run_modules_raw($snap, true), fn($m) => $m === 'paq' || !isset($done[$m])));
         if ($rem) $state['session_modules'] = $rem;
     }
     out($state);
