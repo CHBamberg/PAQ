@@ -311,6 +311,7 @@ case 'POST session':
             paq_rollback($pdo); fail(503, 'no_clips');
         }
         $snapshot = $cfg; unset($snapshot['_private_dir']);
+        $snapshot['_context_before_sounds'] = true;
         $iso = paq_iso_metadata($cfg);                 // ISO/TS 12913-2 A.3, from the settings of this session's group
         $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,
             headphones_model, hearing_problems, config_version, config_snapshot, user_agent, access_code,
@@ -344,8 +345,14 @@ case 'POST session':
 
 case 'GET state':
     $p = participant($pdo, (string)($_GET['pid'] ?? ''));
-    out(['module' => 'paq', 'access_code' => (string)($p['access_code'] ?? ''), 'language' => $p['language'],
-         'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']]);
+    $state = ['module' => 'paq', 'access_code' => (string)($p['access_code'] ?? ''), 'language' => $p['language'],
+              'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']];
+    $snap = json_decode((string)($p['config_snapshot'] ?? ''), true);
+    if (is_array($snap) && isset($snap['stimuli'], $snap['study'], $snap['paq']) && empty($snap['_context_before_sounds'])) {
+        $snap['_private_dir'] = $privateDir;
+        $state['session_modules'] = platform_run_modules_raw($snap);
+    }
+    out($state);
 
 case 'GET next':
     $p = participant($pdo, (string)($_GET['pid'] ?? ''));

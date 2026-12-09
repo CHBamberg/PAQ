@@ -157,10 +157,15 @@ function platform_enabled_modules(array $cfg): array {
 
 /** The modules a link runs, one after the other: the enabled block modules in the saved order (the group's order).
  *  Modules of kind "clip_step" (interview) are no blocks of their own: they run on the clip pages of another module. */
-function platform_run_modules(array $cfg): array {
+/** Enabled block modules in their configured order (without reordering example_survey). */
+function platform_run_modules_raw(array $cfg): array {
     $mods = platform_modules($cfg['_private_dir']);
-    $run = array_values(array_filter(platform_enabled_modules($cfg),
+    return array_values(array_filter(platform_enabled_modules($cfg),
         fn($id) => $id !== 'core' && ($mods[$id]['kind'] ?? 'block') !== 'clip_step'));
+}
+
+function platform_run_modules(array $cfg): array {
+    $run = platform_run_modules_raw($cfg);
     // Short Context Questionnaire (example_survey) always runs once before any sound-bearing module,
     // even if prior study/group settings list it after PAQ or RGT.
     $idx = array_search('example_survey', $run, true);

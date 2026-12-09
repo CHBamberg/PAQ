@@ -370,6 +370,9 @@ async function init() {
         } else if (st.module && st.module !== S.module) {
           await useModule(st.module);   // the person was in a later module
         }
+        if (Array.isArray(st.session_modules) && st.session_modules.length) {
+          S.modules = st.session_modules;
+        }
         return showResume(saved);
       }
     } catch { /* unknown participant: start again */ }

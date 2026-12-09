@@ -228,7 +228,23 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
 
     case 'GET state':
         $p = survey_session($pdo, (string)($_GET['pid'] ?? ''), $module);
-        out(['finished' => $p['finished_at'] !== null, 'access_code' => $p['access_code'], 'module' => $module]);
+        $state = ['finished' => $p['finished_at'] !== null, 'access_code' => $p['access_code'], 'module' => $module];
+        $personId = (string)($p['person_id'] ?? '');
+        if ($p['finished_at'] === null && $personId !== '' && $personId !== $p['participant_id']) {
+            $doneMods = [];
+            foreach (['participants' => 'paq', 'rgt_participants' => 'rgt'] as $tbl => $mid) {
+                try {
+                    $st = $pdo->prepare("SELECT 1 FROM $tbl WHERE person_id = ? AND finished_at IS NOT NULL LIMIT 1");
+                    $st->execute([$personId]);
+                    if ($st->fetchColumn()) $doneMods[$mid] = true;
+                } catch (Throwable $e) {}
+            }
+            if ($doneMods) {
+                $rem = array_values(array_filter($cfg['_run_modules'] ?? [$module], fn($m) => $m === $module || !isset($doneMods[$m])));
+                if ($rem) $state['session_modules'] = $rem;
+            }
+        }
+        out($state);
 
     case 'GET next':
         $p = survey_session($pdo, (string)($_GET['pid'] ?? ''), $module);

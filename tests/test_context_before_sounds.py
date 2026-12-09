@@ -277,3 +277,94 @@ def test_demographics_first_example_second_and_remaining_order(env):
         page.wait_for_selector(".location-card")
         assert page.locator("#survey-form").count() == 0
         browser.close()
+
+
+def test_browser_in_progress_multimodule_reload_and_completion_at_deployment(env):
+    """Browser regression: pre-deployment [paq, example_survey] mid-PAQ reload still runs example_survey, and mid-example_survey follow-up does not start a second PAQ."""
+    set_setting(env, "modules.enabled", ["paq", "example_survey"])
+    set_setting(env, "soundwalk.mode", "soundwalk")
+    set_setting(env, "stimuli.clips_per_participant", 1)
+    set_setting(env, "attention.enabled", False)
+    set_setting(env, "interface.demographics", False)
+    set_setting(env, "interface.listening_situation", False)
+
+    # Scenario A: mid-PAQ session created before deployment (config_snapshot has [paq, example_survey], no _context_before_sounds)
+    pid_a = "P-PREDEPLOY-PAQ"
+    snap_a = json.dumps({
+        "study": {"config_version": "1", "languages": ["en", "de"], "default_language": "en",
+                  "environment_source": "real", "environment_indoor": "outdoor", "study_type": "field"},
+        "stimuli": {"clips_per_participant": 1, "randomise_order": False, "require_full_play": False, "clip_duration_s": 2, "volume_seconds": 1},
+        "paq": {"response_format": "items", "item_order": "fixed"},
+        "soundwalk": {"mode": "soundwalk", "gps_enabled": False, "gps_accuracy_min_m": 50},
+        "attention": {"enabled": False, "n_repeats": 0, "min_gap": 1},
+        "modules": {"enabled": ["paq", "example_survey"]},
+    })
+    with sqlite3.connect(env["db"]) as c:
+        c.execute(
+            "INSERT INTO participants (participant_id, person_id, access_code, language, started_at, config_version, config_snapshot) "
+            "VALUES (?, ?, 'TSTGCODE', 'en', '2026-01-01T00:00:00Z', '1', ?)",
+            (pid_a, pid_a, snap_a),
+        )
+        c.execute(
+            "INSERT INTO presentations (participant_id, order_index, clip_id, is_repeat, item_order) "
+            "VALUES (?, 1, 1, 0, ?)",
+            (pid_a, json.dumps(["pleasant", "chaotic", "vibrant", "uneventful", "calm", "annoying", "eventful", "monotonous"])),
+        )
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"{env['url']}/?c=TSTGCODE&lang=en")
+        page.wait_for_selector("#consent")
+        page.evaluate(f"localStorage.setItem('paq_pid', {json.dumps(pid_a)}); localStorage.setItem('paq_person', {json.dumps(pid_a)});")
+        page.reload()
+        page.wait_for_selector("#yes")
+        page.click("#yes")
+        page.wait_for_selector("#paq")
+        for k in ["pleasant", "chaotic", "vibrant", "uneventful", "calm", "annoying", "eventful", "monotonous"]:
+            page.check(f"input[name='{k}'][value='4']")
+        page.click("#submit")
+        # Must advance to example_survey instead of skipping it!
+        page.wait_for_selector(".panel.part #go")
+        page.click(".panel.part #go")
+        page.wait_for_selector("#survey-form")
+        page.click("input[name='sq_visit_purpose'][value='walk']")
+        page.click("input[name='sq_noticed_sounds'][value='birds']")
+        page.click("input[name='sq_comfort'][value='4']")
+        page.click("#submit")
+        page.wait_for_function("document.body.innerText.includes('Thank you')")
+        browser.close()
+
+    # Scenario B: mid-example_survey follow-up after PAQ already finished before deployment
+    pid_b_paq = "P-PREDEPLOY-PAQ-DONE"
+    pid_b_surv = "P-PREDEPLOY-SURV-MID"
+    with sqlite3.connect(env["db"]) as c:
+        c.execute(
+            "INSERT INTO participants (participant_id, person_id, access_code, language, started_at, finished_at, stop_reason, config_version, config_snapshot) "
+            "VALUES (?, ?, 'TSTGCODE', 'en', '2026-01-01T00:00:00Z', '2026-01-01T00:05:00Z', 'completed', '1', '{}')",
+            (pid_b_paq, pid_b_paq),
+        )
+        c.execute(
+            "INSERT INTO survey_sessions (participant_id, module_id, person_id, access_code, language, started_at, config_version) "
+            "VALUES (?, 'example_survey', ?, 'TSTGCODE', 'en', '2026-01-01T00:06:00Z', '1')",
+            (pid_b_surv, pid_b_paq),
+        )
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"{env['url']}/?c=TSTGCODE&lang=en")
+        page.wait_for_selector("#consent")
+        page.evaluate(f"localStorage.setItem('paq_pid', {json.dumps(pid_b_surv)}); localStorage.setItem('paq_person', {json.dumps(pid_b_paq)});")
+        page.reload()
+        page.wait_for_selector("#yes")
+        page.click("#yes")
+        page.wait_for_selector("#survey-form")
+        page.click("input[name='sq_visit_purpose'][value='rest']")
+        page.click("input[name='sq_noticed_sounds'][value='water']")
+        page.click("input[name='sq_comfort'][value='5']")
+        page.click("#submit")
+        # Must finish directly without triggering a second PAQ!
+        page.wait_for_function("document.body.innerText.includes('Thank you')")
+        assert page.locator("#paq").count() == 0
+        browser.close()

@@ -132,7 +132,7 @@ function adm_survey_clip_error(PDO $pdo, array $cfg, array $mods, array $on, ?st
 
 /** Note shown when the interview is ticked without the PAQ module (the interview runs on the PAQ clip pages). */
 function adm_modules_help(): string {
-    return '<p class="help">If several modules are ticked, participants do them one after the other in the order of the position numbers (smaller first). The <b>interview</b>, <b>PRSS-SF</b> and <b>ROS</b> are no blocks of their own: they appear on the page of each PAQ clip (the player stays), in the order of the position numbers, relative to the PAQ rating and to each other. They need the PAQ module. Consent, questions about the person, listening situation and volume are asked once.</p>';
+    return '<p class="help">If several modules are ticked, participants do them one after the other in the order of the position numbers (smaller first). The <b>Example Questionnaire</b> always runs once before any sound-bearing module. The <b>interview</b>, <b>PRSS-SF</b> and <b>ROS</b> are no blocks of their own: they appear on the page of each PAQ clip (the player stays), in the order of the position numbers, relative to the PAQ rating and to each other. They need the PAQ module. Consent, questions about the person, listening situation and volume are asked once.</p>';
 }
 
 function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
