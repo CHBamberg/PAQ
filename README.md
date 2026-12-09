@@ -15,7 +15,7 @@ Modules are enabled, ordered, and configured in **Admin > Modules** (or per grou
   - `items` (default): eight 5-point agreement items (`pleasant`, `vibrant`, `eventful`, `chaotic`, `annoying`, `monotonous`, `uneventful`, `calm`).
   - `circumplex`: single 2D point placement (`ISOPleasant` × `ISOEventful` in `[-1, 1]`) on an accessible SVG square (mouse, touch, keyboard).
 - **Repertory grid (`rgt`)** — triadic elicitation of personal constructs (listen to 3 recordings, choose the odd one out, name similarity/contrast poles), optional `&mode=interviewer`, stopping rules, and text/MiniLM embedding repetition check (`python3 scripts/fetch_assets.py` for the local embedding model).
-- **Generic questionnaires (`kind: "survey"`, e.g. `example_survey`)** — researcher-defined JSON questionnaires (`private/modules/<id>/module.json` + `texts/en.json` + optional `texts/<lang>.json`). Questionnaires are recording-based: participants listen to each assigned recording and submit answers (`text`, `single`, `multiple`, `scale`) per recording. English is mandatory; additional valid/complete language files are offered automatically.
+- **Generic questionnaires (`kind: "survey"`, e.g. `example_survey`)** — researcher-defined JSON questionnaires (`private/modules/<id>/module.json` + `texts/en.json` + optional `texts/<lang>.json`). The built-in **Short Context Questionnaire (`example_survey`)** preserves its original four questions (`visit_purpose`, `noticed_sounds`, `comfort`, `notes`) and runs **once before any sound/clip or soundwalk place** (even if listed after `paq` or `rgt` in module settings). Custom `survey` modules with `"clips"` in `content` run per assigned recording in their configured relative order. English is mandatory; additional valid/complete language files are offered automatically.
 - **Clip-step modules** (run alongside each PAQ recording in the saved step order):
   - **Interview (`interview`)** — researcher-led interview prompt between/around PAQ ratings (`interview_s` exported).
   - **PRSS-SF (`prss`)** — 5-item Perceived Restorativeness Soundscape Scale (7-point, subscale & total scores exported).
@@ -25,11 +25,12 @@ Modules are enabled, ordered, and configured in **Admin > Modules** (or per grou
 ## What participants do
 
 1. **Consent** (plus optional participant identifier `interface.participant_id`: `off`, `ask`, or `url`).
-2. **Demographics & ISO Annex A.2** — standard demographics plus `site_relation` (`resident`/`visitor`/`na`) and `participant_type` (`lay`/`expert`/`na`), required by default (`interface.annex_a2_required`). Required fields are marked with `*`.
-3. **Listening situation** — device (`headphones`/`speakers`) and surroundings (`quiet`/`some_noise`/`noisy`) required; headphone model and hearing notes optional.
-4. **Volume check & instructions** (volume check shown when PAQ or RGT is in the run).
-5. **Module blocks** — a full-width **progress bar** below the header advances per completed recording (or module block). Playback enforcement checks that recordings are played to the end (`min_play_fraction`), optional pause-on-blur, and attention-check repeats (`[attention]`). Sessions can be resumed after reload (`localStorage`).
-6. **End page** with optional credits (`public/credits.html`).
+2. **Demographics & ISO Annex A.2** (if `interface.demographics` is enabled) — runs first; standard demographics plus `site_relation` (`resident`/`visitor`/`na`) and `participant_type` (`lay`/`expert`/`na`), required by default (`interface.annex_a2_required`). Required fields are marked with `*`.
+3. **Listening situation** (if `interface.listening_situation` is enabled) — pre-session intake for playback device (`headphones`/`speakers`), surroundings (`quiet`/`some_noise`/`noisy`), optional headphone model, and hearing notes.
+4. **Short Context Questionnaire (`example_survey`)** (if enabled) — runs once before any sound/clip or soundwalk place (no audio player or calibration sound), preserving its four original questions.
+5. **Volume check & instructions** — calibration sound runs after `example_survey` and before the first sound-bearing module (`paq` or `rgt`) in clip mode (skipped in soundwalk mode).
+6. **Other selected modules** (`paq`, `rgt`, custom `survey` modules) — run in the researcher-configured relative order; a full-width **progress bar** below the header advances per completed recording (or module block). Playback enforcement checks that recordings are played to the end (`min_play_fraction`), optional pause-on-blur, and attention-check repeats (`[attention]`). Sessions can be resumed after reload (`localStorage`).
+7. **End page** with optional credits (`public/credits.html`).
 
 - **Languages:** German and English out of the box, switchable at any time; core, PAQ, and survey modules use file-based texts (`private/modules/<id>/texts/<lang>.json`) with online overrides in Admin.
 - **ISO/TS 12913-2 metadata:** `study.environment_source` (`real`/`recorded`/`virtual`), `study.environment_indoor` (`unspecified`/`indoor`/`outdoor`), and `study.study_type` (`field`/`laboratory`) are stored per session from the group's effective settings.
