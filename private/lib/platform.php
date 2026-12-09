@@ -159,8 +159,16 @@ function platform_enabled_modules(array $cfg): array {
  *  Modules of kind "clip_step" (interview) are no blocks of their own: they run on the clip pages of another module. */
 function platform_run_modules(array $cfg): array {
     $mods = platform_modules($cfg['_private_dir']);
-    return array_values(array_filter(platform_enabled_modules($cfg),
+    $run = array_values(array_filter(platform_enabled_modules($cfg),
         fn($id) => $id !== 'core' && ($mods[$id]['kind'] ?? 'block') !== 'clip_step'));
+    // Short Context Questionnaire (example_survey) always runs once before any sound-bearing module,
+    // even if prior study/group settings list it after PAQ or RGT.
+    $idx = array_search('example_survey', $run, true);
+    if ($idx !== false && $idx > 0) {
+        array_splice($run, $idx, 1);
+        array_unshift($run, 'example_survey');
+    }
+    return $run;
 }
 
 /** The steps on the page of each clip in the PAQ module, in the saved order, e.g. ["interview", "paq"]. */

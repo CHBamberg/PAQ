@@ -145,7 +145,7 @@ function calculateTotalSteps(cfg) {
   
   for (let i = 0; i < runModules.length; i++) {
     const mod = runModules[i];
-    if (mod === "paq" || (cfg.module_kinds && cfg.module_kinds[mod] === "survey")) {
+    if (mod === "paq" || (mod !== "example_survey" && cfg.module_kinds && cfg.module_kinds[mod] === "survey")) {
       const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
       const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
       total += clips;
@@ -630,7 +630,8 @@ async function createSession(extra, followUp = false) {
       store.set("paq_profile", JSON.stringify(S.profile));
     }
     if (followUp) return;
-    if (isSoundwalkMode() || !res.volume_url) { S.volumeDone = true; return (S.hooks.instructions || showInstructions)(); }
+    if (isSoundwalkMode()) { S.volumeDone = true; return (S.hooks.instructions || showInstructions)(); }
+    if (!res.volume_url) return (S.hooks.instructions || showInstructions)();
     showVolume();
   } catch (e) {
     if (followUp) throw e;

@@ -156,7 +156,7 @@ function adm_clips(PDO $pdo): array {
 
 /** Modules that use recordings (manifest content contains "clips"): id => manifest. */
 function adm_clip_modules(array $cfg): array {
-    return array_filter(platform_modules($cfg['_private_dir']), fn($m) => ($m['kind'] ?? '') === 'survey' || in_array('clips', $m['content'], true));
+    return array_filter(platform_modules($cfg['_private_dir']), fn($m) => in_array('clips', $m['content'], true));
 }
 
 /** Audio files in the audio folder (.flac / .wav), sorted by name. */

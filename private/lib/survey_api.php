@@ -260,7 +260,11 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
         }
 
         $swMode = paq_soundwalk_mode($cfg);
-        $ids = platform_clip_ids($pdo, $cfg, $module, ($audioDir !== '' && $swMode !== 'soundwalk') ? $audioDir : null);
+        // example_survey is a pre-sound context questionnaire (shown once, no clips/player/calibration sound),
+        // even if historical clip_use/group_clips rows exist. Other survey modules keep recording-based plans.
+        $ids = $module === 'example_survey'
+            ? []
+            : platform_clip_ids($pdo, $cfg, $module, ($audioDir !== '' && $swMode !== 'soundwalk') ? $audioDir : null);
         $plan = $ids ? paq_plan_presentations($ids, (int)$cfg['stimuli']['clips_per_participant'],
             (bool)$cfg['stimuli']['randomise_order'], false, 0, 0, 'none') : [];
 
