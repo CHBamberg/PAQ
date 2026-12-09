@@ -368,3 +368,102 @@ def test_browser_in_progress_multimodule_reload_and_completion_at_deployment(env
         page.wait_for_function("document.body.innerText.includes('Thank you')")
         assert page.locator("#paq").count() == 0
         browser.close()
+
+
+def test_rgt_and_custom_survey_in_progress_session_modules(env):
+    """Pre-deploy RGT and survey_sessions preserve remaining order and omit finished modules (incl. survey_sessions)."""
+    for i in range(1, 5):
+        with sqlite3.connect(env["db"]) as c:
+            c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'rgt')", (i,))
+    set_setting(env, "modules.enabled", ["paq", "rgt", "custom_clip_survey", "example_survey"])
+    set_setting(env, "soundwalk.mode", "soundwalk")
+
+    # 1. Pre-deploy [rgt, example_survey] mid-RGT (no _context_before_sounds)
+    rgt1 = "P-RGT-PRE1"
+    snap_rgt1 = json.dumps({"modules": {"enabled": ["rgt", "example_survey"]}})
+    with sqlite3.connect(env["db"]) as c:
+        c.execute(
+            "INSERT INTO rgt_participants (participant_id, mode, language, started_at, config_version, config_snapshot, clip_mapping, person_id) "
+            "VALUES (?, 'online', 'en', '2026-01-01T00:00:00Z', '1', ?, '{}', ?)",
+            (rgt1, snap_rgt1, rgt1),
+        )
+    s, st1 = call(env, f"state&pid={rgt1}")
+    assert s == 200 and st1["session_modules"] == ["rgt", "example_survey"]
+
+    # 2. Pre-deploy [paq, rgt, example_survey] mid-RGT with PAQ already finished under person_id
+    paq_done = "P-PAQ-DONE-RGT"
+    rgt2 = "P-RGT-PRE2"
+    snap_rgt2 = json.dumps({"modules": {"enabled": ["paq", "rgt", "example_survey"]}})
+    with sqlite3.connect(env["db"]) as c:
+        c.execute(
+            "INSERT INTO participants (participant_id, person_id, access_code, language, started_at, finished_at, stop_reason, config_version, config_snapshot) "
+            "VALUES (?, ?, 'TSTGCODE', 'en', '2026-01-01T00:00:00Z', '2026-01-01T00:05:00Z', 'completed', '1', '{}')",
+            (paq_done, paq_done),
+        )
+        c.execute(
+            "INSERT INTO rgt_participants (participant_id, mode, language, started_at, config_version, config_snapshot, clip_mapping, person_id) "
+            "VALUES (?, 'online', 'en', '2026-01-01T00:06:00Z', '1', ?, '{}', ?)",
+            (rgt2, snap_rgt2, paq_done),
+        )
+    s, st2 = call(env, f"state&pid={rgt2}")
+    assert s == 200 and st2["session_modules"] == ["rgt", "example_survey"]
+
+    # 3. Post-deploy RGT session gets _context_before_sounds=true and omits session_modules
+    s, sr = call(env, "session", "POST", {"module": "rgt", "language": "en", "access_code": "TSTGCODE"})
+    assert s == 200
+    s, st_new = call(env, f"state&pid={sr['participant_id']}")
+    assert s == 200 and "session_modules" not in st_new
+
+    # 4. Pre-deploy [custom_clip_survey, example_survey] mid-example_survey reload -> omits finished custom_clip_survey
+    set_setting(env, "modules.enabled", ["custom_clip_survey", "example_survey"])
+    cs_done = "P-CS-DONE"
+    ex_mid = "P-EX-MID"
+    with sqlite3.connect(env["db"]) as c:
+        c.execute(
+            "INSERT INTO survey_sessions (participant_id, module_id, person_id, access_code, language, started_at, finished_at, stop_reason, config_version) "
+            "VALUES (?, 'custom_clip_survey', ?, 'TSTGCODE', 'en', '2026-01-01T00:00:00Z', '2026-01-01T00:04:00Z', 'completed', '1')",
+            (cs_done, cs_done),
+        )
+        c.execute(
+            "INSERT INTO survey_sessions (participant_id, module_id, person_id, access_code, language, started_at, config_version) "
+            "VALUES (?, 'example_survey', ?, 'TSTGCODE', 'en', '2026-01-01T00:05:00Z', '1')",
+            (ex_mid, cs_done),
+        )
+    s, st3 = call(env, f"state&pid={ex_mid}")
+    assert s == 200 and st3["session_modules"] == ["example_survey"]
+
+    # 5. Pre-deploy [paq, custom_clip_survey, example_survey] mid-custom_clip_survey reload -> preserves example_survey after custom_clip_survey
+    set_setting(env, "modules.enabled", ["paq", "custom_clip_survey", "example_survey"])
+    paq_done2 = "P-PAQ-DONE-CS"
+    cs_mid = "P-CS-MID"
+    with sqlite3.connect(env["db"]) as c:
+        c.execute(
+            "INSERT INTO participants (participant_id, person_id, access_code, language, started_at, finished_at, stop_reason, config_version, config_snapshot) "
+            "VALUES (?, ?, 'TSTGCODE', 'en', '2026-01-01T00:00:00Z', '2026-01-01T00:04:00Z', 'completed', '1', '{}')",
+            (paq_done2, paq_done2),
+        )
+        c.execute(
+            "INSERT INTO survey_sessions (participant_id, module_id, person_id, access_code, language, started_at, config_version) "
+            "VALUES (?, 'custom_clip_survey', ?, 'TSTGCODE', 'en', '2026-01-01T00:05:00Z', '1')",
+            (cs_mid, paq_done2),
+        )
+    s, st4 = call(env, f"state&pid={cs_mid}")
+    assert s == 200 and st4["session_modules"] == ["custom_clip_survey", "example_survey"]
+
+    # 6. Post-deploy [custom_clip_survey, example_survey] -> [example_survey, custom_clip_survey] mid-custom_clip_survey (after example_survey finished)
+    set_setting(env, "modules.enabled", ["custom_clip_survey", "example_survey"])
+    ex_done = "P-EX-DONE-NEW"
+    cs_new_mid = "P-CS-NEW-MID"
+    with sqlite3.connect(env["db"]) as c:
+        c.execute(
+            "INSERT INTO survey_sessions (participant_id, module_id, person_id, access_code, language, started_at, finished_at, stop_reason, config_version) "
+            "VALUES (?, 'example_survey', ?, 'TSTGCODE', 'en', '2026-01-01T00:00:00Z', '2026-01-01T00:02:00Z', 'completed', '1')",
+            (ex_done, ex_done),
+        )
+        c.execute(
+            "INSERT INTO survey_sessions (participant_id, module_id, person_id, access_code, language, started_at, config_version) "
+            "VALUES (?, 'custom_clip_survey', ?, 'TSTGCODE', 'en', '2026-01-01T00:03:00Z', '1')",
+            (cs_new_mid, ex_done),
+        )
+    s, st5 = call(env, f"state&pid={cs_new_mid}")
+    assert s == 200 and st5["session_modules"] == ["custom_clip_survey"]

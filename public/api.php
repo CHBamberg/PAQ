@@ -350,7 +350,9 @@ case 'GET state':
     $snap = json_decode((string)($p['config_snapshot'] ?? ''), true);
     if (is_array($snap) && isset($snap['stimuli'], $snap['study'], $snap['paq']) && empty($snap['_context_before_sounds'])) {
         $snap['_private_dir'] = $privateDir;
-        $state['session_modules'] = platform_run_modules_raw($snap);
+        $done = platform_done_modules($pdo, (string)($p['person_id'] ?? ''));
+        $rem = array_values(array_filter(platform_run_modules_raw($snap), fn($m) => $m === 'paq' || !isset($done[$m])));
+        if ($rem) $state['session_modules'] = $rem;
     }
     out($state);
 

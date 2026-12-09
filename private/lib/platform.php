@@ -176,6 +176,25 @@ function platform_run_modules(array $cfg): array {
     return $run;
 }
 
+/** Module ids already finished by $personId across participants, rgt_participants, and survey_sessions. */
+function platform_done_modules(PDO $pdo, string $personId): array {
+    if ($personId === '') return [];
+    $done = [];
+    foreach (['participants' => 'paq', 'rgt_participants' => 'rgt'] as $tbl => $mid) {
+        try {
+            $st = $pdo->prepare("SELECT 1 FROM $tbl WHERE person_id = ? AND finished_at IS NOT NULL LIMIT 1");
+            $st->execute([$personId]);
+            if ($st->fetchColumn()) $done[$mid] = true;
+        } catch (Throwable $e) {}
+    }
+    try {
+        $st = $pdo->prepare('SELECT DISTINCT module_id FROM survey_sessions WHERE person_id = ? AND finished_at IS NOT NULL');
+        $st->execute([$personId]);
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $mid) $done[(string)$mid] = true;
+    } catch (Throwable $e) {}
+    return $done;
+}
+
 /** The steps on the page of each clip in the PAQ module, in the saved order, e.g. ["interview", "paq"]. */
 function platform_clip_steps(array $cfg, string $module = 'paq'): array {
     $mods = platform_modules($cfg['_private_dir']);

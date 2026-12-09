@@ -149,6 +149,7 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
             [$mapping, $plan] = rgt_plan_triads(rgt_triad_design($cfg, count($ids)), $ids, (int)$r['max_triads'],
                 (bool)$r['randomise_clip_mapping'], (bool)$r['randomise_order'], (bool)$r['randomise_positions']);
             $snapshot = $cfg; unset($snapshot['_private_dir']);
+            $snapshot['_context_before_sounds'] = true;
             $pdo->prepare('INSERT INTO rgt_participants (participant_id, mode, invited_mode, language, started_at, headphones_model,
                 hearing_problems, config_version, config_snapshot, clip_mapping, user_agent, access_code,
                 listening_device, listening_environment, age_group, gender, first_language, first_language_other,
@@ -180,7 +181,15 @@ function rgt_serve(array $cfg, PDO $pdo, string $route, string $method, string $
 
     case 'GET state':
         $p = rgt_participant($pdo, (string)($_GET['pid'] ?? ''));
-        out(['module' => 'rgt', 'access_code' => (string)($p['access_code'] ?? ''), 'mode' => $p['mode'], 'language' => $p['language'], 'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']]);
+        $state = ['module' => 'rgt', 'access_code' => (string)($p['access_code'] ?? ''), 'mode' => $p['mode'], 'language' => $p['language'], 'finished' => $p['finished_at'] !== null, 'stop_reason' => $p['stop_reason']];
+        $snap = json_decode((string)($p['config_snapshot'] ?? ''), true);
+        if ($p['finished_at'] === null && is_array($snap) && empty($snap['_context_before_sounds'])) {
+            $snap['_private_dir'] = $cfg['_private_dir'];
+            $done = platform_done_modules($pdo, (string)($p['person_id'] ?? ''));
+            $rem = array_values(array_filter(platform_run_modules_raw($snap), fn($m) => $m === 'rgt' || !isset($done[$m])));
+            if ($rem) $state['session_modules'] = $rem;
+        }
+        out($state);
 
     case 'GET next':
         $p = rgt_participant($pdo, (string)($_GET['pid'] ?? ''));
