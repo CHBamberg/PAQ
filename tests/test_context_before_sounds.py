@@ -201,3 +201,79 @@ def test_browser_clip_and_soundwalk_order_calibration_and_resume(env):
         page.click("#go")
         page.wait_for_selector(".location-card")
         browser.close()
+
+
+def test_demographics_first_example_second_and_remaining_order(env):
+    """Demographics first if selected, example_survey second if selected, remaining modules in configured relative order."""
+    # 1. Configurable relative order of remaining modules with example_survey always first in runModules
+    for i in range(1, 5):
+        with sqlite3.connect(env["db"]) as c:
+            c.execute("INSERT OR IGNORE INTO clip_use (clip_id, module_id) VALUES (?, 'rgt')", (i,))
+    set_setting(env, "modules.enabled", ["rgt", "custom_clip_survey", "paq", "example_survey"])
+    s, cfg = call(env, "config")
+    assert s == 200 and cfg["modules"] == ["example_survey", "rgt", "custom_clip_survey", "paq"]
+
+    set_setting(env, "modules.enabled", ["paq", "rgt", "custom_clip_survey", "example_survey"])
+    s, cfg2 = call(env, "config")
+    assert s == 200 and cfg2["modules"] == ["example_survey", "paq", "rgt", "custom_clip_survey"]
+
+    # 2. Browser: both demographics=True and example_survey enabled -> Demographics FIRST, example_survey SECOND, PAQ after
+    set_setting(env, "modules.enabled", ["paq", "example_survey"])
+    set_setting(env, "soundwalk.mode", "soundwalk")
+    set_setting(env, "stimuli.clips_per_participant", 1)
+    set_setting(env, "attention.enabled", False)
+    set_setting(env, "interface.demographics", True)
+    set_setting(env, "interface.listening_situation", False)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"{env['url']}/?c=TSTGCODE&lang=en")
+        page.wait_for_selector("#consent")
+        page.check("#consent")
+        page.click("#go")
+
+        # FIRST: Demographics
+        page.wait_for_selector("input[name='age_group']")
+        for nm in ("age_group", "gender", "first_language", "sound_expertise", "residence", "site_relation", "participant_type"):
+            if page.locator(f"input[name='{nm}']").count():
+                page.locator(f"input[name='{nm}']").last.check()
+        page.click("#go")
+
+        # SECOND: Short Context Questionnaire (example_survey), before any soundwalk place
+        page.wait_for_selector("#survey-form")
+        assert page.locator(".location-card").count() == 0
+        page.click("input[name='sq_visit_purpose'][value='walk']")
+        page.click("input[name='sq_noticed_sounds'][value='birds']")
+        page.click("input[name='sq_comfort'][value='4']")
+        page.click("#submit")
+
+        # THIRD: PAQ soundwalk place
+        page.wait_for_selector(".panel.part #go")
+        page.click(".panel.part #go")
+        page.wait_for_selector("#go")
+        page.click("#go")
+        page.wait_for_selector(".location-card")
+        browser.close()
+
+    # 3. Demographics=True alone (example_survey unselected) -> Demographics FIRST, then PAQ directly
+    set_setting(env, "modules.enabled", ["paq"])
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"{env['url']}/?c=TSTGCODE&lang=en")
+        page.wait_for_selector("#consent")
+        page.check("#consent")
+        page.click("#go")
+
+        page.wait_for_selector("input[name='age_group']")
+        for nm in ("age_group", "gender", "first_language", "sound_expertise", "residence", "site_relation", "participant_type"):
+            if page.locator(f"input[name='{nm}']").count():
+                page.locator(f"input[name='{nm}']").last.check()
+        page.click("#go")
+
+        page.wait_for_selector("#go")
+        page.click("#go")
+        page.wait_for_selector(".location-card")
+        assert page.locator("#survey-form").count() == 0
+        browser.close()
