@@ -24,9 +24,11 @@ const S = {
   personId: null,       // id of the first session of this person; links the sessions of the modules
   profile: null,        // answers about the person and the listening situation, sent again when the next module starts
   externalId: null,     // the participant's own identifier (only when interface.participant_id is "ask" or "url")
-  totalSteps: 0,        // total number of steps across all modules (clips × steps + block modules)
-  currentStep: 0,       // current step position (0 to totalSteps-1)
+  totalSteps: 0,        // total number of steps across all modules (clips + block modules)
+  currentStep: 0,       // current step position (0 to totalSteps)
+  clipSteps: 1,         // number of clip steps per clip in PAQ module
   moduleSteps: {},      // steps per module: { module: { clips: n, stepsPerClip: n } }
+  moduleTotals: {},     // actual n_total reported by GET next per module
 };
 
 const ID_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;       // the same rule as in api.php
@@ -138,26 +140,26 @@ function setProgress(key, vars = {}, progressData = null) {
   }
 }
 
+function stepsForModule(cfg, mod) {
+  if (S.moduleTotals && S.moduleTotals[mod] > 0) return S.moduleTotals[mod];
+  if (mod === "paq" || (mod !== "example_survey" && cfg.module_kinds && cfg.module_kinds[mod] === "survey")) {
+    const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
+    return clipsPerParticipant > 0 ? clipsPerParticipant : 1;
+  }
+  return 1;
+}
+
 /** Calculate total steps across all modules.
  *  Progress advances per CLIP (soundscape), not per individual rating within a clip.
  *  Total = PAQ clips + block modules
  *  Block modules don't have clip steps - they're counted as 1 step each.
  */
 function calculateTotalSteps(cfg) {
-  const runModules = cfg.modules || ["paq"];
+  const runModules = S.modules && S.modules.length ? S.modules : (cfg.modules || ["paq"]);
   let total = 0;
-  
   for (let i = 0; i < runModules.length; i++) {
-    const mod = runModules[i];
-    if (mod === "paq" || (mod !== "example_survey" && cfg.module_kinds && cfg.module_kinds[mod] === "survey")) {
-      const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
-      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
-      total += clips;
-    } else {
-      total += 1;
-    }
+    total += stepsForModule(cfg, runModules[i]);
   }
-  
   return total;
 }
 
@@ -192,18 +194,12 @@ function initModuleProgress(cfg, module) {
   S.clipSteps = getClipStepsCount(cfg, module);
   
   // Calculate completed steps from previous modules
-  const runModules = cfg.modules || ["paq"];
+  const runModules = S.modules && S.modules.length ? S.modules : (cfg.modules || ["paq"]);
   let completed = 0;
   
   for (const mod of runModules) {
     if (mod === module) break;
-    if (mod === "paq") {
-      const clipsPerParticipant = cfg.stimuli?.clips_per_participant || 0;
-      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
-      completed += clips;  // count clips, not clip × steps
-    } else {
-      completed += 1;
-    }
+    completed += stepsForModule(cfg, mod);
   }
   
   S.completedBeforeCurrent = completed;
@@ -707,13 +703,12 @@ async function loadNext() {
   try {
     const res = await api("next", { query: { pid: S.pid } });
     if (res.done) return showEnd();
-    // Initialize progress from actual API values on first clip
-    if (!S.totalSteps) {
-      S.totalSteps = res.item.n_total;
-      S.currentStep = res.item.n_done;  // clips already completed
-      S.completedBeforeCurrent = res.item.n_done;
-      // Update progress bar to show starting position
-      const startPct = res.item.n_total > 0 ? (res.item.n_done / res.item.n_total) * 100 : 0;
+    // Sync progress from actual API n_total (handles group clips / repeats / clips_per_participant=0)
+    if (res.item && res.item.n_total > 0) {
+      S.moduleTotals[S.module] = res.item.n_total;
+      initModuleProgress(S.cfg, S.module);
+      S.currentStep = S.completedBeforeCurrent + res.item.n_done;
+      const startPct = S.totalSteps > 0 ? (S.currentStep / S.totalSteps) * 100 : 0;
       const progressEl = document.getElementById("progress");
       const fullBar = document.getElementById("progress-bar-full");
       if (progressEl) progressEl.dataset.progress = startPct.toFixed(1);
@@ -1089,17 +1084,11 @@ async function showNextPart(next) {
   const totalModules = S.modules.length;
   
   // Calculate completed steps from previous modules
-  const runModules = S.cfg.modules || ["paq"];
+  const runModules = S.modules && S.modules.length ? S.modules : (S.cfg.modules || ["paq"]);
   let completed = 0;
   for (let i = 0; i < runModules.length; i++) {
     if (runModules[i] === next) break;
-    if (runModules[i] === "paq") {
-      const clipsPerParticipant = S.cfg.stimuli?.clips_per_participant || 0;
-      const clips = clipsPerParticipant > 0 ? clipsPerParticipant : 10;
-      completed += clips * (S.cfg.clip_steps || 1);
-    } else {
-      completed += 1;
-    }
+    completed += stepsForModule(S.cfg, runModules[i]);
   }
   
   // Update progress bar for the new module
@@ -1155,6 +1144,6 @@ async function showEnd() {
     .catch(() => {});
 }
 
-export { S, useModule, t, tx, esc, setText, render, showError, setProgress, api, store, active, showInactive, audioFailed, relabel, showEnd };
+export { S, useModule, t, tx, esc, setText, render, showError, setProgress, initModuleProgress, api, store, active, showInactive, audioFailed, relabel, showEnd };
 
 init();

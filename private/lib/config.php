@@ -327,6 +327,7 @@ function paq_public_config(array $c): array {
         'clip_duration_s' => $c['stimuli']['clip_duration_s'],
         'require_full_play' => (bool)$c['stimuli']['require_full_play'],
         'allow_replay' => (bool)($c['stimuli']['allow_replay'] ?? true),
+        'stimuli' => ['clips_per_participant' => (int)$c['stimuli']['clips_per_participant']],
         'response_format' => paq_response_format($c),
         'items' => $items,
         'block_mobile' => (bool)$c['device']['block_mobile'],

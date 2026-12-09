@@ -279,6 +279,9 @@ function survey_serve(array $cfg, PDO $pdo, string $route, string $method, strin
         $code = $rawCode !== '' ? paq_normalise_code($rawCode) : null;
         $person = isset($b['person_id']) && is_string($b['person_id']) && $b['person_id'] !== ''
             ? follow_up_person($pdo, $b, $code) : null;
+        if ($person !== null && !empty(platform_done_modules($pdo, $person)[$module])) {
+            fail(409, 'module already completed');
+        }
         if (!platform_module_enabled($cfg, $module)) {
             $allowFollowUp = false;
             if ($person !== null && $module === 'example_survey') {

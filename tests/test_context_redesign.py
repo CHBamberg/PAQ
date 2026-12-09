@@ -130,6 +130,11 @@ def test_pre_deploy_example_survey_followup_reload_does_not_duplicate_paq(env):
         browser.close()
     with sqlite3.connect(env["db"]) as c:
         assert c.execute("SELECT COUNT(*) FROM participants").fetchone()[0] == 1
+    # Crafted duplicate follow-up API call after example_survey is already completed must be rejected (409)
+    s_dup, r_dup = call(env, "session", "POST", {
+        "module": "example_survey", "language": "en", "access_code": TESTGRP, "person_id": paq_done,
+    })
+    assert s_dup == 409, (s_dup, r_dup)
 
 
 def test_new_post_deploy_custom_survey_reload_does_not_resurrect_example_survey(env):

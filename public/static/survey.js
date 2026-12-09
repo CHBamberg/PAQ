@@ -1,7 +1,7 @@
 // Generic renderer for recording-based JSON questionnaire modules (kind = "survey").
 // Loaded dynamically by app.js for any enabled survey module; no per-module JS is needed.
 
-import { S, t, tx, esc, setText, render, showError, setProgress, api, active, showEnd, isSoundwalkMode, captureGps } from "./app.js";
+import { S, t, tx, esc, setText, render, showError, setProgress, initModuleProgress, api, active, showEnd, isSoundwalkMode, captureGps } from "./app.js";
 
 const REQ = '<span class="req" aria-hidden="true">*</span>';
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -54,12 +54,13 @@ function showSurveyItem(item) {
   const introKey = `${mod}_intro`;
   const hasIntro = t(introKey) !== introKey;
 
-  if (!S.totalSteps) {
-    S.totalSteps = item.n_total;
-    S.currentStep = item.n_done;
+  if (item.n_total > 0) {
+    S.moduleTotals[mod] = item.n_total;
+    initModuleProgress(S.cfg, mod);
   }
+  S.currentStep = (S.completedBeforeCurrent || 0) + item.n_done;
   setProgress("rate_label", { n: item.n_done + 1, total: item.n_total }, {
-    current: S.currentStep + item.n_done,
+    current: S.currentStep,
     total: S.totalSteps,
   });
 
@@ -179,6 +180,11 @@ function showSurveyItem(item) {
       const res = await api("response", { method: "POST", body });
       if (audio) audio.pause();
       active.clear();
+      S.currentStep = (S.completedBeforeCurrent || 0) + item.n_done + 1;
+      setProgress("rate_label", { n: item.n_done + 1, total: item.n_total }, {
+        current: S.currentStep,
+        total: S.totalSteps,
+      });
       if (res.done) showEnd(); else loadNextSurvey();
     } catch (e) {
       btn.disabled = false;
