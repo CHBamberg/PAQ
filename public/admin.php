@@ -86,7 +86,7 @@ switch ($tab) {
         $rm = ($_GET['module'] ?? '') === 'rgt' ? 'rgt' : 'paq';
         $surveyLinks = '';
         foreach (platform_modules($cfg['_private_dir']) as $mid => $m) {
-            if (($m['kind'] ?? '') === 'survey' && !empty($m['_survey']['valid'])) {
+            if ((($m['kind'] ?? '') === 'survey' || isset($m['questions'])) && !empty($m['_survey']['valid'])) {
                 $base = 'report.php?download=survey&amp;module=' . adm_h($mid);
                 $surveyLinks .= ' <a class="btn sec survey-csv" data-base="' . $base . '" href="' . $base . '">' . adm_h($m['short_name'] ?? $mid) . ' CSV</a>';
             }

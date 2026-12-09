@@ -121,6 +121,19 @@ CREATE TABLE IF NOT EXISTS scale_answers (
     FOREIGN KEY (presentation_id) REFERENCES presentations(presentation_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Per-sound/per-station answers of clip_step questionnaire modules (e.g. fixed ISO/TS 12913-2 context).
+-- Legacy standalone survey_* tables are preserved untouched for historical sessions and answers.
+CREATE TABLE IF NOT EXISTS questionnaire_answers (
+    answer_id       INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    presentation_id INT NOT NULL,
+    module_id       VARCHAR(30) NOT NULL,
+    question_id     VARCHAR(60) NOT NULL,
+    answer_text     TEXT NULL,
+    submitted_at    VARCHAR(40) NOT NULL,
+    UNIQUE KEY uq_question_answer (presentation_id, module_id, question_id),
+    FOREIGN KEY (presentation_id) REFERENCES presentations(presentation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Rate limit for new sessions: salted IP hashes, kept for one hour only
 CREATE TABLE IF NOT EXISTS session_starts (
     ip_hash      CHAR(64) NOT NULL,

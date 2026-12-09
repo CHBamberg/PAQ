@@ -1,18 +1,20 @@
 {
   "id": "example_survey",
-  "name": "Example Questionnaire (copyable template)",
+  "name": "Example Questionnaire (ISO/TS 12913-2 Context)",
   "short_name": "Example Survey",
-  "description": "Copyable template for a file-based JSON questionnaire module (free text, single choice, multiple choice, and rating scale). Disabled by default.",
-  "kind": "survey",
+  "description": "Fixed ISO/TS 12913-2 context questionnaire (Clause 5b / Annex A.3 environment source, indoor/outdoor, field/lab; Annex A.2 resident/visitor, layperson/expert, hearing ability). Runs per presented sound or soundwalk station in group module order; not a free question builder. Disabled by default.",
+  "kind": "clip_step",
   "status": "ready",
   "default_enabled": false,
   "order": 30,
-  "content": ["clips", "texts"],
+  "content": ["texts"],
   "questions": [
-    {"id": "visit_purpose", "type": "single", "required": true, "options": ["walk", "commute", "rest", "other"]},
-    {"id": "noticed_sounds", "type": "multiple", "required": true, "options": ["traffic", "voices", "birds", "water", "music"]},
-    {"id": "comfort", "type": "scale", "required": true, "points": 5},
-    {"id": "notes", "type": "text", "required": false, "multiline": true, "max_length": 500}
+    {"id": "environment_source", "type": "single", "required": true, "options": ["real", "recorded", "virtual"]},
+    {"id": "environment_indoor", "type": "single", "required": true, "options": ["indoor", "outdoor", "unspecified"]},
+    {"id": "study_type", "type": "single", "required": true, "options": ["field", "laboratory"]},
+    {"id": "site_relation", "type": "single", "required": true, "options": ["resident", "visitor", "na"]},
+    {"id": "participant_type", "type": "single", "required": true, "options": ["lay", "expert", "na"]},
+    {"id": "hearing_ability", "type": "single", "required": true, "options": ["normal", "impaired", "na"]}
   ],
   "settings": []
 }

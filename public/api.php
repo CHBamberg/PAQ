@@ -74,6 +74,14 @@ function presentation(PDO $pdo, string $pid, int $id): array {
     return $p;
 }
 
+function session_cfg(array $p, array $cfg, string $privateDir): array {
+    $snap = json_decode((string)($p['config_snapshot'] ?? ''), true);
+    if (!is_array($snap) || !isset($snap['stimuli'], $snap['study'], $snap['paq'])) return $cfg;
+    $snap['_private_dir'] = $privateDir;
+    if (!isset($snap['_frozen_clip_steps'])) $snap['_legacy_snapshot'] = true;
+    return $snap;
+}
+
 function finish(PDO $pdo, string $pid, string $reason): void {
     $pdo->prepare('UPDATE participants SET finished_at = ?, stop_reason = ? WHERE participant_id = ? AND finished_at IS NULL')
         ->execute([paq_now(), $reason, $pid]);
@@ -103,6 +111,8 @@ function next_item(PDO $pdo, array $p, array $cfg = []): array {
     $n->execute([$p['participant_id']]);
     $total = (int)$n->fetchColumn();
     $swMode = $cfg ? paq_soundwalk_mode($cfg) : 'clip';
+    $qmods = $cfg ? platform_clip_questions($cfg) : [];
+    $smods = $cfg ? platform_clip_scales($cfg) : [];
     $item = [
         'presentation_id' => (int)$it['presentation_id'],
         'n_done' => (int)$it['order_index'] - 1,
@@ -110,9 +120,12 @@ function next_item(PDO $pdo, array $p, array $cfg = []): array {
         'url' => 'audio/' . rawurlencode($it['filename']),
         'soundwalk_mode' => $swMode,
         'item_order' => json_decode($it['item_order'], true),
-        // steps on the page of this clip (the player stays); the interview is not repeated for attention-check repeats
-        'steps' => array_values(array_filter($cfg ? platform_clip_steps($cfg) : ['paq'], fn($s) => $s === 'paq' || !(int)$it['is_repeat'])),
-        'scales' => (int)$it['is_repeat'] || !$cfg ? new stdClass : (object)array_map(fn($s) => ['points' => (int)$s['points'], 'items' => $s['items']], platform_clip_scales($cfg)),
+        // steps on the page of this clip/station (the player stays). Attention-check repeats include the
+        // selected rating/question modules; non-rating steps like the interview remain skipped on repeats.
+        'steps' => array_values(array_filter($cfg ? platform_clip_steps($cfg) : ['paq'],
+            fn($s) => $s === 'paq' || !(int)$it['is_repeat'] || isset($qmods[$s]) || isset($smods[$s]))),
+        'scales' => !$cfg ? new stdClass : (object)array_map(fn($s) => ['points' => (int)$s['points'], 'items' => $s['items']], $smods),
+        'questions' => $cfg ? (object)$qmods : new stdClass,
     ];
     if ($swMode === 'soundwalk') {
         $item['label'] = ($it['label'] ?? '') !== '' ? $it['label'] : $it['filename'];
@@ -176,6 +189,7 @@ $groupCode = isset($_GET['c']) ? (string)$_GET['c'] : null;
 $raw = $method === 'POST' ? (json_decode(file_get_contents('php://input') ?: '{}', true) ?: []) : [];
 $pidForGroup = (string)($_GET['pid'] ?? ($raw['participant_id'] ?? ''));
 $pidModule = null;                                   // module of the session a request is about
+$pidSurveyLegacy = false;                            // true when pid belongs to a legacy survey_sessions row
 if ($pidForGroup !== '') {
     foreach (['participants' => 'paq', 'rgt_participants' => 'rgt', 'survey_sessions' => null] as $table => $mod) {
         try {
@@ -184,7 +198,7 @@ if ($pidForGroup !== '') {
             $st->execute([$pidForGroup]);
             $row = $st->fetch();
         } catch (Throwable $e) { $row = false; }
-        if ($row) { $pidModule = $mod ?? $row['module_id']; if ($groupCode === null) $groupCode = $row['access_code'] ?: null; break; }
+        if ($row) { $pidModule = $mod ?? $row['module_id']; $pidSurveyLegacy = $mod === null; if ($groupCode === null) $groupCode = $row['access_code'] ?: null; break; }
     }
 }
 if ($groupCode === null && isset($raw['access_code']) && is_string($raw['access_code'])) $groupCode = $raw['access_code'];
@@ -211,7 +225,7 @@ $module = $runModules[0] ?? 'paq';
 if ($pidModule !== null) $module = $pidModule;
 elseif ($route === 'config' && isset($_GET['module'])) $module = (string)$_GET['module'];
 elseif ($method === 'POST' && $route === 'session' && isset($raw['module'])) $module = (string)$raw['module'];
-if ($runModules && !in_array($module, $runModules, true)) fail(400, 'module not available');
+if ($runModules && !in_array($module, $runModules, true) && !$pidSurveyLegacy && !($pidModule !== null && $route !== 'session')) fail(400, 'module not available');
 if ($route === 'texts' && $method === 'GET') {
     out(platform_module_texts($cfg['_private_dir'], null, paq_offered_languages($cfg)));
 }
@@ -248,13 +262,14 @@ if ($module === 'rgt') {
     rgt_serve($cfg, $pdo, $route, $method, __DIR__ . '/audio');
 }
 $allMods = platform_modules($privateDir);
-if (($allMods[$module]['kind'] ?? '') === 'survey') {
+if (($pidSurveyLegacy && $route !== 'session') || ($allMods[$module]['kind'] ?? '') === 'survey') {
     require_once $privateDir . '/lib/survey_api.php';
     survey_serve($cfg, $pdo, $route, $method, $module, __DIR__ . '/audio');
 }
 
-// a module that is switched off in the admin area serves nothing but its config (the page then says so)
-if (!platform_module_enabled($cfg, 'paq') && !in_array($route, ['config', 'health'], true)) fail(503, 'module_disabled');
+// a module that is switched off in the admin area serves nothing but its config (the page then says so);
+// clip-step modules still run on the clip page without PAQ, and underway sessions can always finish
+if (!platform_module_enabled($cfg, 'paq') && !platform_clip_steps($cfg) && !($pidModule === 'paq' && $route !== 'session') && !in_array($route, ['config', 'health'], true)) fail(503, 'module_disabled');
 
 switch ("$method $route") {
 
@@ -311,6 +326,9 @@ case 'POST session':
             paq_rollback($pdo); fail(503, 'no_clips');
         }
         $snapshot = $cfg; unset($snapshot['_private_dir']);
+        $snapshot['_frozen_clip_steps'] = platform_clip_steps($cfg);
+        $snapshot['_frozen_clip_questions'] = platform_clip_questions($cfg);
+        $snapshot['_frozen_clip_scales'] = platform_clip_scales($cfg);
         $iso = paq_iso_metadata($cfg);                 // ISO/TS 12913-2 A.3, from the settings of this session's group
         $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,
             headphones_model, hearing_problems, config_version, config_snapshot, user_agent, access_code,
@@ -349,23 +367,25 @@ case 'GET state':
 
 case 'GET next':
     $p = participant($pdo, (string)($_GET['pid'] ?? ''));
-    out(next_item($pdo, $p, $cfg));
+    out(next_item($pdo, $p, session_cfg($p, $cfg, $privateDir)));
 
 case 'POST interview':
     $b = body();
+    $p = participant($pdo, (string)($b['participant_id'] ?? ''));
     $it = presentation($pdo, (string)($b['participant_id'] ?? ''), (int)($b['presentation_id'] ?? 0));
     $ev = $b['event'] ?? '';
     if (!in_array($ev, ['shown', 'done'], true)) fail(400, 'invalid event');
-    if (!in_array('interview', platform_clip_steps($cfg), true)) fail(400, 'interview not available');
+    if (!in_array('interview', platform_clip_steps(session_cfg($p, $cfg, $privateDir)), true)) fail(400, 'interview not available');
     $pdo->prepare('INSERT INTO interview_steps (presentation_id, event, logged_at) VALUES (?,?,?)')->execute([$it['presentation_id'], $ev, paq_now()]);
     out(['ok' => true]);
 
 case 'POST play':
     $b = body();
+    $p = participant($pdo, (string)($b['participant_id'] ?? ''));
     $it = presentation($pdo, (string)($b['participant_id'] ?? ''), (int)($b['presentation_id'] ?? 0));
     $ev = $b['event'] ?? '';
     if (!in_array($ev, ['play', 'pause', 'ended'], true)) fail(400, 'invalid event');
-    if (paq_soundwalk_mode($cfg) === 'soundwalk') out(['ok' => true]);
+    if (paq_soundwalk_mode(session_cfg($p, $cfg, $privateDir)) === 'soundwalk') out(['ok' => true]);
     $pdo->prepare('INSERT INTO play_events (presentation_id, clip_id, event, at_ms, logged_at) VALUES (?,?,?,?,?)')
         ->execute([$it['presentation_id'], $it['clip_id'], $ev, isset($b['at_ms']) ? (int)$b['at_ms'] : null, paq_now()]);
     out(['ok' => true]);
@@ -377,17 +397,21 @@ case 'POST response':
     try {
         $p = participant($pdo, $pid, true);
         if ($p['finished_at']) throw new DomainException('409|session already finished');
+        $cfg = session_cfg($p, $cfg, $privateDir);
         $it = presentation($pdo, $pid, (int)($b['presentation_id'] ?? 0));
         $chk = $pdo->prepare('SELECT 1 FROM ratings WHERE presentation_id = ?');
         $chk->execute([$it['presentation_id']]);
         if ($chk->fetch()) throw new DomainException('409|already rated');
         if (paq_soundwalk_mode($cfg) !== 'soundwalk' && $cfg['stimuli']['require_full_play'] && !paq_fully_played($pdo, $cfg, (int)$it['presentation_id']))
             throw new DomainException('400|the recording must be played to the end');
-        $fmt = paq_response_format($cfg);
+        $paqOn = in_array('paq', platform_clip_steps($cfg), true);
+        $fmt = $paqOn ? paq_response_format($cfg) : 'none';
         $vals = null;
         $isoP = null;
         $isoE = null;
-        if ($fmt === 'circumplex') {
+        if (!$paqOn) {
+            // clip_step-only mode: ratings row marks completion with NULL PAQ columns
+        } elseif ($fmt === 'circumplex') {
             $isoP = $b['iso_pleasant'] ?? null;
             $isoE = $b['iso_eventful'] ?? null;
             foreach (['iso_pleasant' => $isoP, 'iso_eventful' => $isoE] as $k => $v) {
@@ -408,24 +432,36 @@ case 'POST response':
                 $vals[] = $v;
             }
         }
-        // rating scales of the other modules on this clip page (e.g. PRSS-SF): all items are required; not asked for repeated recordings
+        // rating scales of the other modules on this clip page (e.g. PRSS-SF): all items are required on every sound, repeats included
         $scaleRows = [];
-        if (!(int)$it['is_repeat']) {
-            $given = is_array($b['scales'] ?? null) ? $b['scales'] : [];
-            foreach (platform_clip_scales($cfg) as $mid => $sc) {
-                $a = is_array($given[$mid] ?? null) ? $given[$mid] : [];
-                foreach ($sc['items'] as $k) {
-                    $v = $a[$k] ?? null;
-                    if (!is_int($v) || $v < 1 || $v > (int)$sc['points']) throw new DomainException("400|answer for $k must be a whole number from 1 to {$sc['points']}");
-                    $scaleRows[] = [$mid, $k, $v];
-                }
+        $given = is_array($b['scales'] ?? null) ? $b['scales'] : [];
+        foreach (platform_clip_scales($cfg) as $mid => $sc) {
+            $a = is_array($given[$mid] ?? null) ? $given[$mid] : [];
+            foreach ($sc['items'] as $k) {
+                $v = $a[$k] ?? null;
+                if (!is_int($v) || $v < 1 || $v > (int)$sc['points']) throw new DomainException("400|answer for $k must be a whole number from 1 to {$sc['points']}");
+                $scaleRows[] = [$mid, $k, $v];
             }
+        }
+        // per-sound/per-station questionnaire modules (e.g. fixed ISO/TS 12913-2 context): validated and stored atomically
+        $qGiven = is_array($b['questions'] ?? null) ? $b['questions'] : [];
+        $qRows = [];
+        foreach (platform_clip_questions($cfg) as $mid => $qs) {
+            $chkQ = $pdo->prepare('SELECT 1 FROM questionnaire_answers WHERE presentation_id = ? AND module_id = ? LIMIT 1');
+            $chkQ->execute([$it['presentation_id'], $mid]);
+            if ($chkQ->fetch()) throw new DomainException("409|already answered ($mid)");
+            $a = is_array($qGiven[$mid] ?? null) ? $qGiven[$mid] : [];
+            $clean = platform_validate_questions($qs, $a);
+            foreach ($clean as $qid => $ans) $qRows[] = [$mid, (string)$qid, $ans];
         }
         $lang = in_array($b['language'] ?? null, paq_offered_languages($cfg), true) ? $b['language'] : null;
         $rtMs = isset($b['rt_ms']) ? (int)$b['rt_ms'] : null;
         $now = paq_now();
         [$gpsLat, $gpsLng, $gpsAcc, $gpsTs] = paq_validate_gps($cfg, $b['gps'] ?? null, $now);
-        if ($fmt === 'circumplex') {
+        if (!$paqOn) {
+            $pdo->prepare('INSERT INTO ratings (presentation_id, response_format, rt_ms, language, submitted_at, latitude, longitude, accuracy_m, gps_timestamp)
+                VALUES (?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], 'none', $rtMs, $lang, $now, $gpsLat, $gpsLng, $gpsAcc, $gpsTs]);
+        } elseif ($fmt === 'circumplex') {
             $pdo->prepare('INSERT INTO ratings (presentation_id, response_format, iso_pleasant, iso_eventful, rt_ms, language, submitted_at, latitude, longitude, accuracy_m, gps_timestamp)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], 'circumplex', $isoP, $isoE, $rtMs, $lang, $now, $gpsLat, $gpsLng, $gpsAcc, $gpsTs]);
         } else {
@@ -434,6 +470,8 @@ case 'POST response':
         }
         foreach ($scaleRows as [$mid, $k, $v])
             $pdo->prepare('INSERT INTO scale_answers (presentation_id, module_id, item_key, value, submitted_at) VALUES (?,?,?,?,?)')->execute([$it['presentation_id'], $mid, $k, $v, paq_now()]);
+        foreach ($qRows as [$mid, $qid, $ans])
+            $pdo->prepare('INSERT INTO questionnaire_answers (presentation_id, module_id, question_id, answer_text, submitted_at) VALUES (?,?,?,?,?)')->execute([$it['presentation_id'], $mid, $qid, $ans, $now]);
         $done = count_remaining($pdo, $pid) === 0;
         if ($done) finish($pdo, $pid, 'completed');
         paq_commit($pdo);

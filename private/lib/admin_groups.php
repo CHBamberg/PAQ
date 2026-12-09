@@ -37,7 +37,6 @@ function adm_group_action(array $cfg0, string $audioDir, PDO $pdo, array $post, 
         $mods = platform_modules($cfg0['_private_dir']);
         $on = adm_posted_modules($mods, $post);
         if (!$on) return [false, 'Choose at least one module (or use the study-wide modules).'];
-        if ($e = adm_clip_step_error($mods, $on)) return [false, $e];
         platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on], $g);
         $msg = 'Modules of the group: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.');
         return [true, $msg];
@@ -48,11 +47,14 @@ function adm_group_action(array $cfg0, string $audioDir, PDO $pdo, array $post, 
     }
     if ($act === 'group_clips') {
         [, $on] = adm_group_modules_of($study, $pdo, $g);
+        $allMods = platform_modules($cfg0['_private_dir']);
+        $hasClipSteps = (bool)array_filter($on, fn($id) => ($allMods[$id]['kind'] ?? '') === 'clip_step');
         $mods = adm_clip_modules($cfg0);
         paq_begin($pdo);
         try {
             foreach ($mods as $mid => $m) {
-                if ($m['status'] !== 'ready' || !in_array($mid, $on, true)) continue;
+                $active = in_array($mid, $on, true) || ($mid === 'paq' && $hasClipSteps);
+                if ($m['status'] !== 'ready' || !$active) continue;
                 $pdo->prepare('DELETE FROM group_clips WHERE gcode = ? AND module_id = ?')->execute([$g, $mid]);
                 if (($post['cmode'][$mid] ?? 'study') !== 'own') continue;
                 $files = array_values(array_filter((array)($post['gclip'][$mid] ?? []), 'is_string'));
@@ -202,8 +204,11 @@ function adm_page_group(array $cfg0, array $study, PDO $pdo, string $audioDir, s
         $present = array_flip(array_values(array_intersect_key($reg, array_flip($files))));      // clip ids whose audio file exists
         $inner = $hidden;
         $any = false;
+        $allMods = platform_modules($cfg0['_private_dir']);
+        $hasClipSteps = (bool)array_filter($on, fn($id) => ($allMods[$id]['kind'] ?? '') === 'clip_step');
         foreach (adm_clip_modules($cfg0) as $mid => $m) {
-            if ($m['status'] !== 'ready' || !in_array($mid, $on, true)) continue;
+            $active = in_array($mid, $on, true) || ($mid === 'paq' && $hasClipSteps);
+            if ($m['status'] !== 'ready' || !$active) continue;
             $any = true;
             $st = $pdo->prepare('SELECT clip_id FROM group_clips WHERE gcode = ? AND module_id = ?');
             $st->execute([$g, $mid]);

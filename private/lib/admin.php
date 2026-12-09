@@ -88,7 +88,7 @@ function adm_module_cards(array $mods, array $on, bool $withHelp): string {
     foreach ($ids as $id) {
         $m = $mods[$id]; $ready = $m['status'] === 'ready'; $isOn = in_array($id, $on, true);
         $surveyNote = '';
-        if (($m['kind'] ?? '') === 'survey' && isset($m['_survey'])) {
+        if ((($m['kind'] ?? '') === 'survey' || isset($m['questions'])) && isset($m['_survey'])) {
             $sv = $m['_survey'];
             if (!$sv['valid']) {
                 $surveyNote = '<p class="warn">Invalid questionnaire module (not offered): ' . adm_h(implode('; ', $sv['errors'])) . '</p>';
@@ -111,13 +111,6 @@ function adm_module_cards(array $mods, array $on, bool $withHelp): string {
     return '<div class="mods">' . $html . '</div><p class="help">Drag the cards (or use the arrows) to change the order; the position numbers follow.</p>';
 }
 
-/** Error text if a clip-step module (interview, PRSS-SF, ROS) is ticked without the PAQ module, else null. */
-function adm_clip_step_error(array $mods, array $on): ?string {
-    $steps = array_filter($on, fn($id) => ($mods[$id]['kind'] ?? '') === 'clip_step');
-    if ($steps && !in_array('paq', $on, true)) return 'Interview, PRSS-SF and ROS run on the PAQ clip pages: tick the PAQ module as well.';
-    return null;
-}
-
 /** Error text if a survey module has no associated recordings (clip_use / group_clips), else null. */
 function adm_survey_clip_error(PDO $pdo, array $cfg, array $mods, array $on, ?string $gcode = null): ?string {
     $checkCfg = $cfg + ['_gcode' => $gcode ?? ''];
@@ -130,15 +123,14 @@ function adm_survey_clip_error(PDO $pdo, array $cfg, array $mods, array $on, ?st
     return null;
 }
 
-/** Note shown when the interview is ticked without the PAQ module (the interview runs on the PAQ clip pages). */
+/** Help text explaining module ordering and clip-step modules. */
 function adm_modules_help(): string {
-    return '<p class="help">If several modules are ticked, participants do them one after the other in the order of the position numbers (smaller first). The <b>interview</b>, <b>PRSS-SF</b> and <b>ROS</b> are no blocks of their own: they appear on the page of each PAQ clip (the player stays), in the order of the position numbers, relative to the PAQ rating and to each other. They need the PAQ module. Consent, questions about the person, listening situation and volume are asked once.</p>';
+    return '<p class="help">If several modules are ticked, participants do them one after the other in the order of the position numbers (smaller first). The <b>interview</b>, <b>PRSS-SF</b>, <b>ROS</b> and per-sound questionnaires are no blocks of their own: they appear on the page of each clip (the player stays), in the order of the position numbers, relative to the PAQ rating and to each other. They also run without the PAQ module (then the clip page has no PAQ rating). Consent, questions about the person, listening situation and volume are asked once.</p>';
 }
 
 function adm_save_modules(array $cfg0, PDO $pdo, array $post): array {
     $mods = platform_modules($cfg0['_private_dir']);
     $on = adm_posted_modules($mods, $post);
-    if ($e = adm_clip_step_error($mods, $on)) return [false, $e];
     platform_store_overrides($pdo, ['modules.enabled'], ['modules.enabled' => $on]);
     $msg = $on ? 'Modules saved: ' . implode(', ', $on) . (count($on) > 1 ? ' (run one after the other in this order).' : '.') : 'All modules are off now: participants see a notice.';
     return [true, $msg];
@@ -377,12 +369,14 @@ function adm_page_overview(array $cfg, PDO $pdo, string $audioDir): string {
     $done = $one('SELECT COUNT(*) FROM participants WHERE finished_at IS NOT NULL');
     $allClips = adm_clips($pdo);
     $forMod = fn($id) => array_values(array_filter($allClips, fn($c) => in_array($id, $c['modules'], true)));
+    $hasClipSteps = (bool)array_filter($on, fn($id) => ($mods[$id]['kind'] ?? '') === 'clip_step');
     $clips = [];
     foreach ($on as $id) {
         if ($id === 'paq' || $id === 'rgt' || (($mods[$id]['kind'] ?? '') === 'survey' && !empty($mods[$id]['_survey']['valid']))) {
             $clips = array_merge($clips, $forMod($id));
         }
     }
+    if ($hasClipSteps && !in_array('paq', $on, true)) $clips = array_merge($clips, $forMod('paq'));
     $miss = array_filter($clips, fn($c) => !is_file($audioDir . '/' . $c['filename']));
     $unver = array_diff($cfg['study']['languages'], paq_verified_languages($cfg));
     $rs = $rd = $ss = $sd = 0;
@@ -394,7 +388,9 @@ function adm_page_overview(array $cfg, PDO $pdo, string $audioDir): string {
     $h .= '<div class="card"><b>Modules</b><br>';
     foreach ($mods as $id => $m) $h .= adm_h($m['name']) . ': ' . (in_array($id, $on, true) ? '<b>on</b>' : 'off') . ($m['status'] !== 'ready' ? ' <span class="mut">(not available yet)</span>' : '') . '<br>';
     $h .= '</div><div class="card"><b>Checks</b><br>';
-    foreach ($on as $id) {
+    $checks = $on;
+    if ($hasClipSteps && !in_array('paq', $on, true)) $checks[] = 'paq';
+    foreach ($checks as $id) {
         if ($id === 'paq') $label = 'PAQ';
         elseif ($id === 'rgt') $label = 'Repertory grid';
         elseif (($mods[$id]['kind'] ?? '') === 'survey' && !empty($mods[$id]['_survey']['valid'])) $label = $mods[$id]['name'] ?? $id;
