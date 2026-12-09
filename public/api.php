@@ -120,11 +120,11 @@ function next_item(PDO $pdo, array $p, array $cfg = []): array {
         'url' => 'audio/' . rawurlencode($it['filename']),
         'soundwalk_mode' => $swMode,
         'item_order' => json_decode($it['item_order'], true),
-        // steps on the page of this clip/station (the player stays). Attention-check repeats include the
-        // selected rating/question modules; non-rating steps like the interview remain skipped on repeats.
+        // steps on the page of this clip/station (the player stays). Questionnaire modules run on every
+        // sound/station (repeats included); interview and scale modules keep legacy skip-on-repeat semantics.
         'steps' => array_values(array_filter($cfg ? platform_clip_steps($cfg) : ['paq'],
-            fn($s) => $s === 'paq' || !(int)$it['is_repeat'] || isset($qmods[$s]) || isset($smods[$s]))),
-        'scales' => !$cfg ? new stdClass : (object)array_map(fn($s) => ['points' => (int)$s['points'], 'items' => $s['items']], $smods),
+            fn($s) => $s === 'paq' || isset($qmods[$s]) || !(int)$it['is_repeat'])),
+        'scales' => (int)$it['is_repeat'] || !$cfg ? new stdClass : (object)array_map(fn($s) => ['points' => (int)$s['points'], 'items' => $s['items']], $smods),
         'questions' => $cfg ? (object)$qmods : new stdClass,
     ];
     if ($swMode === 'soundwalk') {
@@ -432,15 +432,17 @@ case 'POST response':
                 $vals[] = $v;
             }
         }
-        // rating scales of the other modules on this clip page (e.g. PRSS-SF): all items are required on every sound, repeats included
+        // rating scales of the other modules on this clip page (e.g. PRSS-SF): all items are required; not asked for repeated recordings
         $scaleRows = [];
-        $given = is_array($b['scales'] ?? null) ? $b['scales'] : [];
-        foreach (platform_clip_scales($cfg) as $mid => $sc) {
-            $a = is_array($given[$mid] ?? null) ? $given[$mid] : [];
-            foreach ($sc['items'] as $k) {
-                $v = $a[$k] ?? null;
-                if (!is_int($v) || $v < 1 || $v > (int)$sc['points']) throw new DomainException("400|answer for $k must be a whole number from 1 to {$sc['points']}");
-                $scaleRows[] = [$mid, $k, $v];
+        if (!(int)$it['is_repeat']) {
+            $given = is_array($b['scales'] ?? null) ? $b['scales'] : [];
+            foreach (platform_clip_scales($cfg) as $mid => $sc) {
+                $a = is_array($given[$mid] ?? null) ? $given[$mid] : [];
+                foreach ($sc['items'] as $k) {
+                    $v = $a[$k] ?? null;
+                    if (!is_int($v) || $v < 1 || $v > (int)$sc['points']) throw new DomainException("400|answer for $k must be a whole number from 1 to {$sc['points']}");
+                    $scaleRows[] = [$mid, $k, $v];
+                }
             }
         }
         // per-sound/per-station questionnaire modules (e.g. fixed ISO/TS 12913-2 context): validated and stored atomically

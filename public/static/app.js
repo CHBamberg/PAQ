@@ -370,6 +370,7 @@ async function init() {
           const surveyMod = await import("./survey.js");
           surveyMod.registerSurveyModule(st.module);
           S.cfg = await api("config", { query: { ...(S.code ? { c: S.code } : {}), module: st.module, pid: saved } });
+          for (const l of Object.keys(S.cfg.texts || {})) TEXT[l] = { ...(TEXT[l] || {}), ...S.cfg.texts[l] };
           await useModule(st.module, false);
         } else if (needCode || (st.module && st.module !== S.module)) {
           await useModule(st.module || S.module, true);

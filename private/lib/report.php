@@ -4,6 +4,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/legacy_example_survey.php';
+
 
 function paq_mean(array $v): ?float { return $v ? array_sum($v) / count($v) : null; }
 
@@ -563,12 +565,27 @@ function paq_survey_report_data(PDO $pdo, array $cfg, array $opt): array {
         $responses = count($seenResp);
         ksort($byClip);
 
-        $enTexts = $m['texts']['en'] ?? [];
+        $enTexts = platform_module_texts($cfg['_private_dir'], [$mid], ['en'])['en'] ?? ($m['texts']['en'] ?? []);
+        $qDefs = $m['_survey']['questions'] ?? [];
+        if ($mid === 'example_survey' && $includedPids) {
+            $legInfo = legacy_example_survey_info();
+            $legTexts = legacy_example_survey_texts()['en'] ?? [];
+            if (!$includedNewPids) {
+                $qDefs = $legInfo['questions'];
+                $enTexts = $legTexts;
+            } else {
+                $seenQ = array_flip(array_column($qDefs, 'id'));
+                foreach ($legInfo['questions'] as $lq) {
+                    if (!isset($seenQ[$lq['id']])) $qDefs[] = $lq;
+                }
+                $enTexts = array_merge($legTexts, $enTexts);
+            }
+        }
         $qSummary = [];
-        foreach ($m['_survey']['questions'] ?? [] as $q) {
+        foreach ($qDefs as $q) {
             $qid = (string)$q['id'];
             $qType = (string)$q['type'];
-            $label = (string)($enTexts['q_' . $qid] ?? $qid);
+            $label = (string)($enTexts[$mid . '_q_' . $qid] ?? $enTexts['q_' . $qid] ?? $qid);
             $vals = $qAnswers[$qid] ?? [];
             if ($qType === 'text') {
                 $samples = $qTexts[$qid] ?? [];
@@ -628,6 +645,28 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
     $mods = platform_modules($cfg['_private_dir']);
     $m = $mods[$module] ?? null;
     $questions = ($m && (($m['kind'] ?? '') === 'survey' || isset($m['questions']))) ? ($m['_survey']['questions'] ?? []) : [];
+    if ($module === 'example_survey') {
+        $hasLegacyRows = false;
+        if (paq_table_exists($pdo, 'survey_sessions')) {
+            $chk = $pdo->prepare('SELECT 1 FROM survey_sessions WHERE module_id = ? LIMIT 1');
+            $chk->execute([$module]);
+            $hasLegacyRows = (bool)$chk->fetchColumn();
+        }
+        $hasNewRows = false;
+        if (paq_table_exists($pdo, 'questionnaire_answers')) {
+            $chk = $pdo->prepare('SELECT 1 FROM questionnaire_answers WHERE module_id = ? LIMIT 1');
+            $chk->execute([$module]);
+            $hasNewRows = (bool)$chk->fetchColumn();
+        }
+        if ($hasLegacyRows && !$hasNewRows) {
+            $questions = legacy_example_survey_info()['questions'];
+        } elseif ($hasLegacyRows && $hasNewRows) {
+            $seenQ = array_flip(array_column($questions, 'id'));
+            foreach (legacy_example_survey_info()['questions'] as $lq) {
+                if (!isset($seenQ[$lq['id']])) $questions[] = $lq;
+            }
+        }
+    }
     $qIds = array_column($questions, 'id');
     $qTypes = array_column($questions, 'type', 'id');
 
