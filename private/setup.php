@@ -215,6 +215,28 @@ try {
         }
     }
 
+    // Visit purpose on participants, rgt_participants, survey_sessions (moved from standalone example_survey to listening situation intake)
+    $vpType = paq_is_sqlite($pdoM) ? 'TEXT NULL' : 'VARCHAR(20) NULL';
+    foreach (['participants', 'rgt_participants', 'survey_sessions'] as $tbl) {
+        try { $pdoM->query("SELECT visit_purpose FROM $tbl LIMIT 1"); }
+        catch (Throwable $e) {
+            $pdoM->exec("ALTER TABLE $tbl ADD COLUMN visit_purpose $vpType");
+            line('ok', "$tbl.visit_purpose added");
+        }
+    }
+
+    // Per-sound/place context fields on ratings (noticed_sounds, comfort, optional notes)
+    $ratingCtxCols = paq_is_sqlite($pdoM)
+        ? ['noticed_sounds' => 'TEXT NULL', 'comfort' => 'INTEGER NULL', 'notes' => 'TEXT NULL']
+        : ['noticed_sounds' => 'VARCHAR(100) NULL', 'comfort' => 'TINYINT NULL', 'notes' => 'TEXT NULL'];
+    foreach ($ratingCtxCols as $col => $type) {
+        try { $pdoM->query("SELECT $col FROM ratings LIMIT 1"); }
+        catch (Throwable $e) {
+            $pdoM->exec("ALTER TABLE ratings ADD COLUMN $col $type");
+            line('ok', "ratings.$col added");
+        }
+    }
+
     // Survey answers: idempotent migration to add presentation_id and clip_id while preserving existing rows
     $hasSurveyPres = true;
     try { $pdoM->query('SELECT presentation_id FROM survey_answers LIMIT 1'); }

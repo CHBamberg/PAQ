@@ -105,7 +105,7 @@ function adm_module_cards(array $mods, array $on, bool $withHelp): string {
         $html .= '<div class="card modcard" draggable="true"><span class="drag" title="drag to reorder" aria-hidden="true">&#8942;&#8942;</span> '
             . '<span class="mv"><button type="button" class="mvup" aria-label="move up">&#9650;</button><button type="button" class="mvdn" aria-label="move down">&#9660;</button></span> '
             . '<label class="chk"><input type="checkbox" name="modules[]" value="' . adm_h($id) . '"' . ($isOn ? ' checked' : '') . ($ready ? '' : ' disabled') . '> <b>' . adm_h($m['name']) . '</b></label>'
-            . ($ready ? ' &nbsp; <label class="mut">position <input type="number" name="order[' . adm_h($id) . ']" value="' . ($isOn ? ++$n : '') . '" min="1" max="99" style="width:4em" aria-label="position of ' . adm_h($m['name']) . '"></label>' : ' <span class="mut">' . (($m['status'] ?? '') === 'invalid' ? 'invalid configuration' : 'not available yet') . '</span>')
+            . ($ready ? ' &nbsp; <label class="mut">position <input type="number" name="order[' . adm_h($id) . ']" value="' . ($isOn ? ++$n : '') . '" min="1" max="99" style="width:4em" aria-label="position of ' . adm_h($m['name']) . '"></label>' : ' <span class="mut">' . (($m['status'] ?? '') === 'invalid' ? 'invalid configuration' : (($m['status'] ?? '') === 'retired' ? 'retired' : 'not available yet')) . '</span>')
             . ($withHelp ? '<p class="help">' . adm_h($m['description'] ?? '') . '</p>' : '') . $surveyNote . '</div>';
     }
     return '<div class="mods">' . $html . '</div><p class="help">Drag the cards (or use the arrows) to change the order; the position numbers follow.</p>';
@@ -392,7 +392,7 @@ function adm_page_overview(array $cfg, PDO $pdo, string $audioDir): string {
         . '<br>Repertory grid sessions started: ' . $rs . ', finished: ' . $rd
         . '<br>Survey sessions started: ' . $ss . ', finished: ' . $sd . '</div>';
     $h .= '<div class="card"><b>Modules</b><br>';
-    foreach ($mods as $id => $m) $h .= adm_h($m['name']) . ': ' . (in_array($id, $on, true) ? '<b>on</b>' : 'off') . ($m['status'] !== 'ready' ? ' <span class="mut">(not available yet)</span>' : '') . '<br>';
+    foreach ($mods as $id => $m) $h .= adm_h($m['name']) . ': ' . (in_array($id, $on, true) ? '<b>on</b>' : 'off') . ($m['status'] !== 'ready' ? ' <span class="mut">(' . ($m['status'] === 'retired' ? 'retired' : 'not available yet') . ')</span>' : '') . '<br>';
     $h .= '</div><div class="card"><b>Checks</b><br>';
     foreach ($on as $id) {
         if ($id === 'paq') $label = 'PAQ';
@@ -469,7 +469,7 @@ function adm_page_clips(array $cfg, PDO $pdo, string $audioDir, string $csrf): s
     $reg = [];
     foreach (adm_clips($pdo) as $c) $reg[$c['filename']] = $c;
     $head = '';
-    foreach ($mods as $id => $m) $head .= '<th>' . adm_h($m['short_name'] ?? $id) . ($m['status'] !== 'ready' ? '<br><span class="mut" style="font-weight:400">not available yet</span>' : '') . '</th>';
+    foreach ($mods as $id => $m) $head .= '<th>' . adm_h($m['short_name'] ?? $id) . ($m['status'] !== 'ready' ? '<br><span class="mut" style="font-weight:400">' . ($m['status'] === 'retired' ? 'retired' : 'not available yet') . '</span>' : '') . '</th>';
     $rows = '';
     $count = array_fill_keys(array_keys($mods), 0);
     foreach (adm_audio_files($audioDir) as $name) {

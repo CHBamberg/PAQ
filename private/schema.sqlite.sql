@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS participants (
     environment_indoor INTEGER,                             -- 1 indoor, 0 outdoor, NULL unspecified
     study_type         TEXT NOT NULL DEFAULT 'laboratory', -- ISO/TS 12913-2 A.3: field | laboratory
     site_relation     TEXT,                                -- ISO/TS 12913-2 A.2: resident | visitor | na (NULL = not answered)
-    participant_type  TEXT                                 -- ISO/TS 12913-2 A.2: lay | expert | na (NULL = not answered)
+    participant_type  TEXT,                                -- ISO/TS 12913-2 A.2: lay | expert | na (NULL = not answered)
+    visit_purpose     TEXT                                 -- walk | commute | rest | other (NULL = not answered)
 );
 
 CREATE TABLE IF NOT EXISTS presentations (
@@ -79,7 +80,10 @@ CREATE TABLE IF NOT EXISTS ratings (
     latitude        REAL NULL,
     longitude       REAL NULL,
     accuracy_m      REAL NULL,
-    gps_timestamp   TEXT NULL
+    gps_timestamp   TEXT NULL,
+    noticed_sounds  TEXT NULL,
+    comfort         INTEGER NULL,
+    notes           TEXT NULL
 );
 
 CREATE TABLE IF NOT EXISTS play_events (
@@ -204,7 +208,8 @@ CREATE TABLE IF NOT EXISTS rgt_participants (
     person_id          TEXT,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
     external_id        TEXT,  -- identifier typed or passed by the participant (only if interface.participant_id is not "off")
     excluded           INTEGER NOT NULL DEFAULT 0,
-    exclusion_reason   TEXT
+    exclusion_reason   TEXT,
+    visit_purpose      TEXT
 );
 
 CREATE TABLE IF NOT EXISTS rgt_triads (
@@ -305,7 +310,8 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
     latitude             REAL NULL,
     longitude            REAL NULL,
     accuracy_m           REAL NULL,
-    gps_timestamp        TEXT NULL
+    gps_timestamp        TEXT NULL,
+    visit_purpose        TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_survey_sessions_module ON survey_sessions (module_id);
 

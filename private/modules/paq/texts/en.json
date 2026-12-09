@@ -23,5 +23,17 @@
   "scale_3": "neither agree nor disagree",
   "scale_4": "somewhat agree",
   "scale_5": "strongly agree",
-  "rate_next": "Next"
+  "rate_next": "Next",
+  "paq_noticed_sounds": "Which sounds did you notice?",
+  "paq_noticed_sounds_traffic": "Road traffic",
+  "paq_noticed_sounds_voices": "Human voices",
+  "paq_noticed_sounds_birds": "Birds or animals",
+  "paq_noticed_sounds_water": "Water",
+  "paq_noticed_sounds_music": "Music",
+  "paq_noticed_sounds_missing": "Please select at least one sound you noticed.",
+  "paq_comfort": "How comfortable did you feel here overall?",
+  "paq_comfort_low": "Not at all comfortable",
+  "paq_comfort_high": "Very comfortable",
+  "paq_comfort_missing": "Please indicate how comfortable you felt.",
+  "paq_notes": "Any additional notes? (optional)"
 }

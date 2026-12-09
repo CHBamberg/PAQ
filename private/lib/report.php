@@ -58,7 +58,7 @@ function paq_load_all(PDO $pdo, array $cfg): array {
     $items = implode(', ', array_map(fn($k) => "r.$k", PAQ_KEYS));
     $rows = $pdo->query("SELECT p.presentation_id, p.participant_id, p.order_index, p.clip_id, p.is_repeat, p.repeat_of,
             $items, r.response_format, r.iso_pleasant, r.iso_eventful, r.rt_ms, r.language AS rating_language, r.submitted_at,
-            r.latitude, r.longitude, r.accuracy_m, r.gps_timestamp, (r.rating_id IS NOT NULL) AS rated
+            r.latitude, r.longitude, r.accuracy_m, r.gps_timestamp, r.noticed_sounds, r.comfort, r.notes, (r.rating_id IS NOT NULL) AS rated
         FROM presentations p LEFT JOIN ratings r ON r.presentation_id = p.presentation_id
         ORDER BY p.participant_id, p.order_index")->fetchAll();
     $pres = [];
@@ -226,7 +226,7 @@ function paq_report_data(PDO $pdo, array $cfg, array $opt): array {
     $demo = [];
     // (environment_source, environment_indoor, study_type: ISO/TS 12913-2 A.3, always filled in by the session)
     // (site_relation, participant_type: ISO/TS 12913-2 A.2; empty when the participant did not answer)
-    foreach (['age_group', 'gender', 'first_language', 'sound_expertise', 'residence', 'listening_device', 'listening_environment', 'language',
+    foreach (['age_group', 'gender', 'first_language', 'sound_expertise', 'residence', 'listening_device', 'listening_environment', 'visit_purpose', 'language',
               'environment_source', 'environment_indoor', 'study_type', 'site_relation', 'participant_type'] as $f) {
         $cnt = [];
         foreach ($included as $p) {
@@ -403,7 +403,7 @@ function paq_export_ratings($out, PDO $pdo, array $cfg, array $opt = []): void {
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
     paq_csv_row($out, array_merge(['participant_id', 'person_id', 'external_id', 'group', 'language', 'excluded', 'finished', 'order_index', 'clip_id',
         'filename', 'is_repeat', 'response_format'], PAQ_KEYS, ['iso_pleasant', 'iso_eventful', 'rt_ms', 'listen_s', 'interview_s'], paq_scale_columns($cfg),
-        ['latitude', 'longitude', 'accuracy_m', 'gps_timestamp', 'comment', 'session_flags']));
+        ['latitude', 'longitude', 'accuracy_m', 'gps_timestamp', 'noticed_sounds', 'comfort', 'notes', 'comment', 'session_flags']));
     $iv = paq_interview_seconds($pdo);
     $sc = paq_scale_answers($pdo);
     $cm = paq_comments($pdo);
@@ -413,13 +413,15 @@ function paq_export_ratings($out, PDO $pdo, array $cfg, array $opt = []): void {
         if (!empty($p['is_test']) && empty($opt['include_test'])) continue;
         if (($opt['groups'] ?? null) !== null && !in_array((string)$p['group'], $opt['groups'], true)) continue;
         $flags = implode(' ', paq_flags($cfg, $p, $byPart[$r['participant_id']]));
+        $nsArr = isset($r['noticed_sounds']) && $r['noticed_sounds'] !== null ? json_decode((string)$r['noticed_sounds'], true) : null;
+        $nsCell = is_array($nsArr) ? implode('|', $nsArr) : ($r['noticed_sounds'] ?? '');
         paq_csv_row($out, array_merge([$p['participant_id'], $p['person_id'], $p['external_id'] ?? '', $p['group'], $r['rating_language'] ?: $p['language'], $p['excluded'],
             $p['stop_reason'] === 'completed' ? 1 : 0, $r['order_index'], $r['clip_id'],
             $all['clips'][$r['clip_id']]['filename'] ?? '', (int)$r['is_repeat'], $r['response_format'] ?? 'items'],
             array_map(fn($k) => $r[$k] ?? '', PAQ_KEYS),
             [$r['iso_pleasant'], $r['iso_eventful'], $r['rt_ms'], $r['listen_s'] !== null ? round($r['listen_s'], 1) : '', $iv[$r['presentation_id']] ?? ''],
             paq_scale_cells($cfg, $sc[$r['presentation_id']] ?? []),
-            [$r['latitude'] ?? '', $r['longitude'] ?? '', $r['accuracy_m'] ?? '', $r['gps_timestamp'] ?? '', $cm[$p['participant_id']] ?? '', $flags]));
+            [$r['latitude'] ?? '', $r['longitude'] ?? '', $r['accuracy_m'] ?? '', $r['gps_timestamp'] ?? '', $nsCell, $r['comfort'] ?? '', $r['notes'] ?? '', $cm[$p['participant_id']] ?? '', $flags]));
     }
 }
 
@@ -429,7 +431,7 @@ function paq_export_participants($out, PDO $pdo, array $cfg, array $opt = []): v
     $byPart = [];
     foreach ($all['presentations'] as $r) $byPart[$r['participant_id']][] = $r;
     $cols = ['participant_id', 'person_id', 'external_id', 'group', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason',
-        'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
+        'headphones_model', 'listening_device', 'listening_environment', 'visit_purpose', 'age_group', 'gender', 'first_language',
         'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'environment_source', 'environment_indoor',
         'study_type', 'site_relation', 'participant_type', 'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_rated', 'repeat_diff', 'flags']));
@@ -581,7 +583,7 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
     $codeRows = paq_access_codes($cfg);
     $metaCols = ['participant_id', 'person_id', 'external_id', 'group', 'language', 'started_at', 'finished_at', 'stop_reason',
         'order_index', 'clip_id', 'filename', 'listen_s',
-        'headphones_model', 'listening_device', 'listening_environment', 'age_group', 'gender', 'first_language',
+        'headphones_model', 'listening_device', 'listening_environment', 'visit_purpose', 'age_group', 'gender', 'first_language',
         'first_language_other', 'sound_expertise', 'residence', 'hearing_problems', 'site_relation', 'participant_type',
         'environment_source', 'environment_indoor', 'study_type', 'latitude', 'longitude', 'accuracy_m', 'gps_timestamp', 'excluded'];
     paq_csv_row($out, array_merge($metaCols, $qIds));
@@ -636,7 +638,7 @@ function survey_export_csv($out, PDO $pdo, array $cfg, string $module, array $op
             $s['participant_id'], $s['person_id'] ?? '', $s['external_id'] ?? '', $grp, $s['language'],
             $s['started_at'], $s['finished_at'] ?? '', $s['stop_reason'] ?? '',
             $p ? (int)$p['order_index'] : '', $cid ?? '', $cid !== null ? ($clips[$cid] ?? '') : '', $ls,
-            $s['headphones_model'] ?? '', $s['listening_device'] ?? '', $s['listening_environment'] ?? '',
+            $s['headphones_model'] ?? '', $s['listening_device'] ?? '', $s['listening_environment'] ?? '', $s['visit_purpose'] ?? '',
             $s['age_group'] ?? '', $s['gender'] ?? '', $s['first_language'] ?? '', $s['first_language_other'] ?? '',
             $s['sound_expertise'] ?? '', $s['residence'] ?? '', $s['hearing_problems'] ?? '',
             $s['site_relation'] ?? '', $s['participant_type'] ?? '',

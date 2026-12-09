@@ -98,6 +98,9 @@ input[type=text] {
 .paq input[type=radio] { width: 1.3rem; height: 1.3rem; accent-color: var(--accent); cursor: pointer; }
 .paq tbody tr:hover { background: var(--accent-soft); }
 .paq.locked { opacity: .5; pointer-events: none; }
+.paq-context { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.paq-context.locked { opacity: .5; pointer-events: none; }
+.paq-context textarea { width: 100%; font: inherit; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: var(--radius); box-sizing: border-box; }
 .circumplex-wrap { display: flex; flex-direction: column; align-items: center; gap: .5rem; margin: .75rem 0; }
 .circumplex-wrap.locked { opacity: .5; pointer-events: none; }
 .circumplex-svg {

@@ -35,6 +35,10 @@ const ID_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;       // the same rule as in api.ph
 async function useModule(id, fetchConfig = true) {
   if (fetchConfig) S.cfg = await api("config", { query: { ...(S.code ? { c: S.code } : {}), module: id } });
   S.module = id;
+  if (id !== "paq" && !S.impl[id] && (id === "example_survey" || Array.isArray(S.cfg?.questions) || S.cfg?.module_kinds?.[id] === "survey")) {
+    const surveyMod = await import("./survey.js");
+    surveyMod.registerSurveyModule(id);
+  }
   S.hooks = S.impl[id] || {};
   // Initialize progress tracking for this module
   initModuleProgress(S.cfg, id);
@@ -310,7 +314,7 @@ async function init() {
     S.cfg = await api("config", { query: S.code ? { c: S.code } : {} });
   } catch (e) { return showError(e); }
   S.module = S.cfg.module || "paq";
-  S.modules = S.cfg.modules && S.cfg.modules.length ? S.cfg.modules : [S.module];
+  S.modules = Array.isArray(S.cfg.modules) ? S.cfg.modules : [S.module];
   S.mode = params.get("mode") === "interviewer" && S.cfg.interviewer_enabled ? "interviewer" : "online";
   if (S.cfg.interface.participant_id === "url") {          // identifier from the link, e.g. ?pid=ABC123
     const fromLink = (params.get(S.cfg.interface.participant_id_param) || "").trim();
@@ -347,9 +351,6 @@ async function init() {
   sw.hidden = S.cfg.languages.length < 2;
   applyLanguage();
 
-  if (!S.cfg.module_enabled) {
-    return render(`<div class="panel"><h1>${tx("module_off_title")}</h1><p>${tx("module_off_text")}</p></div>`);
-  }
   if (S.cfg.block_mobile && isMobile() && S.mode !== "interviewer") {
     return render(`<div class="panel"><h1>${tx("mobile_title")}</h1><p>${tx("mobile_text")}</p></div>`);
   }
@@ -377,6 +378,9 @@ async function init() {
       }
     } catch { /* unknown participant: start again */ }
     store.del("paq_pid"); store.del("paq_person"); store.del("paq_profile");
+  }
+  if (!S.cfg.module_enabled) {
+    return render(`<div class="panel"><h1>${tx("module_off_title")}</h1><p>${tx("module_off_text")}</p></div>`);
   }
   if ((S.cfg.require_code || S.code) && S.mode === "online") {
     try {
@@ -591,13 +595,21 @@ function showAbout() {
       <label><input type="radio" name="hear" value="yes"> ${tx("hearing_yes")}</label>
       <label><input type="radio" name="hear" value="na"> ${tx("hearing_na")}</label>
     </div>
+    <label class="block">${tx("visit_purpose_q")}${REQ}</label>
+    <div class="radios" role="radiogroup" aria-required="true">
+      <label><input type="radio" name="visit_purpose" value="walk"> ${tx("visit_purpose_walk")}</label>
+      <label><input type="radio" name="visit_purpose" value="commute"> ${tx("visit_purpose_commute")}</label>
+      <label><input type="radio" name="visit_purpose" value="rest"> ${tx("visit_purpose_rest")}</label>
+      <label><input type="radio" name="visit_purpose" value="other"> ${tx("visit_purpose_other")}</label>
+    </div>
     <p class="note" id="msg" hidden></p>
     <div class="actions"><button class="primary" id="go">${tx("next")}</button></div></div>`);
   document.getElementById("go").onclick = async (ev) => {
     const hear = app.querySelector("input[name=hear]:checked");
     const device = app.querySelector("input[name=device]:checked");
     const env = app.querySelector("input[name=env]:checked");
-    if (!device || !env) {
+    const visitPurpose = app.querySelector("input[name=visit_purpose]:checked");
+    if (!device || !env || !visitPurpose) {
       const m = document.getElementById("msg");
       setText(m, "setting_missing"); m.hidden = false;
       return;
@@ -606,6 +618,7 @@ function showAbout() {
     await createSession({
       listening_device: device.value, listening_environment: env.value,
       headphones_model: document.getElementById("hp").value, hearing_problems: hear ? hear.value : null,
+      visit_purpose: visitPurpose.value,
     });
   };
 }
@@ -758,9 +771,26 @@ function showRating(item) {
         <thead><tr><th></th>${[1, 2, 3, 4, 5].map((n) => `<th scope="col">${tx(`scale_${n}`)}</th>`).join("")}</tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
+  const paqContextHtml = `<div class="paq-context ${full ? "locked" : ""}" id="paq-context">
+      <label class="block">${tx("paq_noticed_sounds")}${REQ}</label>
+      <div class="radios" role="group" aria-required="true">
+        ${["traffic", "voices", "birds", "water", "music"].map((opt) =>
+          `<label><input type="checkbox" name="paq_noticed_sounds" value="${opt}"> ${tx(`paq_noticed_sounds_${opt}`)}</label>`
+        ).join("")}
+      </div>
+      <label class="block">${tx("paq_comfort")}${REQ}</label>
+      <div class="anchors"><span>${tx("paq_comfort_low")}</span><span>${tx("paq_comfort_high")}</span></div>
+      <table class="paq scale7" id="paq-comfort">
+        <thead><tr>${[1, 2, 3, 4, 5].map((n) => `<th scope="col">${n}</th>`).join("")}</tr></thead>
+        <tbody><tr>${[1, 2, 3, 4, 5].map((n) => `<td><input type="radio" name="paq_comfort" value="${n}" aria-label="${n}"></td>`).join("")}</tr></tbody>
+      </table>
+      <label class="block" for="paq-notes">${tx("paq_notes")}</label>
+      <textarea id="paq-notes" maxlength="500" rows="3"></textarea>
+    </div>`;
   const stepHtml = (id) => {
     if (id === "paq") return `<div class="step" id="step-paq" hidden>
       ${paqBody}
+      ${paqContextHtml}
       <p class="note" id="msg" hidden></p>
       <div class="actions"><span class="spacer"></span><button class="primary" id="submit" ${full || isCircumplex ? "disabled" : ""}>${tx(steps[steps.length - 1] === "paq" ? "rate_submit" : "rate_next")}</button></div></div>`;
     if (id === "interview") return `<div class="step interview" id="step-interview" hidden>
@@ -813,6 +843,7 @@ function showRating(item) {
   const circSvg = document.getElementById("paq-circumplex");
   const circMarker = document.getElementById("circumplex-marker");
   const circReadout = document.getElementById("circumplex-readout");
+  const ctxWrap = document.getElementById("paq-context");
   const submit = document.getElementById("submit");
   if (full && status) setText(status, "rate_listen");
 
@@ -820,6 +851,7 @@ function showRating(item) {
   let heard = !full;
   let idx = 0;
   let ratings = null, paqMs = null, paqSince = null;
+  let ctxNoticed = null, ctxComfort = null, ctxNotes = null;
   let point = null;
   const setPoint = (x, y) => {
     const cx = Math.round(Math.max(-1, Math.min(1, x)) * 10000) / 10000;
@@ -891,8 +923,8 @@ function showRating(item) {
           participant_id: S.pid, comment_text: answers.comment } });
       }
       const payload = isCircumplex
-        ? { participant_id: S.pid, presentation_id: item.presentation_id, iso_pleasant: ratings.iso_pleasant, iso_eventful: ratings.iso_eventful, scales: answers, language: S.lang, rt_ms: paqMs }
-        : { participant_id: S.pid, presentation_id: item.presentation_id, ratings, scales: answers, language: S.lang, rt_ms: paqMs };
+        ? { participant_id: S.pid, presentation_id: item.presentation_id, iso_pleasant: ratings.iso_pleasant, iso_eventful: ratings.iso_eventful, noticed_sounds: ctxNoticed, comfort: ctxComfort, notes: ctxNotes, scales: answers, language: S.lang, rt_ms: paqMs }
+        : { participant_id: S.pid, presentation_id: item.presentation_id, ratings, noticed_sounds: ctxNoticed, comfort: ctxComfort, notes: ctxNotes, scales: answers, language: S.lang, rt_ms: paqMs };
       const g = gps.get();
       if (g) payload.gps = g;
       const res = await api("response", { method: "POST", body: payload });
@@ -984,6 +1016,23 @@ function showRating(item) {
       }
       ratings = r;
     }
+    const pickedSounds = [...app.querySelectorAll("#paq-context input[name=paq_noticed_sounds]:checked")].map((el) => el.value);
+    if (!pickedSounds.length) {
+      showMsg("msg", tx("paq_noticed_sounds_missing"));
+      app.querySelector("#paq-context input[name=paq_noticed_sounds]").scrollIntoView({ block: "center" });
+      return;
+    }
+    const comfortChecked = app.querySelector("#paq-context input[name=paq_comfort]:checked");
+    if (!comfortChecked) {
+      showMsg("msg", tx("paq_comfort_missing"));
+      document.getElementById("paq-comfort").scrollIntoView({ block: "center" });
+      return;
+    }
+    const notesEl = document.getElementById("paq-notes");
+    const notesVal = notesEl ? notesEl.value.replace(/\r\n/g, "\n").trim() : "";
+    ctxNoticed = pickedSounds;
+    ctxComfort = Number(comfortChecked.value);
+    ctxNotes = notesVal === "" ? null : notesVal;
     paqMs = paqSince === null ? null : Math.round(performance.now() - paqSince);
     submit.disabled = true;
     nextStep();
@@ -1015,6 +1064,7 @@ function showRating(item) {
       play.disabled = !S.cfg.allow_replay;
       if (table) table.classList.remove("locked");
       if (circWrap) circWrap.classList.remove("locked");
+      if (ctxWrap) ctxWrap.classList.remove("locked");
       if (submit && ratings === null && (!isCircumplex || point !== null)) submit.disabled = false;
       heard = true;
       showSteps();

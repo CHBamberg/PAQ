@@ -292,7 +292,7 @@ function rgt_export_participants($out, PDO $pdo, array $cfg, array $opt = []): v
     $d = rgt_report_load($pdo, $cfg);
     $an = rgt_session_info($cfg, $pdo);
     $cols = ['participant_id', 'person_id', 'external_id', 'group', 'mode', 'invited_mode', 'language', 'started_at', 'finished_at', 'stop_reason', 'headphones_model', 'listening_device',
-        'listening_environment', 'age_group', 'gender', 'first_language', 'first_language_other', 'sound_expertise', 'residence', 'hearing_problems',
+        'listening_environment', 'visit_purpose', 'age_group', 'gender', 'first_language', 'first_language_other', 'sound_expertise', 'residence', 'hearing_problems',
         'config_version', 'excluded', 'exclusion_reason'];
     paq_csv_row($out, array_merge($cols, ['n_triads', 'n_constructs', 'minutes', 'flags']));
     foreach ($d['participants'] as $p) {

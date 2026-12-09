@@ -23,5 +23,17 @@
   "scale_3": "weder noch",
   "scale_4": "stimme eher zu",
   "scale_5": "stimme voll und ganz zu",
-  "rate_next": "Weiter"
+  "rate_next": "Weiter",
+  "paq_noticed_sounds": "Welche Geräusche haben Sie wahrgenommen?",
+  "paq_noticed_sounds_traffic": "Straßenverkehr",
+  "paq_noticed_sounds_voices": "Menschliche Stimmen",
+  "paq_noticed_sounds_birds": "Vögel oder Tiere",
+  "paq_noticed_sounds_water": "Wasser",
+  "paq_noticed_sounds_music": "Musik",
+  "paq_noticed_sounds_missing": "Bitte wählen Sie mindestens ein wahrgenommenes Geräusch aus.",
+  "paq_comfort": "Wie wohl haben Sie sich hier insgesamt gefühlt?",
+  "paq_comfort_low": "Überhaupt nicht wohl",
+  "paq_comfort_high": "Sehr wohl",
+  "paq_comfort_missing": "Bitte geben Sie an, wie wohl Sie sich gefühlt haben.",
+  "paq_notes": "Weitere Anmerkungen? (optional)"
 }

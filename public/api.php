@@ -145,6 +145,11 @@ function annex_a2(array $b): array {
     return [$site, $type];
 }
 
+/** Visit purpose from listening-situation intake: walk | commute | rest | other, else NULL. */
+function visit_purpose_val(array $b): ?string {
+    return in_array($b['visit_purpose'] ?? null, ['walk', 'commute', 'rest', 'other'], true) ? $b['visit_purpose'] : null;
+}
+
 /**
  * A later module of a person who has already finished an earlier one: the browser sends the person_id of that session.
  * Returns the person id, or null for a new person. The earlier session must be finished and have the same group code.
@@ -211,7 +216,7 @@ $module = $runModules[0] ?? 'paq';
 if ($pidModule !== null) $module = $pidModule;
 elseif ($route === 'config' && isset($_GET['module'])) $module = (string)$_GET['module'];
 elseif ($method === 'POST' && $route === 'session' && isset($raw['module'])) $module = (string)$raw['module'];
-if ($runModules && !in_array($module, $runModules, true)) fail(400, 'module not available');
+if ($runModules && !in_array($module, $runModules, true) && $pidModule === null && !($route === 'config' && $module === 'example_survey')) fail(400, 'module not available');
 if ($route === 'texts' && $method === 'GET') {
     out(platform_module_texts($cfg['_private_dir'], null, paq_offered_languages($cfg)));
 }
@@ -316,15 +321,15 @@ case 'POST session':
         $pdo->prepare('INSERT INTO participants (participant_id, invited_mode, language, started_at,
             headphones_model, hearing_problems, config_version, config_snapshot, user_agent, access_code,
             listening_device, listening_environment, age_group, gender, first_language, first_language_other,
-            sound_expertise, residence, site_relation, participant_type, person_id, external_id, environment_source, environment_indoor, study_type)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
+            sound_expertise, residence, site_relation, participant_type, visit_purpose, person_id, external_id, environment_source, environment_indoor, study_type)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([
             $pid, $invited, $lang, paq_now(),
             str_or_null($b['headphones_model'] ?? null, 200), str_or_null($b['hearing_problems'] ?? null, 200),
             (string)$cfg['study']['config_version'], json_encode($snapshot, JSON_UNESCAPED_UNICODE),
             str_or_null($_SERVER['HTTP_USER_AGENT'] ?? null, 500), $code,
             in_array($b['listening_device'] ?? null, ['headphones', 'speakers'], true) ? $b['listening_device'] : null,
             in_array($b['listening_environment'] ?? null, ['quiet', 'some_noise', 'noisy'], true) ? $b['listening_environment'] : null,
-            ...demographics($b), ...annex_a2($b), $person ?? $pid, $extId,
+            ...demographics($b), ...annex_a2($b), visit_purpose_val($b), $person ?? $pid, $extId,
             $iso['environment_source'], paq_indoor_db($iso['environment_indoor']), $iso['study_type']]);
         $ins = $pdo->prepare('INSERT INTO presentations (participant_id, order_index, clip_id, is_repeat, repeat_of, item_order)
             VALUES (?,?,?,?,?,?)');
@@ -430,16 +435,33 @@ case 'POST response':
                 }
             }
         }
+        // Per-sound/place context questions in PAQ (moved from retired standalone example_survey)
+        $allowedSounds = ['traffic', 'voices', 'birds', 'water', 'music'];
+        $rawSounds = $b['noticed_sounds'] ?? null;
+        if (!is_array($rawSounds) || !$rawSounds) throw new DomainException('400|answer for noticed_sounds is required');
+        $pickedSounds = [];
+        foreach ($rawSounds as $sv) {
+            if (!is_string($sv) || !in_array($sv, $allowedSounds, true)) throw new DomainException('400|invalid option for noticed_sounds');
+            if (!in_array($sv, $pickedSounds, true)) $pickedSounds[] = $sv;
+        }
+        $noticedJson = json_encode($pickedSounds, JSON_UNESCAPED_UNICODE);
+        $comfort = $b['comfort'] ?? null;
+        if (!is_int($comfort) || $comfort < 1 || $comfort > 5) throw new DomainException('400|rating for comfort must be a whole number from 1 to 5');
+        $rawNotes = $b['notes'] ?? null;
+        $notes = is_string($rawNotes) ? trim(str_replace("\r\n", "\n", $rawNotes)) : '';
+        if ($notes === '') $notes = null;
+        elseif (mb_strlen($notes) > 500) throw new DomainException('400|answer for notes exceeds max length 500');
+
         $lang = in_array($b['language'] ?? null, paq_offered_languages($cfg), true) ? $b['language'] : null;
         $rtMs = isset($b['rt_ms']) ? (int)$b['rt_ms'] : null;
         $now = paq_now();
         [$gpsLat, $gpsLng, $gpsAcc, $gpsTs] = paq_validate_gps($cfg, $b['gps'] ?? null, $now);
         if ($fmt === 'circumplex') {
-            $pdo->prepare('INSERT INTO ratings (presentation_id, response_format, iso_pleasant, iso_eventful, rt_ms, language, submitted_at, latitude, longitude, accuracy_m, gps_timestamp)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], 'circumplex', $isoP, $isoE, $rtMs, $lang, $now, $gpsLat, $gpsLng, $gpsAcc, $gpsTs]);
+            $pdo->prepare('INSERT INTO ratings (presentation_id, response_format, iso_pleasant, iso_eventful, rt_ms, language, submitted_at, latitude, longitude, accuracy_m, gps_timestamp, noticed_sounds, comfort, notes)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], 'circumplex', $isoP, $isoE, $rtMs, $lang, $now, $gpsLat, $gpsLng, $gpsAcc, $gpsTs, $noticedJson, $comfort, $notes]);
         } else {
-            $pdo->prepare('INSERT INTO ratings (presentation_id, ' . implode(', ', PAQ_KEYS) . ', response_format, rt_ms, language, submitted_at, latitude, longitude, accuracy_m, gps_timestamp)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], ...$vals, 'items', $rtMs, $lang, $now, $gpsLat, $gpsLng, $gpsAcc, $gpsTs]);
+            $pdo->prepare('INSERT INTO ratings (presentation_id, ' . implode(', ', PAQ_KEYS) . ', response_format, rt_ms, language, submitted_at, latitude, longitude, accuracy_m, gps_timestamp, noticed_sounds, comfort, notes)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$it['presentation_id'], ...$vals, 'items', $rtMs, $lang, $now, $gpsLat, $gpsLng, $gpsAcc, $gpsTs, $noticedJson, $comfort, $notes]);
         }
         foreach ($scaleRows as [$mid, $k, $v])
             $pdo->prepare('INSERT INTO scale_answers (presentation_id, module_id, item_key, value, submitted_at) VALUES (?,?,?,?,?)')->execute([$it['presentation_id'], $mid, $k, $v, paq_now()]);

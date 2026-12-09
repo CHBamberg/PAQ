@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS participants (
     environment_indoor TINYINT NULL,                                -- 1 indoor, 0 outdoor, NULL unspecified
     study_type         VARCHAR(12) NOT NULL DEFAULT 'laboratory',  -- ISO/TS 12913-2 A.3: field | laboratory
     site_relation      VARCHAR(10) NULL,                           -- ISO/TS 12913-2 A.2: resident | visitor | na
-    participant_type   VARCHAR(10) NULL                            -- ISO/TS 12913-2 A.2: lay | expert | na
+    participant_type   VARCHAR(10) NULL,                           -- ISO/TS 12913-2 A.2: lay | expert | na
+    visit_purpose      VARCHAR(20) NULL                            -- walk | commute | rest | other
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- One row per recording a participant is asked to rate (including repeats for the attention check)
@@ -84,6 +85,9 @@ CREATE TABLE IF NOT EXISTS ratings (
     longitude       DOUBLE NULL,
     accuracy_m      FLOAT NULL,
     gps_timestamp   VARCHAR(40) NULL,
+    noticed_sounds  VARCHAR(100) NULL,
+    comfort         TINYINT NULL,
+    notes           TEXT NULL,
     FOREIGN KEY (presentation_id) REFERENCES presentations(presentation_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -216,7 +220,8 @@ CREATE TABLE IF NOT EXISTS rgt_participants (
     person_id          VARCHAR(32) NULL,  -- the same for the PAQ and the RGT session of one person (= participant_id of the first session)
     external_id        VARCHAR(40) NULL,  -- identifier typed or passed by the participant (only if interface.participant_id is not "off")
     excluded           TINYINT NOT NULL DEFAULT 0,
-    exclusion_reason   VARCHAR(500) NULL
+    exclusion_reason   VARCHAR(500) NULL,
+    visit_purpose      VARCHAR(20) NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS rgt_triads (
@@ -331,6 +336,7 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
     longitude             DOUBLE NULL,
     accuracy_m            FLOAT NULL,
     gps_timestamp         VARCHAR(40) NULL,
+    visit_purpose         VARCHAR(20) NULL,
     KEY idx_survey_sessions_module (module_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

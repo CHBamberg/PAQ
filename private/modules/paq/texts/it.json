@@ -23,5 +23,17 @@
   "scale_3": "né d’accordo né in disaccordo",
   "scale_4": "abbastanza d’accordo",
   "scale_5": "completamente d’accordo",
-  "rate_next": "Avanti"
+  "rate_next": "Avanti",
+  "paq_noticed_sounds": "Quali suoni hai notato?",
+  "paq_noticed_sounds_traffic": "Traffico stradale",
+  "paq_noticed_sounds_voices": "Voci umane",
+  "paq_noticed_sounds_birds": "Uccelli o animali",
+  "paq_noticed_sounds_water": "Acqua",
+  "paq_noticed_sounds_music": "Musica",
+  "paq_noticed_sounds_missing": "Seleziona almeno un suono che hai notato.",
+  "paq_comfort": "Quanto ti sei sentito a tuo agio qui nel complesso?",
+  "paq_comfort_low": "Per niente a mio agio",
+  "paq_comfort_high": "Molto a mio agio",
+  "paq_comfort_missing": "Indica quanto ti sei sentito a tuo agio.",
+  "paq_notes": "Altre note? (opzionale)"
 }

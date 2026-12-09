@@ -100,5 +100,10 @@
   "interviewer_wrong": "La password non è corretta.",
   "part_title": "Parte {n} di {total}",
   "part_text": "La parte precedente è terminata. Segue la parte successiva dello studio.",
-  "soundwalk_gps_consent": "Questo studio può registrare la tua posizione GPS per associare le tue valutazioni ai luoghi visitati. Puoi rifiutare l'accesso alla posizione; le tue valutazioni saranno registrate senza dati GPS."
+  "soundwalk_gps_consent": "Questo studio può registrare la tua posizione GPS per associare le tue valutazioni ai luoghi visitati. Puoi rifiutare l'accesso alla posizione; le tue valutazioni saranno registrate senza dati GPS.",
+  "visit_purpose_q": "Qual era lo scopo principale della tua visita?",
+  "visit_purpose_walk": "Fare una passeggiata",
+  "visit_purpose_commute": "Passaggio / spostamento",
+  "visit_purpose_rest": "Riposo o relax",
+  "visit_purpose_other": "Altro"
 }
