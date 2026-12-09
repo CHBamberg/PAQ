@@ -101,7 +101,7 @@ function paq_init_db(array $cfg): void {
             catch (Throwable $e) { $pdo->exec("ALTER TABLE $tbl ADD COLUMN $col $type"); }
         }
     }
-    // clips and PAQ terms are managed in the admin area; the CSV files only seed empty tables
+    // Clips and PAQ terms are managed in the admin area; seed empty tables without replacing edits.
     paq_begin($pdo);
     try {
         if ((int)$pdo->query('SELECT COUNT(*) FROM clips')->fetchColumn() === 0) {
@@ -112,6 +112,27 @@ function paq_init_db(array $cfg): void {
             $ins = $pdo->prepare('INSERT INTO paq_terms (item_key, lang, term, verified, source) VALUES (?,?,?,?,?)');
             foreach (paq_terms($cfg) as $key => $byLang) {
                 foreach ($byLang as $lang => $t) $ins->execute([$key, $lang, $t['term'], (int)$t['verified'], $t['source']]);
+            }
+        }
+        if ((int)$pdo->query("SELECT COUNT(*) FROM settings WHERE skey = 'terms.italian_migrated'")->fetchColumn() === 0) {
+            // Older installations predate the Italian translation. Fill only missing standard
+            // Italian items, leaving existing wording, metadata and all other languages untouched.
+            $csvCfg = $cfg;
+            unset($csvCfg['_terms']);
+            $terms = paq_terms($csvCfg);
+            $exists = $pdo->prepare('SELECT 1 FROM paq_terms WHERE item_key = ? AND lang = ?');
+            $ins = $pdo->prepare('INSERT INTO paq_terms (item_key, lang, term, verified, source) VALUES (?,?,?,?,?)');
+            foreach (PAQ_KEYS as $key) {
+                if (!isset($terms[$key]['it'])) continue;
+                $exists->execute([$key, 'it']);
+                if ($exists->fetchColumn() !== false) continue;
+                $t = $terms[$key]['it'];
+                $ins->execute([$key, 'it', $t['term'], (int)$t['verified'], $t['source']]);
+            }
+            // Retry on a later setup if the configured CSV does not yet contain the complete set.
+            if (count(array_filter(PAQ_KEYS, fn($key) => isset($terms[$key]['it']))) === count(PAQ_KEYS)) {
+                $pdo->prepare('INSERT INTO settings (skey, svalue, updated_at) VALUES (?,?,?)')
+                    ->execute(['terms.italian_migrated', '1', paq_now()]);
             }
         }
         // once: databases from before clip_use existed offer all their clips (or the ones flagged active) in the PAQ module

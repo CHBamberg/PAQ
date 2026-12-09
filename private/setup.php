@@ -284,8 +284,8 @@ try {
     exit(1);
 }
 
-// --reload-terms: replace the PAQ terms in the database by those of private/data/paq_terms.csv (the file is otherwise only
-// read while the table is empty, so a corrected file does not reach an existing database)
+// --reload-terms: replace all database terms with the CSV. Normal setup seeds an empty table and
+// performs a one-time fill of missing standard Italian items, but does not replace existing terms.
 if (in_array('--reload-terms', $argv, true)) {
     $pdoT = paq_db($cfg);
     $pdoT->exec('DELETE FROM paq_terms');
