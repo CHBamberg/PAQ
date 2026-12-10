@@ -1,0 +1,35 @@
+#!/bin/sh
+# Install only Graphify's post-commit hook in this clone's default hooks directory.
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+if [ -n "$(git config --get core.hooksPath || :)" ]; then
+  echo "Refusing: core.hooksPath is configured; existing hooks may have other duties." >&2
+  exit 1
+fi
+gitdir=$(cd "$(git rev-parse --git-dir)" && pwd)
+common=$(cd "$(git rev-parse --git-common-dir)" && pwd)
+if [ "$gitdir" != "$common" ]; then
+  echo "Run this installer from the primary checkout, not a linked worktree." >&2
+  exit 1
+fi
+bin=$(command -v graphify || :)
+if [ -z "$bin" ]; then
+  echo "Graphify is not on PATH; install graphifyy first." >&2
+  exit 1
+fi
+python=$(head -n 1 "$bin" | sed -n 's/^#!//p')
+if [ ! -x "$python" ]; then
+  echo "Cannot identify Graphify's Python interpreter from $bin." >&2
+  exit 1
+fi
+"$python" -c '
+from pathlib import Path
+from graphify import hooks
+root = Path.cwd()
+directory = hooks._user_hooks_dir(hooks._hooks_dir(root))
+script = hooks._HOOK_SCRIPT.replace("__PINNED_PYTHON__", hooks._pinned_python())
+script = script.replace("__VIZ_LIMIT_EXPORT__", "")
+print(hooks._install_hook(directory, "post-commit", script, hooks._HOOK_MARKER, hooks._HOOK_MARKER_END))
+'

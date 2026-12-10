@@ -85,6 +85,21 @@ Full test suite: `pip install -r scripts/requirements.txt && playwright install 
 7. **Data protection and ethics** — replace placeholder consent text and document IP-hash/retention policy (especially if `interface.participant_id` is enabled).
 8. **Statistical non-independence** — repeated clips and multiple ratings per participant require mixed models for inference.
 
+## Local Graphify hook
+
+To update the code-derived Graphify graph after commits in the primary checkout,
+install Graphify (`graphifyy`) and run `sh hooks/install-graphify`. This installs
+only a local post-commit hook; it refuses to run when `core.hooksPath` is set,
+so it does not change the server deployment hook. Each clone needs its own
+installation. The installed Graphify version must expose its hook installer
+internals; if installation fails, consult the installed Graphify documentation.
+
+The rebuild runs in the background and changes `graphify-out/` after the code
+commit; review and commit those outputs separately if they should be shared.
+The standard hook skips linked worktrees and does not refresh documentation or
+image semantics. Use a manual Graphify update for those. Set
+`GRAPHIFY_SKIP_HOOK=1` on a commit to skip the rebuild.
+
 ## Licence
 
 See [LICENSE](LICENSE).
