@@ -64,7 +64,8 @@ def finish_paq(env, pid):
         if r["done"]:
             return
         s, _ = call(env, "response", "POST", {"participant_id": pid, "presentation_id": r["item"]["presentation_id"],
-                                              "ratings": {k: 3 for k in KEYS}, "language": "en", "rt_ms": 100})
+                                              "ratings": {k: 3 for k in KEYS}, "noticed_sounds": ["birds"],
+                                              "comfort": 4, "language": "en", "rt_ms": 100})
         assert s == 200
 
 

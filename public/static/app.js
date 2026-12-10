@@ -481,6 +481,14 @@ function showWelcome() {
         const ok = (await api("interviewer_check", { query: { c: S.code || "" } })).ok;      // before anything is asked
         if (!ok) { S.token = null; return showWrongPassword(); }
       } catch (e) { return showError(e); }
+    } else {
+      go.disabled = true;
+      try {
+        await api("start_check", { query: { c: S.code || "" } });
+      } catch (e) {
+        if (e.status === 429) return showInactive("too_many_sessions");
+        return showError(e);
+      }
     }
     if (S.hooks.afterConsent) S.hooks.afterConsent();
     if (S.mode === "online" && S.cfg.interface.participant_id !== "off" && !S.externalId) showIdentifier(); else afterIdentifier();

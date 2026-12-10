@@ -437,6 +437,7 @@ function paq_ip_hash(array $cfg): string {
 
 /** True if this IP may start another session; old entries (> 1 hour) are deleted on the way. */
 function paq_ip_allowed(PDO $pdo, array $cfg): bool {
+    if (!empty($cfg['_test_group'])) return true;
     $max = (int)$cfg['access']['max_sessions_per_ip_hour'];
     if ($max <= 0) return true;
     $now = time();
@@ -447,6 +448,7 @@ function paq_ip_allowed(PDO $pdo, array $cfg): bool {
 }
 
 function paq_ip_record(PDO $pdo, array $cfg): void {
+    if (!empty($cfg['_test_group'])) return;
     if ((int)$cfg['access']['max_sessions_per_ip_hour'] <= 0) return;
     $pdo->prepare('INSERT INTO session_starts (ip_hash, started_unix) VALUES (?, ?)')->execute([paq_ip_hash($cfg), time()]);
 }

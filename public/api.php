@@ -179,9 +179,15 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 // group settings ([group.NAME] in config.ini): by the code in the link, or by the participant's code
 $groupCode = isset($_GET['c']) ? (string)$_GET['c'] : null;
 $raw = $method === 'POST' ? (json_decode(file_get_contents('php://input') ?: '{}', true) ?: []) : [];
+// A session's group configuration must match the code actually submitted.
+if ($method === 'POST' && $route === 'session') {
+    $submittedCode = is_string($raw['access_code'] ?? null) ? $raw['access_code'] : '';
+    if (isset($_GET['c']) && paq_normalise_code((string)$_GET['c']) !== paq_normalise_code($submittedCode)) fail(400, 'access_code_mismatch');
+    $groupCode = $submittedCode !== '' ? $submittedCode : null;
+}
 $pidForGroup = (string)($_GET['pid'] ?? ($raw['participant_id'] ?? ''));
 $pidModule = null;                                   // module of the session a request is about
-if ($pidForGroup !== '') {
+if ($pidForGroup !== '' && !($method === 'POST' && $route === 'session')) {
     foreach (['participants' => 'paq', 'rgt_participants' => 'rgt', 'survey_sessions' => null] as $table => $mod) {
         try {
             $cols = $mod === null ? 'access_code, module_id' : 'access_code';
@@ -223,6 +229,11 @@ if ($route === 'texts' && $method === 'GET') {
 if ($route === 'interviewer_check') {                 // the interviewer password is checked before anything is asked
     require_once $privateDir . '/lib/rgt_api.php';
     out(['ok' => in_array('rgt', $runModules, true) && (bool)$cfg['rgt']['interviewer_enabled'] && rgt_interviewer_ok($cfg)]);
+}
+// Advisory preflight only: the session endpoint checks again at creation time.
+if ($route === 'start_check' && $method === 'GET') {
+    if (!paq_ip_allowed($pdo, $cfg)) fail(429, 'too_many_sessions');
+    out(['ok' => true]);
 }
 /**
  * The participant's own identifier (interface.participant_id = "ask" or "url"). "off" (the default) keeps sessions anonymous:
