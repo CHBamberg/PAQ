@@ -158,9 +158,10 @@ def test_listening_situation_markers(site, pw):
         page.wait_for_selector("input[name=device]")
 
         assert page.locator(".req-legend").inner_text().strip() == "* required"
-        assert page.locator("label.block .req").count() == 2
+        assert page.locator("label.block .req").count() == 3
         assert page.locator("label.block:has(+ div.radios input[name=device]) .req").count() == 1
         assert page.locator("label.block:has(+ div.radios input[name=env]) .req").count() == 1
+        assert page.locator("label.block:has(+ div.radios input[name=visit_purpose]) .req").count() == 1
         assert page.locator("label.block[for=hp] .req").count() == 0
         assert page.locator("label.block:has(+ div.radios input[name=hear]) .req").count() == 0
         assert page.problems == []

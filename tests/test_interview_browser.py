@@ -38,7 +38,7 @@ def to_first_clip(page, site):
     page.check("input[name=participant_type][value=lay]")
     page.click("#go")
     page.wait_for_selector("input[name=device]")
-    page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+    page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]"); page.check("input[name=visit_purpose][value=walk]")
     page.click("#go")
     page.wait_for_selector("#play")
     page.click("#play")
@@ -52,6 +52,8 @@ def to_first_clip(page, site):
 def rate(page):
     for k in KEYS:
         page.check(f"input[name={k}][value='3']")
+    page.check("input[name=paq_noticed_sounds][value=birds]")
+    page.check("input[name=paq_comfort][value='3']")
 
 
 def test_interview_before_rating(site, pw):
@@ -195,7 +197,7 @@ def test_volume_test_keeps_playing_when_the_window_loses_focus(site, pw):
         page.check("input[name=participant_type][value=lay]")
         page.click("#go")
         page.wait_for_selector("input[name=device]")
-        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]"); page.check("input[name=visit_purpose][value=walk]")
         page.click("#go")
         page.wait_for_selector("#play"); page.click("#play")
         page.wait_for_function("!document.getElementById('go').disabled", timeout=15000)

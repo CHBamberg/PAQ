@@ -45,7 +45,7 @@ def run_grid(page, url, interviewer=False):
     page.check("input[name=participant_type][value=lay]")
     page.click("#go")
     page.wait_for_selector("input[name=device]")
-    page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+    page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]"); page.check("input[name=visit_purpose][value=walk]")
     page.click("#go")
     page.wait_for_selector("#play")
     page.click("#play")

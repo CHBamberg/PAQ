@@ -108,6 +108,7 @@ def start_to_first_clip(page, site, code=CODE, lang="en"):
     page.check("input[name=device][value=headphones]")
     page.check("input[name=env][value=quiet]")
     page.check("input[name=hear][value=no]")
+    page.check("input[name=visit_purpose][value=walk]")
     page.click("#go")
 
     page.wait_for_selector("#play")
@@ -166,6 +167,8 @@ def test_full_survey_in_circumplex_mode(site, pw):
         page.click("#lang-switch button[data-lang=en]")
 
         heading = page.inner_text("h1")
+        page.check("input[name=paq_noticed_sounds][value=birds]")
+        page.check("input[name=paq_comfort][value='3']")
         page.click("#submit")
         page.wait_for_function("(h) => { const e = document.querySelector('h1'); return e && e.textContent !== h; }", arg=heading, timeout=15000)
 
@@ -179,6 +182,8 @@ def test_full_survey_in_circumplex_mode(site, pw):
         page.keyboard.press("ArrowDown")
         assert page.locator("#circumplex-marker").is_visible()
         assert not page.locator("#submit").is_disabled()
+        page.check("input[name=paq_noticed_sounds][value=birds]")
+        page.check("input[name=paq_comfort][value='3']")
         page.click("#submit")
 
         page.wait_for_function("document.querySelector('h1') && /thank/i.test(document.querySelector('h1').textContent)", timeout=10000)
@@ -217,6 +222,8 @@ def test_group_config_multi_step_and_next_module_blocked_until_rated(site, pw):
             box = page.locator("#paq-circumplex").bounding_box()
             page.mouse.click(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
             assert not page.locator("#submit").is_disabled()
+            page.check("input[name=paq_noticed_sounds][value=birds]")
+            page.check("input[name=paq_comfort][value='3']")
             page.click("#submit")
 
             # Comment step only appears after circumplex point is submitted

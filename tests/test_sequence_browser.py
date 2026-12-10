@@ -45,7 +45,7 @@ def test_paq_then_repertory_grid(site, pw):
         page.check("input[name=participant_type][value=lay]")
         page.click("#go")
         page.wait_for_selector("input[name=device]")
-        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]"); page.check("input[name=visit_purpose][value=walk]")
         page.click("#go")
         page.wait_for_selector("#play")
         page.click("#play")
@@ -59,6 +59,8 @@ def test_paq_then_repertory_grid(site, pw):
                 break
             for k in KEYS:
                 page.check(f"input[name={k}][value='3']")
+            page.check("input[name=paq_noticed_sounds][value=birds]")
+            page.check("input[name=paq_comfort][value='3']")
             heading = page.inner_text("h1")
             page.click("#submit")
             page.wait_for_function("(h) => { const e = document.querySelector('h1'); return e && e.textContent !== h; }", arg=heading, timeout=15000)

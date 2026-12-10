@@ -103,7 +103,7 @@ def to_volume_page(page, site, lang, answers=None, go=True):
         return
     page.click("#go")
     page.wait_for_selector("input[name=device]")
-    page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+    page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]"); page.check("input[name=visit_purpose][value=walk]")
     page.click("#go")
     page.wait_for_selector("#play")
 
@@ -162,7 +162,7 @@ def test_required_by_default(site, pw):
         page.check("input[name=participant_type][value=lay]")
         page.click("#go")
         page.wait_for_selector("input[name=device]")
-        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]")
+        page.check("input[name=device][value=headphones]"); page.check("input[name=env][value=quiet]"); page.check("input[name=hear][value=no]"); page.check("input[name=visit_purpose][value=walk]")
         page.click("#go")
         page.wait_for_selector("#play")
         assert page.problems == []
