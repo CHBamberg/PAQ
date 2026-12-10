@@ -72,3 +72,13 @@ def pytest_addoption(parser):
                 help='full survey link including its query, e.g. "https://example.org/PAQ-modular/?c=GROUPCODE&pid=01" (quote it in the shell)')
     g.addoption("--live-headed", action="store_true", default=False, help="show the browser window while the survey is filled in")
     g.addoption("--live-timeout", type=int, default=300, help="seconds to wait for one recording to be heard (default 300)")
+    g.addoption("--live-scenario", action="append", choices=["all", "blank-notes", "filled-notes", "progress"],
+                default=[], help="live scenario to run; repeat to select several, or use all (default: blank-notes)")
+
+
+def pytest_generate_tests(metafunc):
+    if "live_scenario" in metafunc.fixturenames:
+        selected = metafunc.config.getoption("--live-scenario")
+        scenarios = ["blank-notes", "filled-notes", "progress"]
+        chosen = scenarios if "all" in selected else list(dict.fromkeys(selected or ["blank-notes"]))
+        metafunc.parametrize("live_scenario", chosen)
